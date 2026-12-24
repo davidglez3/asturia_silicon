@@ -1,0 +1,24 @@
+Coste de guardar eventos en el motor actual (evento v1). 2026-12-24. WASM sha1 ff8e39da, sin navegador ni interfaz.
+Se repite con: node docs/audit/datos/motor-traza.mjs
+
+== Medición vigente: orden aleatorio, cinco procesos ==
+AMD Ryzen 7 5800H with Radeon Graphics, Node v24.22.0, 5 procesos, 6 tramos de 200 ms por caso, orden aleatorio
+Millones de ciclos por segundo: mediana (mínimo-máximo) de todos los tramos; coste: mediana y extremos de los cinco procesos
+multiciclo V1     sin guardar 18.00 (17.08-18.53)  con 256 14.55 (13.81-14.99)  coste 19.50 (19.00-20.06) %
+multiciclo RV32I  sin guardar 19.22 (18.71-19.90)  con 256 15.09 (14.26-15.78)  coste 20.94 (20.36-22.26) %
+pipeline V1       sin guardar 5.98 (5.76-6.21)  con 256 5.25 (4.94-5.38)  coste 12.00 (10.66-13.56) %
+pipeline RV32I    sin guardar 6.55 (6.38-6.67)  con 256 5.68 (5.43-5.86)  coste 13.71 (11.70-14.53) %
+Leer 256 eventos desde JavaScript: 6.93 (6.72-7.27) microsegundos
+Memoria WASM, MiB: 1.25 antes y 6.375 después de crear una máquina con 65.536 eventos llenos
+
+== Primera medición, sustituida ==
+Un solo proceso, solo V1, 9 tramos de 250 ms y orden fijo: el caso sin traza iba siempre primero. De ahí salió el 22 %.
+El número es la capacidad de la traza.
+multiciclo 0         mediana 18.53 min 18.27 max 18.76
+multiciclo 256       mediana 14.47 min 14.28 max 14.68
+multiciclo 4096      mediana 14.79 min 14.63 max 14.84
+multiciclo 65536     mediana 14.69 min 14.49 max 14.80
+pipeline 0           mediana 6.04 min 5.41 max 6.07
+pipeline 256         mediana 5.31 min 4.70 max 5.36
+pipeline 4096        mediana 5.36 min 4.93 max 5.41
+pipeline 65536       mediana 5.34 min 5.10 max 5.36

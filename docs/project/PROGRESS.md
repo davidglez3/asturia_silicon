@@ -70,7 +70,9 @@
 - Pruebas de concepto de Linux en v86, editor con archivos y ordenador completo en 3D (`docs/POC_RESULTADOS.md`). Ninguna está en la aplicación.
 - Dos auditorías independientes, con una segunda pasada tras corregir. Hallazgos y resultado final en `docs/audit/INFORME_ENTREGABLE_1.md`.
 - Línea base de rendimiento con datos en bruto (`docs/audit/BASELINE_RENDIMIENTO.md`).
-- Sin commit ni despliegue: esperan autorización.
+- Punto de control en un commit local, `0b03242`, en la rama `checkpoint/entregable-01-integral`. Sin push ni despliegue.
+- El usuario resolvió ADR-012 a ADR-018 (`DECISIONS.md`). Condiciones incorporadas a la arquitectura y al roadmap; nada implementado.
+- **Falta la aprobación visual personal de la placa.**
 - Corregido un error anterior: reabrir un ejemplo mientras se cargaba podía dejarlo como modificado. Tiene prueba.
 
 ## Pendiente del usuario

@@ -249,6 +249,8 @@ Interpretación nuestra (no jurídica):
 
 ### Recomendación: procedural como base, Blender para excepciones
 
+> Recomendación original. El usuario la cambió el 2026-12-24 a una arquitectura híbrida, con el realismo como criterio propio: ADR-015 en [[DECISIONS]].
+
 1. **Seguir con geometría procedural** para chasis, GPU, fuente, disipador, cables, M.2 y placa. Son formas mayoritariamente prismáticas, repetitivas (aletas, contactos, pasivos: instancing) o barridos (cables y heatpipes: `TubeGeometry`). Ya hay unas 4 600 líneas en `apps/web/src/rendering`; se conserva la selección por pieza, el desmontaje, la animación desde eventos del motor, el peso mínimo y cero deudas de licencia. PC Anatomy demuestra que un PC completo así es posible.
 2. La calidad que falta se gana antes en **iluminación y materiales** (entorno HDR de estudio, biseles, variación de rugosidad, sombras de contacto) que cambiando de tecnología (juicio, no medido).
 3. **Blender propio → GLB** solo para piezas donde lo procedural falle de forma demostrada (candidatas: carcasa esculpida de GPU, aspas, latiguillos). Autoría nuestra, publicable como MIT o CC0; anclajes y nombres en `extras`; procesar con glTF Transform + Meshopt. No se comprobó si Blender está instalado, y su instalación requiere autorización.

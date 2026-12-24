@@ -1,5 +1,19 @@
 # Revisión de ADR-012 a ADR-018
 
+> **Resuelta el 2026-12-24.** Lo que sigue a la primera tabla es la presentación original, sin cambios. Las decisiones vigentes están en [[DECISIONS]].
+
+| ADR | Se recomendó | El usuario decidió |
+|---|---|---|
+| 012 | Aceptar | Aceptar con condiciones: Linux no será una caja negra |
+| 013 | Aceptar, sin publicar aún la imagen | Aceptar con condiciones: motor sustituible, x86-64 y RISC-V abiertos, licencias verificadas |
+| 014 | Aceptar, con límite de coste medido | Aceptar con condiciones: presupuestos, traza configurable y ninguna conexión falsa |
+| 015 | Aceptar | **Modificar:** arquitectura híbrida y realismo como criterio propio |
+| 016 | Aceptar, con revisión de seguridad | Aceptar con condiciones: especificar la importación antes de implementarla |
+| 017 | Aplazar hasta tener ADR-014 | Aplazar la implementación; definir antes el contrato |
+| 018 | Aceptar | Aceptar, con límites entre módulos y criterios de reorganización |
+
+## Presentación original
+
 Para la aprobación individual del usuario. **Ninguna está aceptada.** «Recomendado» es la opinión de quien las propone. Texto original: [[DECISIONS]].
 
 | ADR | Decisión | Coste de revertir | Recomendado |

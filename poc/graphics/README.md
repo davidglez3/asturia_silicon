@@ -29,7 +29,7 @@ Medido con Chrome y perfil nuevo, el 2026-12-24, con otros procesos en marcha: l
 
 Total de la escena: 728.322 triángulos con la placa micro-ATX (353.288 con la anterior). La placa tarda entre 406 y 471 ms y los sombreadores, entre 1,1 y 1,3 s.
 
-**Decisión:** geometría por código (ADR-015).
+**Conclusión de entonces:** geometría por código. El usuario la cambió a una arquitectura híbrida (ADR-015): el GLB era esta misma geometría, así que la tabla compara peso y tiempo, no fidelidad.
 
 ## Límites
 

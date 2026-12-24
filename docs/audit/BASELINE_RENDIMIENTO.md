@@ -70,6 +70,32 @@ Con nueve muestras, el p95 es el máximo.
 
 Mediana y extremos. Programa: bucle de suma, escritura en memoria y salto, sin esperas de memoria. La vista 3D resta entre un 2 y un 8 %. **El pipeline varía entre pasadas:** en el mismo día, con el mismo WASM byte a byte, ha dado medianas entre 2,6 y 3,5. No se deben leer mejoras ni regresiones menores que eso.
 
+### Coste de guardar eventos
+
+Motor solo, en Node y sin navegador: **no se compara con la tabla anterior**. Cinco procesos, seis tramos de 200 ms por caso, en orden aleatorio.
+
+```bash
+node docs/audit/datos/motor-traza.mjs    # salida guardada en motor-traza.txt
+```
+
+| Millones de ciclos por segundo | Sin guardar | Guardando 256, como la aplicación | Coste, mediana | Entre procesos |
+|---|---|---|---|---|
+| Multiciclo, V1 | 18,00 | 14,55 | 19,5 % | 19,0–20,1 % |
+| Multiciclo, RV32I | 19,22 | 15,09 | 20,9 % | 20,4–22,3 % |
+| Pipeline, V1 | 5,98 | 5,25 | 12,0 % | 10,7–13,6 % |
+| Pipeline, RV32I | 6,55 | 5,68 | 13,7 % | 11,7–14,5 % |
+
+**Qué mide:** la diferencia entre guardar cada evento en un anillo de 256 y no guardarlo. Los dos casos usan el mismo motor, programa, memoria y periféricos.
+
+**Qué no incluye:** «sin guardar» no es «sin instrumentar». El motor sigue llamando al registro y numerando eventos, así que el coste total de tener eventos no se conoce. Tampoco incluye leerlos ni enviarlos.
+
+| Otras medidas | |
+|---|---|
+| Leer 256 eventos desde JavaScript, sin descodificarlos | 6,9 µs |
+| Memoria WASM: 65.536 eventos llenos | De 1,25 a 6,38 MiB, contando la propia máquina |
+
+**Sin medir:** efecto en las imágenes por segundo, latencia de una orden en la aplicación, cachés activadas, otros programas y otros equipos. Es un solo bucle de tres instrucciones: **no es una garantía de rendimiento**.
+
 ### Memoria
 
 | | MB |

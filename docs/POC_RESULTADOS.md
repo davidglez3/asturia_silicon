@@ -103,4 +103,4 @@ La máquina de esta prueba **emula**: un programa imita un PC. No **virtualiza**
 
 Torre con la placa de la aplicación, disipador, gráfica, fuente, ventiladores y SSD. Todo es **Representación ilustrativa**: solo la placa procede de la aplicación y aquí no muestra datos. 728.322 triángulos. Una prueba de navegador, superada en Chrome.
 
-Sirvió para decidir la geometría por código (ADR-015) y para descubrir un fallo que también afectaba a la aplicación: a distancia, el laminado asomaba bajo la máscara de la placa.
+Sirvió para proponer la geometría por código (ADR-015, que el usuario cambió después a una **arquitectura híbrida**: la comparación usó la misma geometría en los dos formatos, así que midió peso y no fidelidad) y para descubrir un fallo que también afectaba a la aplicación: a distancia, el laminado asomaba bajo la máscara de la placa.

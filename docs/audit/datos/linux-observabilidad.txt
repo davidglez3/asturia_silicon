@@ -1,0 +1,75 @@
+Qué deja observar el Linux de poc/v86, sin modificar su núcleo ni sus herramientas. 2026-12-24.
+Se repite con: node docs/audit/datos/linux-observabilidad.mjs
+Números de llamada en i386: 3 read, 4 write, 5 open, 6 close.
+
+Chrome 158.0.8127.108, 128 MiB, root
+
+# uname -r; ps | wc -l; grep -E "^(Name|State|PPid)" /proc/1/status /proc/$$/status
+7.3.9-0-virt
+57
+/proc/1/status:Name:	init
+/proc/1/status:State:	S (sleeping)
+/proc/1/status:PPid:	0
+/proc/411/status:Name:	sh
+/proc/411/status:State:	S (sleeping)
+/proc/411/status:PPid:	1
+
+# head -2 /proc/meminfo; head -2 /proc/1/maps
+MemTotal:          93312 kB
+MemFree:           65268 kB
+00435000-00439000 r--p 00000000 00:03 415        /bin/busybox
+00439000-004db000 r-xp 00004000 00:03 415        /bin/busybox
+
+# ls -l /proc/self/pagemap; dd if=/proc/self/pagemap bs=8 count=1 2>/dev/null | wc -c
+-r--------    1 root     root             0 Dec 24 20:42 /proc/self/pagemap
+8
+
+# head -5 /proc/interrupts
+CPU0
+   0:       1939  XT-PIC          timer
+   1:         14  XT-PIC          i8042
+   2:          0  XT-PIC          cascade
+   4:        975  XT-PIC          ttyS0
+
+# mount -t tracefs t /sys/kernel/tracing; echo rc=$?; cat /sys/kernel/tracing/available_tracers; wc -l < /sys/kernel/tracing/available_events; ls /sys/kernel/tracing/events | tr "\n" " "
+rc=0
+nop
+1571
+alarmtimer amd_cpu block bpf_test_run bpf_trace bridge capability cgroup compaction coredump cpuhp csd dev devlink dma dma_buf dma_fence enable error_report exceptions fib fib6 filelock filemap fsnotify fsverity ftrace handshake header_event header_page hyperv icmp initcall intel_iommu io_uring iomap iommu ipi irq irq_matrix irq_vectors kmem ksm kyber landlock libata lock maple_tree mei memcg migrate mmap mmap_lock module mptcp msr napi neigh net netlink nmi notifier oom page_pool pagemap pci pci_controller percpu power printk qdisc raw_syscalls rcu readahead regmap rpm rseq rtc sched scsi signal skb sock swiotlb syscalls task tcp thermal timer timer_migration timestamp tlb udp vmalloc vmscan watchdog workqueue writeback x86_fpu xdp xen
+
+# cd /sys/kernel/tracing; for e in raw_syscalls sched/sched_switch irq/irq_handler_entry; do echo 1 > events/$e/enable; done; echo hola | cat > /tmp/p; cat /tmp/p; echo 0 > tracing_on; echo 0 > events/enable; cd /
+hola
+
+# grep -v "^#" /sys/kernel/tracing/trace | wc -l; for n in 3 4 5 6; do echo "entradas NR $n: $(grep -c "sys_enter: NR $n " /sys/kernel/tracing/trace)"; done; echo "salidas: $(grep -c sys_exit /sys/kernel/tracing/trace)"
+344
+entradas NR 3: 2
+entradas NR 4: 5
+entradas NR 5: 5
+entradas NR 6: 13
+salidas: 135
+
+# for e in "sys_enter: NR 3 " "sys_enter: NR 4 " "sys_enter: NR 5 " sys_exit sched_switch irq_handler; do grep "$e" /sys/kernel/tracing/trace | head -1; done
+cat-428     [000] .....     4.938350: sys_enter: NR 3 (0, b7e60000, 10000, 0, 0, 0)
+              sh-411     [000] .....     4.905000: sys_enter: NR 4 (1, 5b3ac0, 2, 0, 0, 0)
+              sh-411     [000] .....     4.904300: sys_enter: NR 5 (b7ea0204, 8241, 1b6, 0, 0, 0)
+              sh-411     [000] .....     4.903900: sys_exit: NR 4 = 2
+              sh-411     [000] d..2.     4.913825: sched_switch: prev_comm=sh prev_pid=411 prev_prio=120 prev_state=R+ ==> next_comm=sh next_pid=427 next_prio=120
+              sh-411     [000] d.h2.     4.906833: irq_handler_entry: irq=0 name=timer
+
+# ls /dev/ttyS*; which strace gdb perf || echo "sin strace, gdb ni perf"
+/dev/ttyS0  /dev/ttyS1  /dev/ttyS2  /dev/ttyS3
+sin strace, gdb ni perf
+
+Configuración del núcleo (config-virt de Alpine):
+CONFIG_BPF_SYSCALL=y
+CONFIG_NET_9P=m
+# CONFIG_PROC_KCORE is not set
+CONFIG_PROC_PAGE_MONITOR=y
+CONFIG_9P_FS=m
+CONFIG_EVENT_TRACING=y
+# CONFIG_FUNCTION_TRACER is not set
+# CONFIG_SCHED_TRACER is not set
+CONFIG_FTRACE_SYSCALLS=y
+CONFIG_KPROBE_EVENTS=y
+CONFIG_UPROBE_EVENTS=y
+CONFIG_STRICT_DEVMEM=y

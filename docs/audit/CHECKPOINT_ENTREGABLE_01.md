@@ -97,7 +97,7 @@ Servidor local, sin red. Las medidas de Linux en Chrome son anteriores a los úl
 
 ## Decisiones propuestas
 
-ADR-012 a ADR-018, **sin aceptar**: [[REVISION_ADR_012_018]].
+ADR-012 a ADR-018, **sin aceptar** en el momento del commit: [[REVISION_ADR_012_018]]. Su resolución posterior está al final.
 
 ## Dependencias externas y licencias
 
@@ -146,3 +146,19 @@ cd ../graphics && npm ci && npm run build && npx playwright test
 ```
 
 Las mediciones se repiten con las órdenes de [[BASELINE_RENDIMIENTO]].
+
+## Después del punto de control
+
+Añadido el 2026-12-24, tras el commit `0b03242`. Lo anterior describe ese commit y no se ha modificado, salvo la remisión a esta sección.
+
+| ADR | Resolución del usuario |
+|---|---|
+| 012, 013, 014, 016 | Aceptadas con condiciones |
+| 015 | Modificada: geometría procedural y modelos externos |
+| 017 | Implementación aplazada; contrato de eventos primero |
+| 018 | Aceptada |
+
+- **Aprobación visual de la placa por el usuario: pendiente.** El «apto» de la auditoría gráfica no la sustituye.
+- Los cambios son solo de documentos y datos de medición. No se ha implementado nada y no hay commit nuevo.
+- Mediciones añadidas en `docs/audit/datos/`: `motor-traza` y `linux-observabilidad`, cada una con su salida (`.txt`) y el script que la repite (`.mjs`).
+- Condiciones y texto completo: [[DECISIONS]]. Efecto en el plan: [[ROADMAP_INTEGRAL]].
