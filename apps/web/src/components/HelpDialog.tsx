@@ -69,6 +69,21 @@ export function HelpDialog({ open, onClose }: { open: boolean; onClose(): void }
         Los comentarios empiezan por <code>;</code> y las etiquetas terminan en <code>:</code>. Las
         directivas <code>.org</code> y <code>.word</code> colocan datos en la memoria.
       </p>
+      <h3>Procesadores</h3>
+      <ul>
+        <li>
+          <strong>Multiciclo:</strong> termina una instrucción antes de empezar la siguiente.
+        </li>
+        <li>
+          <strong>Pipeline:</strong> reparte el trabajo en cinco etapas y solapa las instrucciones. Usa
+          forwarding: pasa un resultado a quien lo necesita antes de guardarlo en su registro.
+        </li>
+        <li>
+          <strong>Pipeline sin forwarding:</strong> cada instrucción espera a que sus datos estén en los
+          registros. Compara los ciclos con los del anterior.
+        </li>
+      </ul>
+      <p>El resultado del programa es siempre el mismo; solo cambia cuántos ciclos tarda.</p>
       <h3>Qué es exacto y qué no</h3>
       <ul>
         <li>

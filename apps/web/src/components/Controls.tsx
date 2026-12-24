@@ -112,7 +112,7 @@ export function Controls({ session }: { session: Session }) {
           <div>
             <dt>A continuación</dt>
             <dd data-testid="next">
-              {machine?.status === 'running' ? `${machine.stage} · ${machine.phase}` : '—'}
+              {machine?.status === 'running' ? [machine.stage, machine.phase].filter(Boolean).join(' · ') : '—'}
             </dd>
           </div>
         </dl>

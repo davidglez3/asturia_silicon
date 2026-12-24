@@ -31,7 +31,7 @@ const levels = (lines: Lines, width: number): Level[] =>
 const oneOf = (names: readonly string[], current: string): Level[] =>
   names.map((name) => (name === current ? '1' : '0'));
 
-export function cells({ machine, memory, last }: Snapshot): Record<CellsId, Level[]> {
+export function cells({ machine, memory, last, pipeline }: Snapshot): Record<CellsId, Level[]> {
   const { bus, flags } = machine;
   return {
     'bus.address': levels(bus.address, 32),
@@ -42,7 +42,10 @@ export function cells({ machine, memory, last }: Snapshot): Record<CellsId, Leve
     'cpu.ir': bits(machine.instructionRegister),
     'cpu.regs': machine.registers.flatMap(bits),
     'cpu.flags': [flags.z, flags.n, flags.c, flags.v].map((flag) => (flag ? '1' : '0')),
-    'cpu.control': oneOf(STAGES, last?.stage ?? ''),
+    // In the pipeline several stages hold an instruction at the same time.
+    'cpu.control': pipeline
+      ? STAGES.map((_, i) => ((pipeline.cycles.at(-1)?.stages[i]!.activity ?? 'empty') === 'empty' ? '0' : '1'))
+      : oneOf(STAGES, last?.stage ?? ''),
     clock: oneOf(PHASES, last?.phase ?? ''),
     // A memory word is shown as 1 when it holds something other than zero.
     ram: Array.from({ length: CELL_COUNT.ram }, (_, i) => {

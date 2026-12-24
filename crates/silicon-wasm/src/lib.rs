@@ -4,13 +4,13 @@
 pub mod encode;
 
 use silicon_core::cpu::isa::Instruction;
-use silicon_core::{Config, Machine};
+use silicon_core::{Computer, Config, Machine, Pipeline};
 use wasm_bindgen::prelude::*;
 
 /// Version of the numeric formats and of this interface.
 #[wasm_bindgen(js_name = protocolVersion)]
 pub fn protocol_version() -> u32 {
-    1
+    2
 }
 
 /// Assembly text of a word, if it is a valid instruction.
@@ -82,79 +82,121 @@ pub fn assemble(source: &str) -> Assembly {
     Assembly(silicon_asm::assemble(source))
 }
 
+/// Processor models.
+enum Model {
+    Multicycle(Box<Machine>),
+    Pipeline(Box<Pipeline>),
+}
+
 /// A simulated machine.
 #[wasm_bindgen]
-pub struct Simulator(Machine);
+pub struct Simulator(Model);
+
+impl Simulator {
+    fn get(&self) -> &dyn Computer {
+        match &self.0 {
+            Model::Multicycle(machine) => machine.as_ref(),
+            Model::Pipeline(machine) => machine.as_ref(),
+        }
+    }
+
+    fn get_mut(&mut self) -> &mut dyn Computer {
+        match &mut self.0 {
+            Model::Multicycle(machine) => machine.as_mut(),
+            Model::Pipeline(machine) => machine.as_mut(),
+        }
+    }
+}
 
 #[wasm_bindgen]
 impl Simulator {
-    /// Creates a machine without a program.
+    /// Creates a machine without a program. `model` is 0 for the multicycle
+    /// processor, 1 for the pipeline and 2 for the pipeline without forwarding.
     #[wasm_bindgen(constructor)]
-    pub fn new(ram_size: u32, wait_states: u8, trace_capacity: usize) -> Result<Self, JsError> {
+    pub fn new(
+        ram_size: u32,
+        wait_states: u8,
+        trace_capacity: usize,
+        model: u8,
+    ) -> Result<Self, JsError> {
         let config = Config {
             ram_size,
             wait_states,
             trace_capacity,
         };
-        Ok(Self(Machine::new(config, &[])?))
+        Ok(Self(match model {
+            0 => Model::Multicycle(Box::new(Machine::new(config, &[])?)),
+            1 | 2 => Model::Pipeline(Box::new(Pipeline::new(config, model == 1, &[])?)),
+            _ => return Err(JsError::new("modelo de procesador desconocido")),
+        }))
     }
 
     /// Replaces the program and resets.
     #[wasm_bindgen(js_name = loadProgram)]
     pub fn load_program(&mut self, words: &[u32]) -> Result<(), JsError> {
-        Ok(self.0.load_program(words)?)
+        Ok(self.get_mut().load_program(words)?)
     }
 
     /// Returns to the initial state.
     pub fn reset(&mut self) {
-        self.0.reset();
+        self.get_mut().reset();
     }
 
     /// Advances one microphase.
     #[wasm_bindgen(js_name = stepPhase)]
     pub fn step_phase(&mut self) {
-        self.0.step_phase();
+        self.get_mut().step_phase();
     }
 
     /// Advances to the end of the cycle.
     #[wasm_bindgen(js_name = stepCycle)]
     pub fn step_cycle(&mut self) {
-        self.0.step_cycle();
+        self.get_mut().step_cycle();
     }
 
     /// Advances to the end of the instruction.
     #[wasm_bindgen(js_name = stepInstruction)]
     pub fn step_instruction(&mut self) {
-        self.0.step_instruction();
+        self.get_mut().step_instruction();
     }
 
     /// Runs up to `max_cycles` and returns the stop code.
     pub fn run(&mut self, max_cycles: u32) -> u32 {
-        encode::stop(self.0.run(max_cycles.into()))
+        encode::stop(self.get_mut().run(max_cycles.into()))
     }
 
     /// Whether the next instruction has a breakpoint and is about to start.
     #[wasm_bindgen(js_name = atBreakpoint)]
     pub fn at_breakpoint(&self) -> bool {
-        self.0.at_instruction_start() && self.0.breakpoints().any(|address| address == self.0.pc())
+        self.get().at_breakpoint()
     }
 
     /// Encoded state.
     pub fn state(&self) -> Vec<u32> {
-        encode::state(&self.0)
+        match &self.0 {
+            Model::Multicycle(machine) => encode::state(machine),
+            Model::Pipeline(machine) => encode::pipeline_state(machine),
+        }
     }
 
     /// The last `limit` events recorded, oldest first.
     pub fn events(&self, limit: usize) -> Vec<u32> {
-        let events = self.0.events();
-        let skip = events.len().saturating_sub(limit);
-        events.skip(skip).flat_map(encode::event).collect()
+        let events = self.get().last_events(limit);
+        events.iter().flat_map(encode::event).collect()
+    }
+
+    /// The last cycles of the pipeline, oldest first; empty in other models.
+    pub fn pipeline(&self) -> Vec<u32> {
+        match &self.0 {
+            Model::Multicycle(_) => Vec::new(),
+            Model::Pipeline(machine) => machine.history().iter().flat_map(encode::cycle).collect(),
+        }
     }
 
     /// Copy of a memory range, clipped to the size of the memory.
     #[wasm_bindgen(js_name = readMemory)]
     pub fn read_memory(&self, address: u32, length: u32) -> Vec<u8> {
-        let bytes = self.0.ram().bytes();
+        let bytes = self.get().ram().bytes();
         let start = (address as usize).min(bytes.len());
         let end = start.saturating_add(length as usize).min(bytes.len());
         bytes[start..end].to_vec()
@@ -163,21 +205,21 @@ impl Simulator {
     /// Replaces every breakpoint.
     #[wasm_bindgen(js_name = setBreakpoints)]
     pub fn set_breakpoints(&mut self, addresses: &[u32]) {
-        let current: Vec<u32> = self.0.breakpoints().collect();
+        let current = self.get().breakpoints();
         for address in current
             .iter()
             .filter(|address| !addresses.contains(address))
         {
-            self.0.remove_breakpoint(*address);
+            self.get_mut().remove_breakpoint(*address);
         }
         for address in addresses {
-            self.0.set_breakpoint(*address);
+            self.get_mut().set_breakpoint(*address);
         }
     }
 
     /// Canonical state hash, in hexadecimal.
     #[wasm_bindgen(js_name = stateHash)]
     pub fn state_hash(&self) -> String {
-        format!("{:016x}", self.0.state_hash())
+        format!("{:016x}", self.get().state_hash())
     }
 }

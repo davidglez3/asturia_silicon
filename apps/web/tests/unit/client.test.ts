@@ -25,7 +25,7 @@ describe('SimulatorClient', () => {
     receive({ type: 'reply', id: sent[0]!.id, result: null });
     await expect(first).resolves.toBeNull();
     await expect(second).rejects.toThrow('no');
-    expect(sent[0]!.version).toBe(1);
+    expect(sent[0]!.version).toBe(2);
   });
 
   it('rejects everything pending when the worker crashes', async () => {

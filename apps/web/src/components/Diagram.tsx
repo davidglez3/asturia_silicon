@@ -94,7 +94,7 @@ export function Diagram({ session }: { session: Session }) {
         </Part>
         <Part session={session} id="cpu.control">
           <Box x={30} y={236} w={150} h={100} title="Control" />
-          <text x={40} y={282}>{last?.stage ?? '—'}</text>
+          <text x={40} y={282}>{snapshot?.pipeline ? '5 etapas a la vez' : (last?.stage ?? '—')}</text>
           <text className="dim" x={40} y={306}>{last?.phase ?? ''}</text>
         </Part>
         <Part session={session} id="cpu.regs">

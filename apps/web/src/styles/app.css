@@ -887,3 +887,136 @@ dialog li {
   height: 14px;
   background: #ff5a44;
 }
+
+/* Pipeline */
+
+.pipeline {
+  min-height: clamp(300px, 50vh, 620px);
+}
+
+.stages {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.stages li {
+  display: flex;
+  flex-direction: column;
+  padding: 8px 10px;
+  border: 1px solid var(--edge);
+  border-top: 4px solid var(--mark, var(--edge));
+  border-radius: 4px;
+  background: var(--panel);
+}
+
+.stages code {
+  overflow-wrap: anywhere;
+}
+
+.stages span {
+  color: var(--dim);
+  font-size: 13px;
+}
+
+.pipeline [data-activity='active'] {
+  --mark: var(--data);
+}
+
+.pipeline [data-activity='data'] {
+  --mark: var(--copper);
+}
+
+.pipeline [data-activity='memory'] {
+  --mark: var(--address);
+}
+
+.pipeline [data-activity='bus'] {
+  --mark: var(--control);
+}
+
+.pipeline [data-activity='blocked'] {
+  --mark: var(--edge);
+}
+
+.pipeline [data-activity='flushed'] {
+  --mark: var(--error);
+}
+
+.pipeline .forwarding {
+  margin: 8px 0;
+  color: var(--dim);
+}
+
+.pipeline thead th {
+  position: sticky;
+  top: 0;
+  background: var(--ground);
+}
+
+.pipeline th:first-child {
+  position: sticky;
+  left: 0;
+  z-index: 1;
+  background: var(--ground);
+}
+
+.pipeline tbody th {
+  color: var(--text);
+}
+
+.pipeline thead th,
+.pipeline td {
+  min-width: 38px;
+  text-align: center;
+}
+
+.pipeline thead th:first-child {
+  text-align: left;
+}
+
+.pipeline td {
+  border: 1px solid var(--panel);
+}
+
+.pipeline td[data-activity] {
+  border-bottom: 3px solid var(--mark);
+  background: var(--raised);
+}
+
+.legend [data-activity]::before {
+  display: inline-block;
+  width: 14px;
+  height: 3px;
+  margin-right: 6px;
+  background: var(--mark);
+  content: '';
+  vertical-align: middle;
+}
+
+.totals {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 24px;
+  margin-top: 10px;
+}
+
+.totals div {
+  display: flex;
+  gap: 6px;
+}
+
+.totals dt {
+  color: var(--dim);
+}
+
+@container (width < 620px) {
+  .stages {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .stages li {
+    flex-flow: row wrap;
+    gap: 2px 12px;
+  }
+}

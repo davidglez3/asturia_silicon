@@ -1,5 +1,5 @@
 import { componentsOf, concerns, involved } from '../simulator/activity';
-import { COMPONENTS, RIGOR_TEXT, type ComponentId } from '../simulator/components';
+import { COMPONENTS, PIPELINE_DESCRIPTIONS, RIGOR_TEXT, type ComponentId } from '../simulator/components';
 import { value, type Lines } from '../simulator/decode';
 import { bin, count, dec, describeEvent, hex, lines } from '../simulator/format';
 import { useSession, type Session, type Snapshot } from '../simulator/session';
@@ -17,7 +17,7 @@ function busReading(group: Lines, idle: string): Reading {
   return { state: group.low === 0 && group.high === 0 ? idle : `Líneas: ${lines(group)}` };
 }
 
-function read(id: ComponentId, { machine, memory, last, recent, aggregated }: Snapshot): Reading {
+function read(id: ComponentId, { machine, memory, last, recent, aggregated, pipeline }: Snapshot): Reading {
   const { bus, flags } = machine;
   const status = { running: 'Operativa', halted: 'Detenida por HALT', faulted: 'Detenida por un fallo' };
   switch (id) {
@@ -26,7 +26,7 @@ function read(id: ComponentId, { machine, memory, last, recent, aggregated }: Sn
     case 'cpu':
       return { state: status[machine.status] };
     case 'cpu.pc':
-      return { state: 'Dirección de la instrucción en curso', number: machine.pc };
+      return { state: pipeline ? 'Dirección de la próxima lectura' : 'Dirección de la instrucción en curso', number: machine.pc };
     case 'cpu.ir':
       return {
         state: machine.decoded ? 'Instrucción decodificada' : 'Sin decodificar',
@@ -34,6 +34,10 @@ function read(id: ComponentId, { machine, memory, last, recent, aggregated }: Sn
       };
     case 'cpu.control':
       if (machine.status !== 'running') return { state: status[machine.status] };
+      if (pipeline) {
+        const busy = pipeline.cycles.at(-1)?.stages.filter(({ activity }) => activity !== 'empty');
+        return { state: `Etapas ocupadas: ${busy?.length ?? 0} de 5` };
+      }
       return { state: last ? `Etapa ${last.stage}` : 'Sin empezar' };
     case 'cpu.regs':
       return { state: 'Ocho registros; consulta el panel Registros' };
@@ -77,7 +81,7 @@ export function Inspector({ session }: { session: Session }) {
       <header>
         <h2 id="inspector">{info.name}</h2>
       </header>
-      <p>{info.description}</p>
+      <p>{(snapshot?.pipeline && PIPELINE_DESCRIPTIONS[id]) ?? info.description}</p>
       <dl className="facts">
         <dt>Identificador</dt>
         <dd>

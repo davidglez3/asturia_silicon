@@ -31,20 +31,36 @@ export interface Lines {
   high: number;
 }
 
+/** Why a stage of the pipeline could not advance. */
+export type StallCause = 'data' | 'memory' | 'bus';
+const STALLS: StallCause[] = ['data', 'memory', 'bus'];
+
+export interface PipelineTotals {
+  dataStalls: number;
+  memoryWaits: number;
+  busConflicts: number;
+  flushed: number;
+}
+
 export interface MachineState {
   registers: number[];
+  /** Address of the next fetch. */
   pc: number;
+  /** Address of the oldest instruction in progress. */
+  current: number;
   flags: Flags;
   status: 'running' | 'halted' | 'faulted';
   fault: Fault | null;
-  /** Stage and microphase that will run next. */
-  stage: Stage;
+  /** Stage and microphase that will run next. The pipeline has no single stage. */
+  stage: Stage | null;
   phase: Phase;
   instructionRegister: number;
   decoded: boolean;
   cycles: number;
   retired: number;
   bus: { address: Lines; control: Lines; cpuData: Lines; ramData: Lines; data: Lines };
+  /** Only in the pipeline. */
+  totals: PipelineTotals | null;
 }
 
 const FAULTS: FaultKind[] = [
@@ -55,7 +71,7 @@ const FAULTS: FaultKind[] = [
   'DataOutOfRange',
 ];
 
-export const STATE_WORDS = 28;
+export const STATE_WORDS = 38;
 export const EVENT_WORDS = 8;
 
 const wide = (low: number, high: number) => high * 2 ** 32 + low;
@@ -77,13 +93,15 @@ export function decodeState(words: Uint32Array): MachineState {
   const status = at(10);
   const cpuData = lines(24);
   const ramData = lines(26);
+  const pipelined = at(28) === 1;
   return {
     registers: Array.from(words.subarray(0, 8)),
     pc: at(8),
+    current: at(29),
     flags: decodeFlags(at(9)),
     status: status === 0 ? 'running' : status === 1 ? 'halted' : 'faulted',
     fault: status > 1 ? decodeFault(status, at(11)) : null,
-    stage: STAGES[at(12)]!,
+    stage: pipelined ? null : STAGES[at(12)]!,
     phase: PHASES[at(13)]!,
     instructionRegister: at(14),
     decoded: at(15) === 1,
@@ -99,6 +117,14 @@ export function decodeState(words: Uint32Array): MachineState {
         high: (cpuData.high | ramData.high) >>> 0,
       },
     },
+    totals: pipelined
+      ? {
+          dataStalls: wide(at(30), at(31)),
+          memoryWaits: wide(at(32), at(33)),
+          busConflicts: wide(at(34), at(35)),
+          flushed: wide(at(36), at(37)),
+        }
+      : null,
   };
 }
 
@@ -116,6 +142,10 @@ export function value(lines: Lines): number | null {
   return (lines.low ^ lines.high) >>> 0 === 0xffffffff ? lines.high : null;
 }
 
+/** Value consumed by Execute: first and second register read, or the flags. */
+export const OPERANDS = ['a', 'b', 'flags'] as const;
+export type Operand = (typeof OPERANDS)[number];
+
 export type EventBody =
   | { kind: 'stage'; stage: Stage }
   | { kind: 'busReleased' }
@@ -130,7 +160,10 @@ export type EventBody =
   | { kind: 'memory'; address: number; old: number; new: number }
   | { kind: 'pc'; old: number; new: number }
   | { kind: 'halted' }
-  | { kind: 'faulted'; fault: Fault };
+  | { kind: 'faulted'; fault: Fault }
+  | { kind: 'stalled'; cause: StallCause }
+  | { kind: 'flushed'; count: number }
+  | { kind: 'forwarded'; operand: Operand; from: Stage };
 
 export type SimulatorEvent = {
   sequence: number;
@@ -170,6 +203,12 @@ function decodeBody(kind: number, a: number, b: number, c: number): EventBody {
       return { kind: 'halted' };
     case 13:
       return { kind: 'faulted', fault: decodeFault(a, b) };
+    case 14:
+      return { kind: 'stalled', cause: STALLS[a]! };
+    case 15:
+      return { kind: 'flushed', count: a };
+    case 16:
+      return { kind: 'forwarded', operand: OPERANDS[a]!, from: STAGES[b]! };
     default:
       throw new Error(`Evento desconocido: ${kind}`);
   }
@@ -189,4 +228,49 @@ export function decodeEvents(words: Uint32Array): SimulatorEvent[] {
     });
   }
   return events;
+}
+
+/** What a stage did during a cycle; a stall is named after its cause. */
+export type Activity = 'empty' | 'active' | StallCause | 'blocked' | 'flushed';
+const ACTIVITIES: Activity[] = ['empty', 'active', ...STALLS, 'blocked', 'flushed'];
+
+export interface StageView {
+  /** Number of the instruction, in fetch order. */
+  id: number;
+  pc: number;
+  word: number;
+  activity: Activity;
+}
+
+export interface CycleView {
+  cycle: number;
+  /** In the order of `STAGES`. */
+  stages: StageView[];
+  forwarded: { operand: Operand; from: Stage }[];
+}
+
+const CYCLE_WORDS = 3 + 4 * STAGES.length;
+
+export function decodeCycles(words: Uint32Array): CycleView[] {
+  const cycles: CycleView[] = [];
+  for (let i = 0; i < words.length; i += CYCLE_WORDS) {
+    const at = (offset: number) => words[i + offset]!;
+    cycles.push({
+      cycle: wide(at(0), at(1)),
+      stages: STAGES.map((_, stage) => {
+        const start = 3 + stage * 4;
+        return {
+          id: at(start),
+          pc: at(start + 1),
+          word: at(start + 2),
+          activity: ACTIVITIES[at(start + 3)]!,
+        };
+      }),
+      forwarded: OPERANDS.flatMap((operand, index) => {
+        const from = (at(2) >>> (4 * index)) & 15;
+        return from === 0 ? [] : [{ operand, from: STAGES[from]! }];
+      }),
+    });
+  }
+  return cycles;
 }

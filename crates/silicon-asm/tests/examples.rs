@@ -1,7 +1,7 @@
 //! Every published example must produce its documented result.
 
 use serde_json::Value;
-use silicon_core::{Config, Machine, StopReason};
+use silicon_core::{Computer, Config, Machine, Pipeline, Status, StopReason};
 
 #[test]
 fn examples_produce_the_documented_result() {
@@ -55,5 +55,19 @@ fn examples_produce_the_documented_result() {
         let hash = format!("{:016x}", m.state_hash());
         assert_eq!(expected["stateHash"].as_str(), Some(hash.as_str()), "{id}");
         assert!(checks > 0, "{id} checks nothing");
+
+        // The pipeline ends in the same architectural state, and sooner.
+        for forwarding in [true, false] {
+            let mut p = Pipeline::new(Config::default(), forwarding, &program.words).unwrap();
+            assert_eq!(p.run(10_000), StopReason::Halted, "{id}");
+            assert_eq!(p.status(), Status::Halted, "{id}");
+            assert_eq!(p.registers(), m.registers(), "{id}");
+            assert_eq!(p.flags(), m.flags(), "{id}");
+            assert_eq!(p.pc(), m.pc(), "{id}");
+            assert_eq!(p.retired(), m.retired(), "{id}");
+            assert!(p.ram() == m.ram(), "{id}");
+            assert!(p.cycles() < m.cycles(), "{id}");
+            println!("{id} {forwarding}: {} -> {}", m.cycles(), p.cycles());
+        }
     }
 }

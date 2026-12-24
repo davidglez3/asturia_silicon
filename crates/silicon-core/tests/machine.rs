@@ -5,7 +5,7 @@ use silicon_core::cpu::alu::{AluOp, Flags};
 use silicon_core::cpu::isa::{Condition, Instruction as I, JumpTarget, Reg, Src};
 use silicon_core::machine::{MAX_RAM_SIZE, MAX_TRACE_CAPACITY, MicroPhase, Stage};
 use silicon_core::trace::EventKind;
-use silicon_core::{Config, ConfigError, Fault, Machine, Status, StopReason};
+use silicon_core::{Computer, Config, ConfigError, Fault, Machine, Status, StopReason};
 
 fn r(n: u8) -> Reg {
     Reg::new(n).unwrap()
@@ -681,7 +681,7 @@ fn breakpoints_are_never_missed() {
     first.set_breakpoint(0);
     stops_once(&mut first, 0);
     first.reset();
-    assert!(first.breakpoints().eq([0]));
+    assert_eq!(first.breakpoints(), [0]);
     stops_once(&mut first, 0);
 
     let mut between_bursts = machine(Config::default(), &nops);

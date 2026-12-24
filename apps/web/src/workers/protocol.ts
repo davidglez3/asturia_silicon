@@ -1,9 +1,14 @@
 /** Messages between the page and the worker. See docs/architecture/WASM_PROTOCOL.md. */
-export const PROTOCOL_VERSION = 1;
+export const PROTOCOL_VERSION = 2;
+
+/** One instruction at a time, or overlapped in five stages. */
+export const CPU_MODELS = ['multicycle', 'pipeline', 'pipeline-stalls'] as const;
+export type CpuModel = (typeof CPU_MODELS)[number];
 
 export interface MachineConfig {
   ramSize: number;
   waitStates: number;
+  cpu: CpuModel;
 }
 
 export interface MemoryWindow {
@@ -50,6 +55,8 @@ export interface StateMessage {
   memory: { address: number; bytes: Uint8Array };
   /** Assembly text of the instruction register, once decoded. */
   instruction: string | null;
+  /** Last cycles of the pipeline, and the text of the words in them. */
+  pipeline: { cycles: Uint32Array; texts: Map<number, string> } | null;
   running: boolean;
   /** Why execution is not advancing; null while running. */
   stop: StopReason | null;

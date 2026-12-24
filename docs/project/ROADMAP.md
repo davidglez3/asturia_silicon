@@ -11,7 +11,7 @@ Cada fase termina con pruebas superadas, revisión de `silicon-reviewer` sin hal
 | 4. Interfaz | Editor, controles, inspectores y esquema 2D | Uso completo sin 3D y con teclado |
 | 5. 3D | Placa, CPU, RAM y buses vinculados al estado | Ningún estado visual sin evento; sin fugas |
 | 6. MVP | CI, optimización, responsive y despliegue autorizado | Criterios de `SPEC.md`, sección 26 |
-| 7. Pipeline | IF/ID/EX/MEM/WB, hazards y forwarding | Mismo resultado arquitectónico que la CPU multiciclo |
+| 7. Pipeline (hecha) | IF/ID/EX/MEM/WB, hazards y forwarding | Mismo resultado arquitectónico que la CPU multiciclo |
 | 8. Hardware | Cachés, periféricos e interrupciones | Se detalla al llegar |
 | 9. Lógica digital | Puertas, biestables y sumadores | Se detalla al llegar |
 | 10. Transistores | CMOS y RC aproximados | Se detalla al llegar |

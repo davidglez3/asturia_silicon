@@ -8,7 +8,7 @@ const RUN_ALL = 1_000_000;
 function load(source: string, waitStates = 0) {
   const assembly = wasm.assemble(source);
   expect(assembly.diagnostics).toHaveLength(0);
-  const machine = new wasm.Simulator(65536, waitStates, 256);
+  const machine = new wasm.Simulator(65536, waitStates, 256, 0);
   machine.loadProgram(assembly.words);
   return machine;
 }
@@ -26,8 +26,8 @@ describe('WebAssembly module', () => {
   });
 
   it('rejects invalid configurations and programs with an explanation', () => {
-    expect(() => new wasm.Simulator(6, 0, 0)).toThrow(/RAM/);
-    const machine = new wasm.Simulator(8, 0, 0);
+    expect(() => new wasm.Simulator(6, 0, 0, 0)).toThrow(/RAM/);
+    const machine = new wasm.Simulator(8, 0, 0, 0);
     expect(() => machine.loadProgram(new Uint32Array(3))).toThrow(/program/);
   });
 });

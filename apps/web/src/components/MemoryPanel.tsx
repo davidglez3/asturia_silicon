@@ -27,7 +27,7 @@ export function MemoryPanel({ session }: { session: Session }) {
 
   const memory = snapshot?.memory;
   const view = memory && new DataView(memory.bytes.buffer, memory.bytes.byteOffset, memory.bytes.byteLength);
-  const pc = snapshot?.machine.pc;
+  const pc = snapshot?.machine.current;
   const written = new Set(
     snapshot?.recent.flatMap((event) => (event.kind === 'memory' ? [event.address] : [])),
   );

@@ -12,7 +12,14 @@ import { MAX_PHASE_SPEED } from '../workers/engine';
 import { activeComponents, lastStep, latestEvents, type Step } from './activity';
 import { SimulatorClient, type WorkerLike } from './client';
 import type { ComponentId } from './components';
-import { decodeEvents, decodeState, type MachineState, type SimulatorEvent } from './decode';
+import {
+  decodeCycles,
+  decodeEvents,
+  decodeState,
+  type CycleView,
+  type MachineState,
+  type SimulatorEvent,
+} from './decode';
 import { EXAMPLES } from './examples';
 import type { Base } from './format';
 
@@ -32,6 +39,8 @@ export interface Snapshot {
   aggregated: boolean;
   memory: { address: number; bytes: Uint8Array };
   instruction: string | null;
+  /** Last cycles, oldest first, and the text of each word. Null in other models. */
+  pipeline: { cycles: CycleView[]; texts: Map<number, string> } | null;
 }
 
 export interface SessionState {
@@ -100,7 +109,7 @@ export class Session {
       running: false,
       stop: null,
       speed: 2,
-      config: { ramSize: 65536, waitStates: 0 },
+      config: { ramSize: 65536, waitStates: 0, cpu: 'multicycle' },
       memoryAddress: 0,
       selected: 'cpu',
       base: 'hex',
@@ -324,6 +333,10 @@ export class Session {
         aggregated,
         memory: message.memory,
         instruction: message.instruction,
+        pipeline: machine.totals && {
+          cycles: message.pipeline ? decodeCycles(message.pipeline.cycles) : [],
+          texts: message.pipeline?.texts ?? new Map(),
+        },
       },
     });
   }

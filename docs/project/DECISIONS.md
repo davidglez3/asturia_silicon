@@ -45,3 +45,9 @@ Todas están **aceptadas** por el usuario (2026-12-24).
 - **Decisión:** cada actualización lleva el estado sin memoria (112 bytes), la ventana de memoria visible y los últimos 256 eventos (8 KiB como máximo).
 - **Justificación:** el estado es tan pequeño que un delta no ahorra nada, y un mensaje perdido no puede desincronizar la interfaz.
 - **Consecuencias:** a alta velocidad se descartan eventos; los saltos en `sequence` lo revelan. Matiza ADR-006, que hablaba de deltas.
+
+## ADR-009 — El pipeline comparte bus y RAM con la CPU multiciclo
+- **Alternativas:** memorias separadas de instrucciones y datos (Harvard).
+- **Decisión:** un solo bus, con prioridad para Memory.
+- **Justificación:** el conflicto estructural es real y visible, y las vistas existentes siguen mostrando la verdad.
+- **Consecuencias:** cada `LOAD` o `STORE` cuesta al menos un ciclo de lectura. Las cachés de la fase 8 lo reducirán.

@@ -1,6 +1,6 @@
 # Progreso
 
-**Fase actual:** 6, MVP publicable. Integración continua añadida; falta el despliegue.
+**Fase actual:** 8, hardware avanzado. La fase 6 solo espera al despliegue, que el usuario ha aplazado.
 
 ## 2026-12-24
 - Hecho: auditoría, 14 agentes, configuración local, propuesta de arquitectura, borrador de ISA, decisiones y roadmap.
@@ -29,6 +29,13 @@
 - GitHub Actions comprueba Rust y la web en cada push y pull request. No despliega.
 - `npm audit` avisa de `tar`, que solo usa el instalador de `wasm-pack` para descargar su versión oficial. No llega a la web. No debe forzarse `tar` 8: rompe esa instalación.
 - Licencia MIT y configuración de Vercel preparadas. Aún no hay ningún despliegue.
+
+### Fase 7: pipeline
+- `silicon-core` tiene dos procesadores con una interfaz común (`Computer`) y una sola definición de lo que hace cada instrucción.
+- El pipeline coincide con la CPU multiciclo en 6.000 programas aleatorios, incluidos los que modifican su propio código, y en los diez ejemplos.
+- De nueve errores introducidos a propósito, las pruebas detectaron seis. Se añadieron comprobaciones para otros dos; el noveno es inalcanzable mientras no haya cachés.
+- Vista «Etapas» con el diagrama de instrucciones por ciclos.
+- Sin revisión independiente todavía.
 
 ## Pendiente del usuario
 1. Importar el repositorio en Vercel (`docs/deployment/VERCEL.md`).

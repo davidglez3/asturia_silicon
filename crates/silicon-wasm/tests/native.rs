@@ -4,7 +4,7 @@ use silicon_wasm::encode::EVENT_WORDS;
 use silicon_wasm::{Simulator, assemble, disassemble};
 
 fn simulator(source: &str) -> Simulator {
-    let mut s = Simulator::new(1024, 0, 100).ok().unwrap();
+    let mut s = Simulator::new(1024, 0, 100, 0).ok().unwrap();
     s.load_program(&assemble(source).words()).ok().unwrap();
     s
 }
@@ -19,7 +19,9 @@ fn state_layout() {
     }
     s.step_phase();
     let state = s.state();
-    assert_eq!(state.len(), 28);
+    assert_eq!(state.len(), 38);
+    assert_eq!(state[28..], [0, 8, 0, 0, 0, 0, 0, 0, 0, 0]);
+    assert!(s.pipeline().is_empty());
     assert_eq!(state[7..10], [9, 8, 0b1010]); // R7, PC and Z+C.
     assert_eq!(state[10..14], [0, 0, 3, 1]); // Running; Memory, before Settle.
     assert_eq!(state[15..20], [1, 10, 0, 2, 0]);
@@ -40,6 +42,30 @@ fn events_are_the_most_recent() {
     // RegisterWritten in Writeback and Latch, during cycle 3.
     assert_eq!(events[..8], [7 + 2, 0, 3, 0, 8 | 4 << 8 | 2 << 16, 1, 0, 5]);
     assert_eq!(s.events(1000).len(), 12 * EVENT_WORDS);
+}
+
+#[test]
+fn pipeline_layout() {
+    let mut s = Simulator::new(1024, 0, 100, 1).ok().unwrap();
+    let program = assemble("LOAD R1, [R0 + #64]\nADD R2, R1, R1\nHALT");
+    s.load_program(&program.words()).ok().unwrap();
+    for _ in 0..5 {
+        s.step_cycle();
+    }
+    let state = s.state();
+    assert_eq!(state.len(), 38);
+    // The PC is ahead of the ADD, the next one to finish. One data stall, one
+    // bus conflict and the fetch after HALT, not decoded yet.
+    assert_eq!(state[28..], [1, 4, 1, 0, 0, 0, 1, 0, 0, 0]);
+    let cycles = s.pipeline();
+    assert_eq!(cycles.len(), 5 * 23);
+    let last = &cycles[4 * 23..];
+    // Both operands come from Writeback; ADD is in Execute and LOAD, in Writeback.
+    assert_eq!(last[..3], [4, 0, 0x044]);
+    assert_eq!(last[11..15], [1, 4, program.words()[1], 1]);
+    assert_eq!(last[19..23], [0, 0, program.words()[0], 1]);
+    assert_eq!(cycles[2 * 23 + 7 + 3], 2); // Decode waited for data in cycle 2.
+    assert_eq!(s.run(100), 2);
 }
 
 #[test]

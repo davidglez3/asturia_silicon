@@ -1,4 +1,12 @@
-import type { Assembly, Command, MemoryWindow, Speed, StateMessage, StopReason } from './protocol';
+import {
+  CPU_MODELS,
+  type Assembly,
+  type Command,
+  type MemoryWindow,
+  type Speed,
+  type StateMessage,
+  type StopReason,
+} from './protocol';
 import type * as Wasm from '../wasm/silicon';
 
 /** Events kept by the machine and sent in each update. */
@@ -15,6 +23,11 @@ const STOPS: (StopReason | null)[] = [null, 'breakpoint', 'halted', 'faulted'];
 const STATUS_WORD = 10;
 const INSTRUCTION_WORD = 14;
 const DECODED_WORD = 15;
+/** Position of the first instruction word in the encoded cycles, and distance
+ * to the next ones. */
+const CYCLE_WORDS = 23;
+const CYCLE_HEADER = 3;
+const STAGE_WORDS = 4;
 
 /** Time source and timer, replaceable in tests. */
 export interface Clock {
@@ -44,14 +57,16 @@ export class Engine {
   execute(command: Command): Assembly | null {
     switch (command.type) {
       case 'initialize': {
-        const { ramSize, waitStates } = command.config;
+        const { ramSize, waitStates, cpu } = command.config;
         if (!Number.isInteger(waitStates) || waitStates < 0 || waitStates > 255) {
           throw new RangeError('Los wait states deben estar entre 0 y 255');
         }
         if (!Number.isInteger(ramSize) || ramSize <= 0) {
           throw new RangeError('Tamaño de RAM no válido');
         }
-        const machine = new this.wasm.Simulator(ramSize, waitStates, EVENT_LIMIT);
+        const model = CPU_MODELS.indexOf(cpu);
+        if (model < 0) throw new RangeError('Procesador desconocido');
+        const machine = new this.wasm.Simulator(ramSize, waitStates, EVENT_LIMIT, model);
         this.machine?.free();
         this.machine = machine;
         this.halt('paused');
@@ -199,8 +214,24 @@ export class Engine {
       instruction: state[DECODED_WORD]
         ? (this.wasm.disassemble(state[INSTRUCTION_WORD]!) ?? null)
         : null,
+      pipeline: this.pipeline(machine),
       running: this.running,
       stop: this.running ? null : (this.finished(machine) ?? this.stop),
     });
+  }
+
+  private pipeline(machine: Wasm.Simulator): StateMessage['pipeline'] {
+    const cycles = machine.pipeline();
+    if (cycles.length === 0) return null;
+    const texts = new Map<number, string>();
+    for (let start = 0; start < cycles.length; start += CYCLE_WORDS) {
+      for (let at = start + CYCLE_HEADER; at < start + CYCLE_WORDS; at += STAGE_WORDS) {
+        const word = cycles[at + 2]!;
+        if (texts.has(word)) continue;
+        const text = this.wasm.disassemble(word);
+        if (text) texts.set(word, text);
+      }
+    }
+    return { cycles, texts };
   }
 }

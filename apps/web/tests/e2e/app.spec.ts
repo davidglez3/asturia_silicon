@@ -137,6 +137,38 @@ test('editing while running does not move breakpoints of the loaded program', as
   await expect(status(page)).toHaveText('En marcha');
 });
 
+test('shows the stages of the pipeline', async ({ page }) => {
+  await page.getByLabel('Abrir un ejemplo').selectOption('07-lectura');
+  await page.getByLabel('Procesador').selectOption('pipeline');
+  await expect(button(page, 'Etapas')).toHaveAttribute('aria-pressed', 'true');
+  for (let i = 0; i < 7; i++) await page.keyboard.press('Shift+F9');
+  await expect(page.getByTestId('cycles')).toHaveText('7');
+  const chart = page.getByRole('region', { name: 'Instrucciones por ciclo' });
+  await expect(chart.getByRole('row')).toHaveCount(8);
+  await expect(chart.getByRole('row').nth(1)).toHaveText(/MOV R1, #128\s*IFIDEXMEMWB/);
+  await expect(chart.getByRole('columnheader', { name: '6', exact: true })).toBeInViewport();
+  await expect(chart.getByRole('row').last()).toBeInViewport();
+  // The machine is the same in the other views.
+  await button(page, 'Esquema').click();
+  await expect(page.getByText('5 etapas a la vez')).toBeVisible();
+  await button(page, 'Etapas').click();
+  await page.getByLabel('Velocidad').selectOption('max');
+  await button(page, 'Ejecutar').click();
+  await expect(status(page)).toHaveText('Programa terminado');
+  await expect(page.getByTestId('r3')).toHaveText('0x0000002A');
+  await expect(page.getByTestId('cycles')).toHaveText('43');
+
+  await page.getByLabel('Procesador').selectOption('pipeline-stalls');
+  await button(page, 'Ejecutar').click();
+  await expect(page.getByTestId('cycles')).toHaveText('53');
+
+  await page.getByLabel('Procesador').selectOption('multicycle');
+  await expect(button(page, 'Etapas')).toHaveCount(0);
+  await expect(page.locator('.viewport .diagram')).toBeVisible();
+  await button(page, 'Ejecutar').click();
+  await expect(page.getByTestId('cycles')).toHaveText('99');
+});
+
 test('restores a modified example', async ({ page }) => {
   await expect(button(page, 'Restaurar ejemplo')).toHaveCount(0);
   await page.getByRole('textbox', { name: 'Código ensamblador' }).click();
@@ -195,9 +227,10 @@ test('makes no requests while simulating', async ({ page }) => {
 });
 
 for (const [name, width, height] of [['desktop', 1440, 900], ['laptop', 1280, 720], ['tablet', 1100, 760], ['phone', 390, 844]] as const) {
-  for (const view of ['3D', 'Esquema']) {
+  for (const view of ['3D', 'Esquema', 'Etapas']) {
   test(`fits and is accessible: ${name}, ${view}`, async ({ page }) => {
     await page.setViewportSize({ width, height });
+    if (view === 'Etapas') await page.getByLabel('Procesador').selectOption('pipeline');
     await button(page, view).click();
     if (view === '3D') await expect(page.locator('canvas')).toBeVisible();
     await button(page, 'Microfase').click();

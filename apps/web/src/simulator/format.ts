@@ -1,4 +1,4 @@
-import type { Fault, Lines, SimulatorEvent } from './decode';
+import type { Fault, Lines, Operand, SimulatorEvent, StallCause } from './decode';
 import { level, value } from './decode';
 
 export type Base = 'hex' | 'dec' | 'bin';
@@ -58,6 +58,18 @@ const STAGE_TEXT = {
   Writeback: 'Writeback: guardar el resultado',
 };
 
+export const STALL_TEXT: Record<StallCause, string> = {
+  data: 'espera un dato que aún no está listo',
+  memory: 'espera a que responda la RAM',
+  bus: 'encuentra el bus ocupado por Memory',
+};
+
+export const OPERAND_TEXT: Record<Operand, string> = {
+  a: 'el primer operando',
+  b: 'el segundo operando',
+  flags: 'los flags',
+};
+
 const flagText = (flags: { z: boolean; n: boolean; c: boolean; v: boolean }) =>
   `Z=${+flags.z} N=${+flags.n} C=${+flags.c} V=${+flags.v}`;
 
@@ -91,5 +103,13 @@ export function describeEvent(event: SimulatorEvent): string {
       return 'HALT: la máquina se detiene';
     case 'faulted':
       return `Fallo: ${describeFault(event.fault)}`;
+    case 'stalled':
+      return `${event.during} ${STALL_TEXT[event.cause]}`;
+    case 'flushed':
+      return event.count === 1
+        ? 'Se descarta una instrucción que no tocaba ejecutar'
+        : `Se descartan ${event.count} instrucciones que no tocaba ejecutar`;
+    case 'forwarded':
+      return `Forwarding: Execute recibe ${OPERAND_TEXT[event.operand]} desde ${event.from}`;
   }
 }

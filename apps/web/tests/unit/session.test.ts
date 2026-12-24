@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { wiresOf } from '../../src/simulator/activity';
+import { describeEvent } from '../../src/simulator/format';
 import { EXAMPLES } from '../../src/simulator/examples';
 import { Session, type Storage } from '../../src/simulator/session';
 import { LocalWorker } from './local-worker';
@@ -106,7 +107,7 @@ describe('Session', () => {
   it('keeps showing memory after reducing the RAM', async () => {
     await start();
     session.showMemory(60000);
-    await session.setConfig({ ramSize: 4096, waitStates: 0 });
+    await session.setConfig({ ramSize: 4096, waitStates: 0, cpu: 'multicycle' });
     expect(session.getState().memoryAddress).toBe(4096 - 256);
     expect(session.getState().snapshot!.memory).toMatchObject({ address: 4096 - 256 });
     expect(session.getState().snapshot!.memory.bytes).toHaveLength(256);
@@ -134,6 +135,63 @@ describe('Session', () => {
     expect(session.getState().snapshot!.last).toEqual({ cycle: 10, stage: 'Execute', phase: 'Latch' });
   });
 
+  it.each(EXAMPLES.map((example) => example.id))('gets the same result in the pipeline: %s', async (id) => {
+    await start();
+    session.setSpeed('max');
+    await session.openExample(id);
+    session.setBreakpointLines([]);
+    await session.run();
+    await until('halted');
+    const expected = machine();
+    for (const cpu of ['pipeline', 'pipeline-stalls'] as const) {
+      await session.setConfig({ ...session.getState().config, cpu });
+      await session.run();
+      await until('halted');
+      const { registers, flags, pc, retired, cycles } = machine();
+      expect({ registers, flags, pc, retired }).toEqual({
+        registers: expected.registers,
+        flags: expected.flags,
+        pc: expected.pc,
+        retired: expected.retired,
+      });
+      expect(cycles).toBeLessThan(expected.cycles);
+    }
+  });
+
+  it('shows what each stage of the pipeline did', async () => {
+    await start();
+    session.setSource('LOAD R1, [R0 + #64]\nADD R2, R1, R1\nHALT');
+    await session.setConfig({ ...session.getState().config, cpu: 'pipeline' });
+    expect(session.getState().snapshot).toMatchObject({ last: null, pipeline: { cycles: [] } });
+    const seen: string[] = [];
+    for (let i = 0; i < 5; i++) {
+      await session.step('cycle');
+      const { pipeline } = session.getState().snapshot!;
+      const { stages } = pipeline!.cycles.at(-1)!;
+      seen.push(stages.map(({ word, activity }) =>
+        activity === 'empty' ? '-' : `${pipeline!.texts.get(word)?.split(' ')[0] ?? '?'}:${activity}`).join(' '));
+    }
+    expect(seen).toEqual([
+      'LOAD:active - - - -',
+      'ADD:active LOAD:active - - -',
+      '?:blocked ADD:data LOAD:active - -',
+      '?:bus ADD:active - LOAD:active -',
+      'HALT:active - ADD:active - LOAD:active',
+    ]);
+    const { machine: state, pipeline, events, last } = session.getState().snapshot!;
+    expect(last).toEqual({ cycle: 4, stage: null, phase: 'Latch' });
+    expect(state).toMatchObject({ current: 4, pc: 12, stage: null });
+    expect(state.totals).toEqual({ dataStalls: 1, memoryWaits: 0, busConflicts: 1, flushed: 0 });
+    expect(pipeline!.cycles.at(-1)!.forwarded).toEqual([
+      { operand: 'a', from: 'Writeback' },
+      { operand: 'b', from: 'Writeback' },
+    ]);
+    expect(events.filter(({ kind }) => kind === 'stalled').map(describeEvent)).toEqual([
+      'Decode espera un dato que aún no está listo',
+      'Fetch encuentra el bus ocupado por Memory',
+    ]);
+  });
+
   it('keeps only the last of several simultaneous loads', async () => {
     await start();
     await Promise.all(['04-bucle', '02-resta', '01-suma'].map((id) => session.openExample(id)));
@@ -156,7 +214,7 @@ describe('Session', () => {
   it('applies the configuration and keeps the program and breakpoints', async () => {
     await start();
     await session.openExample('10-breakpoint');
-    await session.setConfig({ ramSize: 4096, waitStates: 2 });
+    await session.setConfig({ ramSize: 4096, waitStates: 2, cpu: 'multicycle' });
     expect(session.getState()).toMatchObject({ dirty: false, error: null });
     session.setSpeed('max');
     await session.run();
@@ -167,7 +225,7 @@ describe('Session', () => {
 
   it('reports a program that does not fit', async () => {
     await start();
-    await session.setConfig({ ramSize: 4096, waitStates: 0 });
+    await session.setConfig({ ramSize: 4096, waitStates: 0, cpu: 'multicycle' });
     session.setSource('.org 4096\nHALT');
     expect(await session.load()).toBe(false);
     expect(session.getState().error).toMatch(/no cabe/);

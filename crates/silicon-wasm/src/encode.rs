@@ -4,8 +4,9 @@
 use silicon_core::bus::Driver;
 use silicon_core::cpu::alu::Flags;
 use silicon_core::machine::Stage;
-use silicon_core::trace::{Event, EventKind};
-use silicon_core::{Fault, Machine, Status, StopReason};
+use silicon_core::pipeline::{Activity, CycleView};
+use silicon_core::trace::{Event, EventKind, StallCause};
+use silicon_core::{Computer, Fault, Machine, Pipeline, Status, StopReason};
 
 /// Words of an encoded event.
 pub const EVENT_WORDS: usize = 8;
@@ -28,8 +29,67 @@ fn fault(fault: Fault) -> [u32; 2] {
     }
 }
 
-/// Machine state, without memory.
+/// Multicycle machine, without memory.
 pub fn state(m: &Machine) -> Vec<u32> {
+    let mut out = common(
+        m,
+        m.stage(),
+        m.instruction_register(),
+        m.instruction().is_some(),
+    );
+    out.extend([0, m.pc()]);
+    out.extend([0; 8]);
+    out
+}
+
+/// Pipeline, without memory.
+pub fn pipeline_state(m: &Pipeline) -> Vec<u32> {
+    let mut out = common(m, Stage::Fetch, m.instruction_register(), false);
+    out.extend([1, m.instruction_address()]);
+    let stats = m.stats();
+    for total in [
+        stats.data_stalls,
+        stats.memory_waits,
+        stats.bus_conflicts,
+        stats.flushed,
+    ] {
+        out.extend(split(total));
+    }
+    out
+}
+
+/// A cycle of the pipeline: number (2 words), stage that forwarded each
+/// operand in 4 bits (0 if none), and 4 words per stage.
+pub fn cycle(view: &CycleView) -> Vec<u32> {
+    let mut out = split(view.cycle).to_vec();
+    out.push(
+        view.forwarded
+            .iter()
+            .rev()
+            .fold(0, |word, from| word << 4 | from.map_or(0, |s| s as u32)),
+    );
+    for stage in view.stages {
+        let activity = match stage.activity {
+            Activity::Empty => 0,
+            Activity::Active => 1,
+            Activity::Stalled(cause) => 2 + stall(cause),
+            Activity::Blocked => 5,
+            Activity::Flushed => 6,
+        };
+        out.extend([stage.id, stage.pc, stage.word, activity]);
+    }
+    out
+}
+
+fn stall(cause: StallCause) -> u32 {
+    match cause {
+        StallCause::Data => 0,
+        StallCause::Memory => 1,
+        StallCause::Bus => 2,
+    }
+}
+
+fn common(m: &dyn Computer, stage: Stage, ir: u32, decoded: bool) -> Vec<u32> {
     let mut out = m.registers().to_vec();
     out.push(m.pc());
     out.push(flags(m.flags()));
@@ -38,10 +98,10 @@ pub fn state(m: &Machine) -> Vec<u32> {
         Status::Halted => [1, 0],
         Status::Faulted(cause) => fault(cause),
     });
-    out.push(m.stage() as u32);
+    out.push(stage as u32);
     out.push(m.phase() as u32);
-    out.push(m.instruction_register());
-    out.push(m.instruction().is_some().into());
+    out.push(ir);
+    out.push(decoded.into());
     out.extend(split(m.cycles()));
     out.extend(split(m.retired()));
     let bus = m.bus();
@@ -80,6 +140,9 @@ pub fn event(event: &Event) -> [u32; EVENT_WORDS] {
             let [code, detail] = fault(cause);
             (13, [code, detail, 0])
         }
+        EventKind::Stalled { cause } => (14, [stall(cause), 0, 0]),
+        EventKind::Flushed { count } => (15, [count, 0, 0]),
+        EventKind::Forwarded { operand, from } => (16, [operand as u32, from as u32, 0]),
     };
     let [sequence_low, sequence_high] = split(event.sequence);
     let [cycle_low, cycle_high] = split(event.cycle);

@@ -170,3 +170,15 @@ export const COMPONENTS: Record<ComponentId, ComponentInfo> = {
     outputs: 'Bus de datos',
   },
 };
+
+/** Descriptions that change when the processor is the pipeline. */
+export const PIPELINE_DESCRIPTIONS: Partial<Record<ComponentId, string>> = {
+  cpu: 'Trabaja con hasta cinco instrucciones a la vez, cada una en una etapa distinta. Todas terminan en orden, así que el resultado es el mismo que ejecutándolas de una en una.',
+  'cpu.pc':
+    'Contiene la dirección de la próxima instrucción que se va a leer, que va por delante de las que se están ejecutando. Un salto tomado lo cambia y descarta lo leído de más.',
+  'cpu.ir': 'Muestra los 32 bits de la última instrucción leída.',
+  'cpu.control':
+    'Hace avanzar las cinco etapas y detecta los riesgos: detiene Decode si falta un dato, adelanta resultados a Execute y descarta instrucciones tras un salto.',
+  'cpu.flags':
+    'Se actualizan en Writeback, en orden. Un salto condicional puede recibir antes los valores nuevos mediante forwarding.',
+};

@@ -1,0 +1,295 @@
+//! What every processor model shares: architectural state, memory, bus, clock,
+//! breakpoints and history.
+
+use std::collections::BTreeSet;
+
+use crate::bus::Bus;
+use crate::cpu::alu::Flags;
+use crate::cpu::isa::REGISTER_COUNT;
+use crate::hash::{Fnv, flag_bits};
+use crate::machine::{Config, ConfigError, MAX_RAM_SIZE, MAX_TRACE_CAPACITY};
+use crate::machine::{MicroPhase, Stage, Status, StopReason};
+use crate::memory::Ram;
+use crate::trace::{Event, EventKind, Trace};
+
+/// State shared by every model. Read it through [`Computer`].
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Common {
+    pub(crate) config: Config,
+    program: Vec<u32>,
+    pub(crate) regs: [u32; REGISTER_COUNT],
+    pub(crate) flags: Flags,
+    pub(crate) ram: Ram,
+    pub(crate) bus: Bus,
+    pub(crate) status: Status,
+    pub(crate) phase: MicroPhase,
+    pub(crate) cycles: u64,
+    pub(crate) retired: u64,
+    breakpoints: BTreeSet<u32>,
+    /// `run` already stopped at the instruction about to start.
+    pub(crate) breakpoint_reported: bool,
+    trace: Trace,
+}
+
+impl Common {
+    pub(crate) fn new(config: Config) -> Result<Self, ConfigError> {
+        if config.ram_size == 0
+            || !config.ram_size.is_multiple_of(4)
+            || config.ram_size > MAX_RAM_SIZE
+        {
+            return Err(ConfigError::InvalidRamSize);
+        }
+        if config.trace_capacity > MAX_TRACE_CAPACITY {
+            return Err(ConfigError::TraceTooLarge);
+        }
+        Ok(Self {
+            config,
+            program: Vec::new(),
+            regs: [0; REGISTER_COUNT],
+            flags: Flags::default(),
+            ram: Ram::new(config.ram_size),
+            bus: Bus::default(),
+            status: Status::Running,
+            phase: MicroPhase::Drive,
+            cycles: 0,
+            retired: 0,
+            breakpoints: BTreeSet::new(),
+            breakpoint_reported: false,
+            trace: Trace::new(config.trace_capacity),
+        })
+    }
+
+    fn reset(&mut self) {
+        self.regs = [0; REGISTER_COUNT];
+        self.flags = Flags::default();
+        self.ram.clear();
+        for (address, word) in (0u32..).step_by(4).zip(&self.program) {
+            self.ram
+                .write(address, *word)
+                .expect("program size was validated");
+        }
+        self.bus.release();
+        self.status = Status::Running;
+        self.phase = MicroPhase::Drive;
+        self.cycles = 0;
+        self.retired = 0;
+        self.breakpoint_reported = false;
+        self.trace = Trace::new(self.config.trace_capacity);
+    }
+
+    pub(crate) fn emit(&mut self, stage: Stage, kind: EventKind) {
+        self.trace.record(self.cycles, stage, self.phase, kind);
+    }
+
+    pub(crate) fn sample_data(&self) -> u32 {
+        self.bus
+            .data()
+            .value()
+            .expect("exactly one component drives a valid access")
+    }
+
+    /// Configuration, registers and flags.
+    pub(crate) fn hash_head(&self, hash: &mut Fnv) {
+        hash.word(self.config.ram_size);
+        hash.word(self.config.wait_states.into());
+        self.regs.iter().for_each(|reg| hash.word(*reg));
+    }
+
+    pub(crate) fn hash_status(&self, hash: &mut Fnv) {
+        hash.word(flag_bits(self.flags));
+        hash.status(self.status);
+    }
+
+    /// Bus, counters and memory.
+    pub(crate) fn hash_tail(&self, hash: &mut Fnv) {
+        hash.bus(&self.bus);
+        hash.bytes(&self.cycles.to_le_bytes());
+        hash.bytes(&self.retired.to_le_bytes());
+        hash.bytes(self.ram.bytes());
+    }
+}
+
+/// A complete simulated computer, whatever its processor.
+pub trait Computer {
+    /// Shared state.
+    fn common(&self) -> &Common;
+    /// Shared state, for the provided methods.
+    fn common_mut(&mut self) -> &mut Common;
+    /// Returns the processor to its initial state.
+    fn restart(&mut self);
+    /// Executes the signals of one microphase.
+    fn advance(&mut self, phase: MicroPhase);
+    /// Program counter: the address used by the next fetch.
+    fn pc(&self) -> u32;
+    /// Address of the oldest instruction that has not finished.
+    fn instruction_address(&self) -> u32;
+    /// Whether the previous instruction finished in the last microphase.
+    fn at_instruction_start(&self) -> bool;
+    /// Canonical hash (64-bit FNV-1a) of the configuration that affects
+    /// execution and of all the simulated state. It excludes history,
+    /// breakpoints and the program kept for `reset`, and is the same on every platform.
+    fn state_hash(&self) -> u64;
+
+    /// Replaces the program and resets. On error nothing changes.
+    fn load_program(&mut self, program: &[u32]) -> Result<(), ConfigError> {
+        let common = self.common_mut();
+        if program.len() > (common.config.ram_size / 4) as usize {
+            return Err(ConfigError::ProgramTooLarge);
+        }
+        common.program = program.to_vec();
+        self.reset();
+        Ok(())
+    }
+
+    /// Returns to the initial state. Breakpoints are kept.
+    fn reset(&mut self) {
+        self.common_mut().reset();
+        self.restart();
+    }
+
+    /// Advances one microphase. Does nothing unless the machine is running.
+    fn step_phase(&mut self) {
+        let common = self.common_mut();
+        if common.status != Status::Running {
+            return;
+        }
+        common.breakpoint_reported = false;
+        let phase = common.phase;
+        self.advance(phase);
+        let common = self.common_mut();
+        common.phase = match phase {
+            MicroPhase::Drive => MicroPhase::Settle,
+            MicroPhase::Settle => MicroPhase::Latch,
+            MicroPhase::Latch => {
+                common.cycles += 1;
+                MicroPhase::Drive
+            }
+        };
+    }
+
+    /// Finishes the current cycle, or executes a whole one at a boundary.
+    fn step_cycle(&mut self) {
+        let start = self.cycles();
+        while self.status() == Status::Running && self.cycles() == start {
+            self.step_phase();
+        }
+    }
+
+    /// Finishes the oldest instruction in progress.
+    fn step_instruction(&mut self) {
+        let start = self.retired();
+        while self.status() == Status::Running && self.retired() == start {
+            self.step_cycle();
+        }
+    }
+
+    /// Executes up to `max_cycles`, stopping before any instruction that has a
+    /// breakpoint. Each arrival is reported once: calling `run` again resumes.
+    fn run(&mut self, max_cycles: u64) -> StopReason {
+        let mut remaining = max_cycles;
+        loop {
+            match self.status() {
+                Status::Halted => return StopReason::Halted,
+                Status::Faulted(fault) => return StopReason::Faulted(fault),
+                Status::Running => {}
+            }
+            // Checked before the limit, so a burst ending here still reports it.
+            if !self.common().breakpoint_reported && self.at_breakpoint() {
+                self.common_mut().breakpoint_reported = true;
+                return StopReason::Breakpoint;
+            }
+            if remaining == 0 {
+                return StopReason::CycleLimit;
+            }
+            self.step_cycle();
+            remaining -= 1;
+        }
+    }
+
+    /// Whether the next instruction has a breakpoint and is about to start.
+    fn at_breakpoint(&self) -> bool {
+        self.at_instruction_start()
+            && self
+                .common()
+                .breakpoints
+                .contains(&self.instruction_address())
+    }
+
+    /// Adds a breakpoint; returns whether it is new.
+    fn set_breakpoint(&mut self, address: u32) -> bool {
+        let is_next = address == self.instruction_address();
+        let common = self.common_mut();
+        let is_new = common.breakpoints.insert(address);
+        if is_new && is_next {
+            common.breakpoint_reported = false;
+        }
+        is_new
+    }
+
+    /// Removes a breakpoint; returns whether it existed.
+    fn remove_breakpoint(&mut self, address: u32) -> bool {
+        self.common_mut().breakpoints.remove(&address)
+    }
+
+    /// Breakpoint addresses, in ascending order.
+    fn breakpoints(&self) -> Vec<u32> {
+        self.common().breakpoints.iter().copied().collect()
+    }
+
+    /// General purpose registers.
+    fn registers(&self) -> &[u32; REGISTER_COUNT] {
+        &self.common().regs
+    }
+
+    /// Condition flags.
+    fn flags(&self) -> Flags {
+        self.common().flags
+    }
+
+    /// Memory.
+    fn ram(&self) -> &Ram {
+        &self.common().ram
+    }
+
+    /// Bus, with the signals of the last microphase executed.
+    fn bus(&self) -> &Bus {
+        &self.common().bus
+    }
+
+    /// Execution status.
+    fn status(&self) -> Status {
+        self.common().status
+    }
+
+    /// Next microphase to execute.
+    fn phase(&self) -> MicroPhase {
+        self.common().phase
+    }
+
+    /// Completed cycles.
+    fn cycles(&self) -> u64 {
+        self.common().cycles
+    }
+
+    /// Completed instructions.
+    fn retired(&self) -> u64 {
+        self.common().retired
+    }
+
+    /// Configuration in use.
+    fn config(&self) -> &Config {
+        &self.common().config
+    }
+
+    /// The last `limit` events, oldest first.
+    fn last_events(&self, limit: usize) -> Vec<Event> {
+        let events = self.common().trace.events();
+        let skip = events.len().saturating_sub(limit);
+        events.skip(skip).copied().collect()
+    }
+
+    /// The whole event history, oldest first.
+    fn events(&self) -> std::vec::IntoIter<Event> {
+        self.last_events(usize::MAX).into_iter()
+    }
+}

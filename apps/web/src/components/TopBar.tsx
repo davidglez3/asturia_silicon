@@ -1,3 +1,4 @@
+import type { CpuModel } from '../workers/protocol';
 import { RAM_SIZES, useSession, type Session } from '../simulator/session';
 
 interface Props {
@@ -9,6 +10,12 @@ interface Props {
   onHelp(): void;
 }
 
+const MODELS: [CpuModel, string][] = [
+  ['multicycle', 'Multiciclo'],
+  ['pipeline', 'Pipeline'],
+  ['pipeline-stalls', 'Pipeline sin forwarding'],
+];
+
 const WAIT_STATES = [0, 1, 2, 4, 8];
 
 export function TopBar({ session, program, inspector, onProgram, onInspector, onHelp }: Props) {
@@ -18,6 +25,21 @@ export function TopBar({ session, program, inspector, onProgram, onInspector, on
       <h1>
         AsturIA <span>Silicon</span>
       </h1>
+      <label>
+        Procesador
+        <select
+          value={config.cpu}
+          onChange={(event) =>
+            void session.setConfig({ ...config, cpu: event.target.value as CpuModel })
+          }
+        >
+          {MODELS.map(([value, name]) => (
+            <option key={value} value={value}>
+              {name}
+            </option>
+          ))}
+        </select>
+      </label>
       <label>
         RAM
         <select

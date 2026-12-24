@@ -2,6 +2,7 @@ import { Component, lazy, Suspense, useCallback, useState, type ReactNode } from
 import { describeEvent } from '../simulator/format';
 import { useSession, type Session } from '../simulator/session';
 import { Diagram } from './Diagram';
+import { PipelineView } from './PipelineView';
 
 /** `lazy` remembers a failed download, so each attempt needs a new one. */
 const loadBoard = () => lazy(() => import('./Board3D'));
@@ -47,7 +48,11 @@ class Boundary extends Component<{ children: ReactNode; onError(): void }, { fai
 }
 
 export function Viewport({ session }: { session: Session }) {
-  const [mode, setMode] = useState<'2d' | '3d'>('3d');
+  const pipelined = useSession(session, (state) => state.config.cpu !== 'multicycle');
+  const [machineMode, setMode] = useState<'2d' | '3d'>('3d');
+  /** Shown by default as soon as that processor is chosen. */
+  const [stages, setStages] = useState(true);
+  const mode = pipelined && stages ? 'pipeline' : machineMode;
   const [Board3D, setBoard3D] = useState(loadBoard);
   const [notice, setNotice] = useState<string | null>(null);
 
@@ -58,12 +63,18 @@ export function Viewport({ session }: { session: Session }) {
   const choose = (next: '2d' | '3d') => {
     if (notice) setBoard3D(loadBoard);
     setNotice(null);
+    setStages(false);
     setMode(next);
   };
 
   return (
     <section className="viewport" aria-label="Vista de la máquina">
       <div className="group" role="group" aria-label="Tipo de vista">
+        {pipelined && (
+          <button aria-pressed={mode === 'pipeline'} onClick={() => setStages(true)}>
+            Etapas
+          </button>
+        )}
         <button aria-pressed={mode === '2d'} onClick={() => choose('2d')}>
           Esquema
         </button>
@@ -76,7 +87,9 @@ export function Viewport({ session }: { session: Session }) {
           {notice}
         </p>
       )}
-      {mode === '2d' ? (
+      {mode === 'pipeline' ? (
+        <PipelineView session={session} />
+      ) : mode === '2d' ? (
         <Diagram session={session} />
       ) : (
         <Boundary onError={() => fallBack('No se ha podido cargar la vista 3D.')}>

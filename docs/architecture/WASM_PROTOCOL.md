@@ -1,4 +1,4 @@
-# Protocolo WASM v1
+# Protocolo WASM v2
 
 Implementado en `crates/silicon-wasm/src/encode.rs`, `apps/web/src/workers/` y `apps/web/src/simulator/decode.ts`. Cambiar un formato exige subir la versión, que se comprueba al arrancar.
 
@@ -8,7 +8,7 @@ Cada petición lleva `version`, `id` y un comando; recibe un `reply` o un `error
 
 | Comando | Efecto |
 |---|---|
-| `initialize {ramSize, waitStates}` | Crea la máquina, vacía y sin breakpoints |
+| `initialize {ramSize, waitStates, cpu}` | Crea la máquina, vacía y sin breakpoints |
 | `assemble {source}` | Devuelve palabras, líneas y diagnósticos. No toca la máquina |
 | `load {words}` | Sustituye el programa y reinicia |
 | `reset`, `run`, `pause` | Control de ejecución |
@@ -21,7 +21,7 @@ El worker envía por iniciativa propia `ready` y `state`. Un `error` sin `id` es
 
 Hasta 10 ciclos por segundo se publica cada microfase. Por encima, se agrupan ciclos en cada actualización.
 
-## Estado: 28 palabras `u32`
+## Estado: 38 palabras `u32`
 
 | Índice | Contenido |
 |---|---|
@@ -29,10 +29,13 @@ Hasta 10 ciclos por segundo se publica cada microfase. Por encima, se agrupan ci
 | 8 | PC |
 | 9 | Flags: Z=8, N=4, C=2, V=1 |
 | 10, 11 | Situación y detalle: 0 en marcha, 1 detenida, 2–6 fallo en el orden de la ISA |
-| 12, 13 | Etapa y microfase siguientes, en el orden de la ISA |
+| 12, 13 | Etapa (sin significado en el pipeline) y microfase siguientes, en el orden de la ISA |
 | 14, 15 | Registro de instrucción; 1 si ya está decodificado |
 | 16–17, 18–19 | Ciclos e instrucciones completadas, parte baja y alta |
 | 20–27 | Máscaras `low` y `high` de dirección, control, datos de la CPU y datos de la RAM |
+| 28 | Procesador: 0 multiciclo, 1 pipeline |
+| 29 | Dirección de la instrucción más antigua sin terminar |
+| 30–37 | Pipeline, en pares: ciclos esperando datos, ciclos esperando a la RAM, ciclos con el bus ocupado, instrucciones descartadas |
 
 En las máscaras, un bit en ninguna es `Z` y en ambas es `X`. Control: línea 0, lectura; línea 1, escritura.
 
@@ -54,3 +57,10 @@ En las máscaras, un bit en ninguna es `Z` y en ambas es `X`. Control: línea 0,
 | 11 PC | 0, anterior, nuevo |
 | 12 `HALT` | — |
 | 13 fallo | código, detalle |
+| 14 etapa detenida | causa: 0 dato, 1 RAM, 2 bus |
+| 15 instrucciones descartadas | cantidad |
+| 16 forwarding | operando (0 primero, 1 segundo, 2 flags), etapa de origen |
+
+## Ciclo del pipeline: 23 palabras `u32`
+
+Con el pipeline, cada estado incluye los últimos 16 ciclos: número de ciclo (2), etapa que adelantó cada operando (4 bits por operando, 0 si ninguna) y, para cada etapa, número de instrucción, dirección, palabra y actividad: 0 vacía, 1 trabaja, 2–4 detenida según la causa, 5 retenida, 6 descartada.

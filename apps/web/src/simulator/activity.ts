@@ -31,8 +31,12 @@ export function componentsOf(event: SimulatorEvent): ComponentId[] {
       return ['ram'];
     case 'pc':
       return ['cpu.pc'];
+    case 'forwarded':
+      return ['cpu.alu'];
     case 'halted':
     case 'faulted':
+    case 'stalled':
+    case 'flushed':
       return ['cpu.control'];
   }
 }
@@ -64,7 +68,8 @@ export function activeComponents(events: SimulatorEvent[]): Set<ComponentId> {
 
 export interface Step {
   cycle: number;
-  stage: Stage;
+  /** Null in the pipeline, where every stage works at once. */
+  stage: Stage | null;
   phase: Phase;
 }
 
@@ -73,7 +78,7 @@ export function lastStep(events: SimulatorEvent[], state: MachineState): Step | 
   const next = PHASES.indexOf(state.phase);
   if (next === 0 && state.cycles === 0) return null;
   // Changing stage always leaves an event, so without events it is the same.
-  const stage = latestEvents(events, state)[0]?.during ?? state.stage;
+  const stage = state.stage && (latestEvents(events, state)[0]?.during ?? state.stage);
   return { cycle: next === 0 ? state.cycles - 1 : state.cycles, stage, phase: PHASES[(next + 2) % 3]! };
 }
 

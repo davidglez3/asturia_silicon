@@ -38,7 +38,7 @@ const currentLine = StateField.define<DecorationSet>({
 /** Line of the instruction in progress, unless the text has changed since. */
 function runningLine({ dirty, snapshot, lineOf }: SessionState): number | null {
   if (dirty || !snapshot || snapshot.aggregated) return null;
-  return lineOf.get(snapshot.machine.pc) ?? null;
+  return lineOf.get(snapshot.machine.current) ?? null;
 }
 
 export function Editor({ session }: { session: Session }) {

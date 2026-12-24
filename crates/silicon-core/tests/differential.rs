@@ -1,7 +1,7 @@
 //! Compares the machine with a second, deliberately simple interpreter written
 //! from ISA_V1.md. It shares no code with the core: it reads raw bit fields.
 
-use silicon_core::{Config, Fault, Machine, Status};
+use silicon_core::{Computer, Config, Fault, Machine, Pipeline, Status};
 
 const RAM: usize = 512;
 
@@ -333,4 +333,86 @@ fn matches_an_independent_interpreter() {
         );
     }
     assert!(ends.iter().all(|count| *count > 0), "{ends:?}");
+}
+
+/// Both processors must agree after every instruction, whatever the timing.
+#[test]
+fn pipeline_matches_the_multicycle_machine() {
+    let mut ends = [0u32; 7];
+    let mut rewritten = 0;
+    let mut lost = [0u64; 4];
+    for seed in 0..6000u64 {
+        let mut rng = Rng(seed ^ 0xA5A5_0000);
+        let mut program: Vec<u32> = (0..64).map(|_| random_word(&mut rng)).collect();
+        if seed % 3 == 0 {
+            // Stores into the code that is about to be executed.
+            for index in 0..60 {
+                if rng.below(6) == 0 {
+                    let target = 4 * (index as u32 + rng.below(6));
+                    let source = 1 + rng.below(7);
+                    program[index] = 0x09 << 26 | source << 23 | 1 << 16 | target;
+                    if index > 0 {
+                        // LOAD of a valid word into the register stored.
+                        let word = 4 * rng.below(64);
+                        program[index - 1] = 0x08 << 26 | source << 23 | 1 << 16 | word;
+                    }
+                }
+            }
+        }
+        let config = Config {
+            ram_size: RAM as u32,
+            wait_states: (seed % 4) as u8,
+            trace_capacity: 0,
+        };
+        let forwarding = seed / 4 % 2 == 0;
+        let mut multicycle = Machine::new(config, &program).unwrap();
+        let mut pipeline = Pipeline::new(config, forwarding, &program).unwrap();
+        for step in 0..300 {
+            if multicycle.status() != Status::Running {
+                break;
+            }
+            let address = multicycle.pc() as usize / 4;
+            if let Some(word) = program.get(address)
+                && multicycle.ram().read(multicycle.pc()) != Ok(*word)
+                && multicycle.pc().is_multiple_of(4)
+            {
+                rewritten += 1;
+            }
+            multicycle.step_instruction();
+            pipeline.step_instruction();
+            let context = format!("seed {seed}, step {step}");
+            assert_eq!(pipeline.status(), multicycle.status(), "{context}");
+            assert_eq!(pipeline.registers(), multicycle.registers(), "{context}");
+            assert_eq!(pipeline.flags(), multicycle.flags(), "{context}");
+            assert_eq!(pipeline.instruction_address(), multicycle.pc(), "{context}");
+            assert_eq!(pipeline.retired(), multicycle.retired(), "{context}");
+        }
+        // While running, a younger store may already have written.
+        if multicycle.status() != Status::Running {
+            assert!(pipeline.ram() == multicycle.ram(), "memory: seed {seed}");
+            assert_eq!(pipeline.pc(), multicycle.pc(), "seed {seed}");
+        }
+        let stats = pipeline.stats();
+        for (total, value) in lost.iter_mut().zip([
+            stats.data_stalls,
+            stats.memory_waits,
+            stats.bus_conflicts,
+            stats.flushed,
+        ]) {
+            *total += value;
+        }
+        ends[match multicycle.status() {
+            Status::Running => 0,
+            Status::Halted => 1,
+            Status::Faulted(Fault::FetchMisaligned { .. }) => 2,
+            Status::Faulted(Fault::FetchOutOfRange { .. }) => 3,
+            Status::Faulted(Fault::IllegalInstruction { .. }) => 4,
+            Status::Faulted(Fault::DataMisaligned { .. }) => 5,
+            Status::Faulted(Fault::DataOutOfRange { .. }) => 6,
+        }] += 1;
+    }
+    println!("ends: {ends:?}, rewritten: {rewritten}, lost: {lost:?}");
+    assert!(ends.iter().all(|count| *count > 0), "{ends:?}");
+    assert!(lost.iter().all(|count| *count > 1000), "{lost:?}");
+    assert!(rewritten > 500, "{rewritten}");
 }

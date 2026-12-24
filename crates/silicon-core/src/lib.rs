@@ -5,9 +5,14 @@
 //! depends only on the configuration, the program and the number of steps.
 
 pub mod bus;
+pub mod computer;
 pub mod cpu;
+mod hash;
 pub mod machine;
 pub mod memory;
+pub mod pipeline;
 pub mod trace;
 
+pub use computer::Computer;
 pub use machine::{Config, ConfigError, Fault, Machine, Status, StopReason};
+pub use pipeline::Pipeline;

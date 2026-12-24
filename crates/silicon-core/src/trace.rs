@@ -40,6 +40,35 @@ pub enum EventKind {
     Halted,
     /// The machine stopped on a fault.
     Faulted(Fault),
+    /// Pipeline only: a stage could not advance this cycle.
+    Stalled { cause: StallCause },
+    /// Pipeline only: instructions fetched by mistake were discarded.
+    Flushed { count: u32 },
+    /// Pipeline only: Execute took a value from a later stage instead of the
+    /// one read from the registers.
+    Forwarded { operand: Operand, from: Stage },
+}
+
+/// Why a stage of the pipeline could not advance.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum StallCause {
+    /// Decode needs a value that is not available yet.
+    Data,
+    /// The memory has not answered yet.
+    Memory,
+    /// Fetch needs the bus, which Memory is using.
+    Bus,
+}
+
+/// Value consumed by Execute.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Operand {
+    /// First register read.
+    A,
+    /// Second register read.
+    B,
+    /// Condition flags.
+    Flags,
 }
 
 /// An event and the exact moment it happened.

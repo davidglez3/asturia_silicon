@@ -48,7 +48,7 @@ beforeEach(() => {
   clock = new FakeClock();
   messages = [];
   engine = new Engine(wasm, (message) => messages.push(message), clock);
-  engine.execute({ type: 'initialize', config: { ramSize: 65536, waitStates: 0 } });
+  engine.execute({ type: 'initialize', config: { ramSize: 65536, waitStates: 0, cpu: 'multicycle' } });
 });
 
 describe('Engine', () => {
@@ -185,7 +185,7 @@ describe('Engine', () => {
 
   it('reports errors without losing the machine', () => {
     load('MOV R1, #3\nHALT');
-    const config = { ramSize: 65536, waitStates: 0 };
+    const config = { ramSize: 65536, waitStates: 0, cpu: 'multicycle' } as const;
     expect(() => engine.execute({ type: 'initialize', config: { ...config, ramSize: 7 } })).toThrow();
     expect(() => engine.execute({ type: 'initialize', config: { ...config, waitStates: 256 } })).toThrow();
     expect(() => engine.execute({ type: 'setSpeed', speed: 0 })).toThrow();
