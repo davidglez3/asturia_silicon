@@ -1,6 +1,9 @@
+import { Component, lazy, Suspense, useCallback, useState, type ReactNode } from 'react';
 import { describeEvent } from '../simulator/format';
 import { useSession, type Session } from '../simulator/session';
 import { Diagram } from './Diagram';
+
+const Board3D = lazy(() => import('./Board3D'));
 
 /** Text equivalent of what the views show. */
 function Narration({ session }: { session: Session }) {
@@ -25,10 +28,57 @@ function Narration({ session }: { session: Session }) {
   );
 }
 
+/** Falls back to the diagram if the 3D view fails or cannot be downloaded. */
+class Boundary extends Component<{ children: ReactNode; onError(): void }, { failed: boolean }> {
+  override state = { failed: false };
+  static getDerivedStateFromError() {
+    return { failed: true };
+  }
+  override componentDidCatch() {
+    this.props.onError();
+  }
+  override render() {
+    return this.state.failed ? null : this.props.children;
+  }
+}
+
 export function Viewport({ session }: { session: Session }) {
+  const [mode, setMode] = useState<'2d' | '3d'>('3d');
+  const [notice, setNotice] = useState<string | null>(null);
+
+  const fallBack = useCallback((reason: string) => {
+    setMode('2d');
+    setNotice(`${reason} Se muestra el esquema, que contiene la misma información.`);
+  }, []);
+  const choose = (next: '2d' | '3d') => {
+    setNotice(null);
+    setMode(next);
+  };
+
   return (
     <section className="viewport" aria-label="Vista de la máquina">
-      <Diagram session={session} />
+      <div className="group" role="group" aria-label="Tipo de vista">
+        <button aria-pressed={mode === '2d'} onClick={() => choose('2d')}>
+          Esquema
+        </button>
+        <button aria-pressed={mode === '3d'} onClick={() => choose('3d')}>
+          3D
+        </button>
+      </div>
+      {notice && (
+        <p className="notice" role="alert">
+          {notice}
+        </p>
+      )}
+      {mode === '2d' ? (
+        <Diagram session={session} />
+      ) : (
+        <Boundary onError={() => fallBack('No se ha podido cargar la vista 3D.')}>
+          <Suspense fallback={<p className="canvas3d">Cargando la vista 3D…</p>}>
+            <Board3D session={session} onUnavailable={fallBack} />
+          </Suspense>
+        </Boundary>
+      )}
       <Narration session={session} />
     </section>
   );

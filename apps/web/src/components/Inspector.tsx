@@ -125,7 +125,7 @@ export function Inspector({ session }: { session: Session }) {
           <h3>Historial reciente</h3>
           <ol className="history">
             {history
-              .slice(-6)
+              .slice(-10)
               .toReversed()
               .map((event) => (
                 <li key={event.sequence}>

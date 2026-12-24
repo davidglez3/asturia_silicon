@@ -1,0 +1,90 @@
+/** Translation from machine state to what the scene shows, without Three.js. */
+import type { ComponentId } from '../simulator/components';
+import { level, STAGES, PHASES, type Level, type Lines } from '../simulator/decode';
+import type { Snapshot } from '../simulator/session';
+
+export type BusId = 'bus.address' | 'bus.data' | 'bus.control';
+
+/** Groups of cells: each one shows a bit, a line or a memory word. */
+export type CellsId = BusId | 'cpu.pc' | 'cpu.ir' | 'cpu.regs' | 'cpu.flags' | 'cpu.control' | 'clock' | 'ram';
+
+export const CELL_COUNT: Record<CellsId, number> = {
+  'bus.address': 32,
+  'bus.data': 32,
+  'bus.control': 2,
+  'cpu.pc': 32,
+  'cpu.ir': 32,
+  'cpu.regs': 256,
+  'cpu.flags': 4,
+  'cpu.control': STAGES.length,
+  clock: PHASES.length,
+  ram: 64,
+};
+
+/** Most significant bit first, as numbers are written. */
+const bits = (word: number): Level[] =>
+  Array.from({ length: 32 }, (_, i) => ((word >>> (31 - i)) & 1 ? '1' : '0'));
+
+const levels = (lines: Lines, width: number): Level[] =>
+  Array.from({ length: width }, (_, i) => level(lines, width - 1 - i));
+
+const oneOf = (names: readonly string[], current: string): Level[] =>
+  names.map((name) => (name === current ? '1' : '0'));
+
+export function cells({ machine, memory }: Snapshot): Record<CellsId, Level[]> {
+  const { bus, flags } = machine;
+  const running = machine.status === 'running';
+  return {
+    'bus.address': levels(bus.address, 32),
+    'bus.data': levels(bus.data, 32),
+    // Read first, then write.
+    'bus.control': [level(bus.control, 0), level(bus.control, 1)],
+    'cpu.pc': bits(machine.pc),
+    'cpu.ir': bits(machine.instructionRegister),
+    'cpu.regs': machine.registers.flatMap(bits),
+    'cpu.flags': [flags.z, flags.n, flags.c, flags.v].map((flag) => (flag ? '1' : '0')),
+    'cpu.control': oneOf(STAGES, running ? machine.stage : ''),
+    clock: oneOf(PHASES, running ? machine.phase : ''),
+    // A memory word is shown as 1 when it holds something other than zero.
+    ram: Array.from({ length: CELL_COUNT.ram }, (_, i) =>
+      memory.bytes.subarray(i * 4, i * 4 + 4).some((byte) => byte !== 0) ? '1' : '0',
+    ),
+  };
+}
+
+export interface Pulse {
+  bus: BusId;
+  from: 'cpu' | 'ram';
+}
+
+/** Transfers that happened after the given event. There are none without an
+ * event, and none when the view summarises many cycles. */
+export function pulses({ recent, aggregated }: Snapshot, after: number): Pulse[] {
+  if (aggregated) return [];
+  return recent
+    .filter((event) => event.sequence > after)
+    .flatMap((event): Pulse[] => {
+      switch (event.kind) {
+        case 'read':
+        case 'write':
+          return [
+            { bus: 'bus.address', from: 'cpu' },
+            { bus: 'bus.control', from: 'cpu' },
+          ];
+        case 'data':
+          return [{ bus: 'bus.data', from: event.driver }];
+        default:
+          return [];
+      }
+    });
+}
+
+/** Level of detail: the whole system, or the inside of the CPU. */
+export type Detail = 'system' | 'cpu';
+
+export const isInsideCpu = (id: ComponentId) => id.startsWith('cpu.');
+
+/** Whether a component is visible while another one is isolated. */
+export function shownWhenIsolated(id: ComponentId, isolated: ComponentId): boolean {
+  return id === isolated || id.startsWith(`${isolated}.`) || isolated.startsWith(`${id}.`);
+}

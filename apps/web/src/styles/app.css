@@ -811,3 +811,79 @@ dialog li {
       stroke 120ms;
   }
 }
+
+/* 3D */
+
+.viewport > .group {
+  margin-bottom: 10px;
+}
+
+.notice {
+  margin-bottom: 10px;
+  color: var(--address);
+}
+
+.canvas3d {
+  position: relative;
+  height: clamp(300px, 50vh, 620px);
+  margin-top: 10px;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  overflow: hidden;
+}
+
+.canvas3d canvas {
+  display: block;
+  cursor: grab;
+  touch-action: none;
+}
+
+.labels3d {
+  position: absolute !important;
+  inset: 0;
+  pointer-events: none;
+}
+
+.labels3d span {
+  padding: 1px 6px;
+  border-radius: 3px;
+  background: rgb(13 20 18 / 85%);
+  color: var(--text);
+  font-size: 13px;
+}
+
+.legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 16px;
+  margin-top: 8px;
+  color: var(--dim);
+  font-size: 13px;
+}
+
+.legend [data-level]::before {
+  display: inline-block;
+  width: 8px;
+  margin-right: 6px;
+  background: #33584e;
+  content: '';
+}
+
+.legend [data-level='1']::before {
+  height: 12px;
+  background: var(--data);
+}
+
+.legend [data-level='0']::before {
+  height: 6px;
+}
+
+.legend [data-level='Z']::before {
+  height: 2px;
+  background: var(--edge);
+}
+
+.legend [data-level='X']::before {
+  height: 14px;
+  background: #ff5a44;
+}

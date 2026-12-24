@@ -14,6 +14,8 @@ test.beforeEach(async ({ page }) => {
   });
   await page.goto('/');
   await expect(status(page)).toHaveText('Listo para ejecutar');
+  // The 3D view is downloaded separately.
+  await expect(page.locator('canvas')).toBeVisible();
 });
 
 test.afterEach(() => expect(problems).toEqual([]));
@@ -94,6 +96,7 @@ test('is usable with the keyboard only', async ({ page }) => {
   await expect(status(page)).toHaveText('Detenido en un breakpoint');
   await expect(page.getByTestId('pc')).toHaveText('0x00000008');
 
+  await button(page, 'Esquema').click();
   const alu = page.locator('.part[data-id="cpu.alu"]');
   await alu.focus();
   await page.keyboard.press('Enter');
@@ -127,7 +130,7 @@ test('inspects memory and components', async ({ page }) => {
   await expect(page.getByText('Escribe una dirección entre 0x0 y 0xFFFF.')).toBeVisible();
 
   await page.getByRole('navigation').getByRole('button', { name: 'RAM', exact: true }).click();
-  await expect(page.getByRole('heading', { name: 'RAM' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'RAM', exact: true })).toBeVisible();
   await expect(page.locator('.history')).toContainText('Memoria 0x00000110: 0x00000000 → 0x00000010');
 });
 
@@ -151,8 +154,11 @@ test('makes no requests while simulating', async ({ page }) => {
 });
 
 for (const [name, width, height] of [['desktop', 1440, 900], ['laptop', 1280, 720], ['tablet', 1100, 760], ['phone', 390, 844]] as const) {
-  test(`fits and is accessible: ${name}`, async ({ page }) => {
+  for (const view of ['3D', 'Esquema']) {
+  test(`fits and is accessible: ${name}, ${view}`, async ({ page }) => {
     await page.setViewportSize({ width, height });
+    await button(page, view).click();
+    if (view === '3D') await expect(page.locator('canvas')).toBeVisible();
     await button(page, 'Microfase').click();
     const overflow = await page.evaluate(() => {
       const limit = document.documentElement.clientWidth;
@@ -172,4 +178,5 @@ for (const [name, width, height] of [['desktop', 1440, 900], ['laptop', 1280, 72
     await page.keyboard.press('Escape');
     await expect(page.getByRole('dialog')).toBeHidden();
   });
+  }
 }
