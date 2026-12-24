@@ -1,0 +1,212 @@
+import { useEffect, useState } from 'react';
+import { useSession, type Session } from '../simulator/session';
+import { CMOS } from './texts';
+import { decodeSamples, type Cell, type Sample } from './model';
+import { Player, usePlayer } from './player';
+import { Waves } from './Waves';
+
+interface State {
+  id: string;
+  cell: Cell;
+  inputs: boolean[];
+  samples: Sample[];
+  /** aC */
+  charge: number;
+}
+
+const STEP = 10;
+const number = (value: number, digits: number) =>
+  value.toLocaleString('es-ES', { minimumFractionDigits: digits, maximumFractionDigits: digits });
+
+/** How a voltage reads as a logic value. */
+function band(voltage: number, supply: number): 'low' | 'high' | 'middle' {
+  const fraction = (voltage * 1e6) / supply;
+  return fraction < 0.3 ? 'low' : fraction > 0.7 ? 'high' : 'middle';
+}
+const BAND_TEXT = { low: '0', high: '1', middle: 'intermedio' };
+
+export default function CmosLab({ session }: { session: Session }) {
+  const ready = useSession(session, (state) => state.phase === 'ready');
+  const [id, setId] = useState<string>(CMOS[0]!.id);
+  const [loaded, setState] = useState<State | null>(null);
+  // After choosing another one, the previous one no longer matches its texts.
+  const state = loaded?.id === id ? loaded : null;
+  const [error, setError] = useState<string | null>(null);
+  const info = CMOS.find((item) => item.id === id)!;
+
+  useEffect(() => {
+    if (!ready) return;
+    let current = true;
+    session.openLab('cmos', id).then(
+      ({ description, trace }) => {
+        if (!current) return;
+        const cell = JSON.parse(description!) as Cell;
+        const samples = decodeSamples(trace, cell);
+        setState({ id, cell, inputs: cell.inputs.map(() => false), samples, charge: 0 });
+        setError(null);
+      },
+      (reason: Error) => current && setError(reason.message),
+    );
+    return () => {
+      current = false;
+    };
+  }, [session, id, ready]);
+
+  const end = state?.samples.at(-1)?.time ?? 0;
+  const player = usePlayer(state, end, STEP);
+
+  if (error) return <p role="alert">{error}</p>;
+  const toggle = (input: number) => {
+    if (!state) return;
+    const { cell } = state;
+    const high = !state.inputs[input];
+    session.setLabInput(input, high).then(
+      ({ trace, charge }) =>
+        setState((previous) =>
+          previous?.cell === cell
+            ? {
+                ...previous,
+                inputs: previous.inputs.map((value, i) => (i === input ? high : value)),
+                samples: decodeSamples(trace, cell),
+                charge,
+              }
+            : previous,
+        ),
+      (reason: Error) => setError(reason.message),
+    );
+  };
+  const sample = state?.samples[Math.min(state.samples.length - 1, player.time / STEP)];
+  // Opening the cell already waits until everything is at rest.
+  const { wires, transistors, labels, width, height } = info.drawing;
+
+  return (
+    <div className="lab">
+      <section className="panel lab-text" aria-label="Celda">
+        <label>
+          Celda
+          <select value={id} onChange={({ target }) => setId(target.value)}>
+            {CMOS.map(({ id: value, title }) => (
+              <option key={value} value={value}>
+                {title}
+              </option>
+            ))}
+          </select>
+        </label>
+        <p>{info.text}</p>
+        <p>
+          <strong>Prueba:</strong> {info.task}
+        </p>
+        <h2>Entradas</h2>
+        <div className="lab-inputs">
+          {state?.cell.inputs.map((name, index) => (
+            <button key={name} aria-pressed={state.inputs[index]} onClick={() => toggle(index)}>
+              {name} = {state.inputs[index] ? '1' : '0'}
+            </button>
+          ))}
+        </div>
+        {state && (
+          <>
+            <h2>Resultado</h2>
+            <p role="status" className="lab-outputs">
+              {info.outputs
+                .map((name) => {
+                  const node = state.cell.nodes.findIndex((item) => item.name === name);
+                  return `${name} = ${BAND_TEXT[band(state.samples.at(-1)!.voltages[node]!, state.cell.supply)]}`;
+                })
+                .join(', ')}
+            </p>
+            {end > 0 && (
+              <p>
+                Carga tomada de la alimentación en este cambio: {number(state.charge / 1000, 1)} fC, que
+                son {number(((state.charge / 1000) * state.cell.supply) / 1e6, 1)} fJ de energía.
+              </p>
+            )}
+          </>
+        )}
+        <p className="dim">
+          Modelo eléctrico aproximado, no SPICE: cada transistor es un interruptor con resistencia fija
+          y cada nudo, un condensador. Sirve para comparar, no para medir un chip real.
+        </p>
+      </section>
+      <section className="lab-view" aria-label="Esquema de transistores">
+        {state && sample ? (
+          <>
+            <div className="scroll-x" tabIndex={0} role="region" aria-label="Esquema de la celda">
+              <svg
+                className="schematic cmos"
+                viewBox={`0 0 ${width} ${height}`}
+                style={{ width: width * 1.25, maxWidth: '100%' }}
+                role="img"
+                aria-label={`${info.title}. ${state.cell.nodes.map(({ name }, i) => `${name}: ${number(sample.voltages[i]!, 2)} V`).join(', ')}`}
+              >
+                {wires.map(({ node, d }, index) => (
+                  <path key={index} className="wire" data-band={band(sample.voltages[node]!, state.cell.supply)} d={d} />
+                ))}
+                {state.cell.transistors.map((transistor, index) => {
+                  const [x, y, turn, side] = transistors[index]!;
+                  const current = sample.currents[index]!;
+                  const on = sample.conducting[index]!;
+                  const strength = Math.min(1, Math.abs(current) / 60);
+                  const [tx, ty, anchor] = labels[index]!;
+                  return (
+                    <g key={index} className="transistor" data-on={on}>
+                      <g transform={`translate(${x} ${y}) rotate(${turn}) scale(${side} 1)`}>
+                        <path d="M0 -30 V-14 H-8 M-8 14 H0 V30" />
+                        <path className="channel" d={on ? 'M-8 -18 V18' : 'M-8 -18 V-10 M-8 -4 V4 M-8 10 V18'} />
+                        <path d={transistor.channel === 'P' ? 'M-14 -14 V14 M-22 0 H-30' : 'M-14 -14 V14 M-14 0 H-30'} />
+                        {transistor.channel === 'P' && <circle cx={-18} cy={0} r={4} />}
+                        {strength > 0.01 && (
+                          <path
+                            className="current"
+                            style={{ strokeWidth: 1.5 + 4 * strength }}
+                            d={current > 0 ? 'M8 -14 V14 M3 8 L8 14 L13 8' : 'M8 14 V-14 M3 -8 L8 -14 L13 -8'}
+                          />
+                        )}
+                      </g>
+                      <text x={tx} y={ty} style={{ textAnchor: anchor }}>
+                        {on ? 'conduce' : 'corte'}
+                        {strength > 0.01 && ` ${number(Math.abs(current), 0)} µA`}
+                      </text>
+                    </g>
+                  );
+                })}
+                {info.drawing.names.map(({ node, x, y }, index) => (
+                  <text key={index} className="node" x={x} y={y}>
+                    {state.cell.nodes[node]!.name} {number(sample.voltages[node]!, 2)} V
+                  </text>
+                ))}
+              </svg>
+            </div>
+            <Player player={player} end={end} step={STEP} unit="ps" />
+            {end > 0 ? (
+              <Waves
+                end={end}
+                time={player.time}
+                unit="ps"
+                onTime={player.setTime}
+                lanes={state.cell.nodes.flatMap(({ name }, node) =>
+                  name === 'VDD' || name === 'GND'
+                    ? []
+                    : [
+                        {
+                          name,
+                          value: `${number(sample.voltages[node]!, 2)} V`,
+                          path: `M${state.samples
+                            .map(({ time, voltages }) => `${(time / end) * 1000} ${(30 - (voltages[node]! * 30e6) / state.cell.supply).toFixed(2)}`)
+                            .join(' L')}`,
+                        },
+                      ],
+                )}
+              />
+            ) : (
+              <p className="dim">Cambia una entrada para ver cómo se cargan y descargan los nudos.</p>
+            )}
+            <p className="dim">Las flechas indican la corriente convencional; cuanto más gruesas, mayor es.</p>
+          </>
+        ) : (
+          <p>Cargando la celda…</p>
+        )}
+      </section>
+    </div>
+  );
+}

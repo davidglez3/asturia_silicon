@@ -31,7 +31,23 @@ export type Command =
   | { type: 'pause' }
   | { type: 'setSpeed'; speed: Speed }
   | { type: 'setBreakpoints'; addresses: number[] }
-  | { type: 'watchMemory'; window: MemoryWindow };
+  | { type: 'watchMemory'; window: MemoryWindow }
+  | { type: 'openLab'; lab: LabKind; circuit: string }
+  | { type: 'setLabInput'; input: number; high: boolean };
+
+/** Gate-level circuits and transistor-level cells, apart from the computer. */
+export type LabKind = 'logic' | 'cmos';
+
+export interface LabReply {
+  /** JSON text, only when it is opened. */
+  description: string | null;
+  /** What happened, or the present state when it is opened. */
+  trace: Uint32Array | Int32Array;
+  /** Charge taken from the supply, in aC; only for transistors. */
+  charge: number;
+}
+
+export type Result = Assembly | LabReply | null;
 
 export interface Diagnostic {
   line: number;
@@ -66,6 +82,6 @@ export type Request = { version: number; id: number } & Command;
 
 export type Response =
   | { type: 'ready'; version: number }
-  | { type: 'reply'; id: number; result: Assembly | null }
+  | { type: 'reply'; id: number; result: Result }
   | { type: 'error'; id: number | null; message: string }
   | StateMessage;

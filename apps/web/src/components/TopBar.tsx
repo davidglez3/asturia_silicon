@@ -1,8 +1,19 @@
 import type { CpuModel } from '../workers/protocol';
 import { RAM_SIZES, useSession, type Session } from '../simulator/session';
 
+/** What is being looked at: the whole computer, or what it is made of. */
+export type Scale = 'computer' | 'logic' | 'cmos';
+
+const SCALES: [Scale, string][] = [
+  ['computer', 'Ordenador'],
+  ['logic', 'Puertas'],
+  ['cmos', 'Transistores'],
+];
+
 interface Props {
   session: Session;
+  scale: Scale;
+  onScale(scale: Scale): void;
   program: boolean;
   inspector: boolean;
   onProgram(): void;
@@ -18,13 +29,42 @@ const MODELS: [CpuModel, string][] = [
 
 const WAIT_STATES = [0, 1, 2, 4, 8];
 
-export function TopBar({ session, program, inspector, onProgram, onInspector, onHelp }: Props) {
-  const config = useSession(session, (state) => state.config);
+export function TopBar(props: Props) {
+  const { session, scale, program, inspector, onScale, onProgram, onInspector, onHelp } = props;
   return (
     <header className="topbar">
       <h1>
         AsturIA <span>Silicon</span>
       </h1>
+      <div className="group" role="group" aria-label="Escala">
+        {SCALES.map(([value, name]) => (
+          <button key={value} aria-pressed={scale === value} onClick={() => onScale(value)}>
+            {name}
+          </button>
+        ))}
+      </div>
+      {scale === 'computer' && <Configuration session={session} />}
+      <div className="topbar-actions">
+        {scale === 'computer' && (
+          <>
+            <button aria-pressed={program} onClick={onProgram}>
+              Programa
+            </button>
+            <button aria-pressed={inspector} onClick={onInspector}>
+              Hardware
+            </button>
+          </>
+        )}
+        <button onClick={onHelp}>Ayuda</button>
+      </div>
+    </header>
+  );
+}
+
+function Configuration({ session }: { session: Session }) {
+  const config = useSession(session, (state) => state.config);
+  return (
+    <>
       <label>
         Procesador
         <select
@@ -70,15 +110,6 @@ export function TopBar({ session, program, inspector, onProgram, onInspector, on
           ))}
         </select>
       </label>
-      <div className="topbar-actions">
-        <button aria-pressed={program} onClick={onProgram}>
-          Programa
-        </button>
-        <button aria-pressed={inspector} onClick={onInspector}>
-          Hardware
-        </button>
-        <button onClick={onHelp}>Ayuda</button>
-      </div>
-    </header>
+    </>
   );
 }

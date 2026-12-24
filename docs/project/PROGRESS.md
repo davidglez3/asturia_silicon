@@ -37,6 +37,12 @@
 - Vista «Etapas» con el diagrama de instrucciones por ciclos.
 - Sin revisión independiente todavía.
 
+### Fases 9 y 10: puertas y transistores
+- Adelantadas a la fase 8 porque son módulos independientes, mientras se revisaba la fase 7.
+- Nueve circuitos de puertas y cuatro celdas de transistores, con reproducción en el tiempo.
+- Las pruebas comprueban también que ningún cable del dibujo cruce una puerta y que el esquema de transistores coincida con las conexiones simuladas.
+- Sin revisión independiente todavía.
+
 ## Pendiente del usuario
 1. Importar el repositorio en Vercel (`docs/deployment/VERCEL.md`).
 2. Resolver el dominio `asturi.es` y crear `sim.asturi.es`.

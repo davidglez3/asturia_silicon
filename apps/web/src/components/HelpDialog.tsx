@@ -84,6 +84,11 @@ export function HelpDialog({ open, onClose }: { open: boolean; onClose(): void }
         </li>
       </ul>
       <p>El resultado del programa es siempre el mismo; solo cambia cuántos ciclos tarda.</p>
+      <h3>Puertas y transistores</h3>
+      <p>
+        Los botones «Puertas» y «Transistores» abren circuitos pequeños con los que se construye una CPU.
+        Son laboratorios aparte: no están conectados al programa que ejecuta el ordenador.
+      </p>
       <h3>Qué es exacto y qué no</h3>
       <ul>
         <li>
@@ -93,6 +98,9 @@ export function HelpDialog({ open, onClose }: { open: boolean; onClose(): void }
         <li>
           <strong>Modelo temporal:</strong> los ciclos y las microfases ordenan lo que ocurre; no miden
           tiempos reales.
+        </li>
+        <li>
+          <strong>Aproximado:</strong> las tensiones, corrientes y tiempos de los transistores.
         </li>
         <li>
           <strong>Conceptual:</strong> la forma, el tamaño y la posición de las piezas. Las animaciones

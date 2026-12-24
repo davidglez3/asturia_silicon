@@ -4,6 +4,7 @@ import {
   type Command,
   type Request,
   type Response,
+  type Result,
   type StateMessage,
 } from '../workers/protocol';
 
@@ -22,7 +23,7 @@ export interface ClientEvents {
 }
 
 interface Pending {
-  resolve(result: Assembly | null): void;
+  resolve(result: Result): void;
   reject(error: Error): void;
 }
 
@@ -43,7 +44,7 @@ export class SimulatorClient {
     };
   }
 
-  send(command: Command): Promise<Assembly | null> {
+  send(command: Command): Promise<Result> {
     if (this.failure !== null) return Promise.reject(new Error(this.failure));
     const id = this.nextId++;
     return new Promise((resolve, reject) => {
@@ -54,7 +55,7 @@ export class SimulatorClient {
 
   async assemble(source: string): Promise<Assembly> {
     const result = await this.send({ type: 'assemble', source });
-    if (!result) throw new Error('Respuesta inesperada del simulador');
+    if (!result || !('words' in result)) throw new Error('Respuesta inesperada del simulador');
     return result;
   }
 

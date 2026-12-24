@@ -2,7 +2,9 @@ import {
   CPU_MODELS,
   type Assembly,
   type Command,
+  type LabReply,
   type MemoryWindow,
+  type Result,
   type Speed,
   type StateMessage,
   type StopReason,
@@ -41,6 +43,7 @@ export class Engine {
   private window: MemoryWindow = { address: 0, length: 256 };
   private speed: Speed = 2;
   private running = false;
+  private lab: Wasm.LogicLab | Wasm.CmosLab | null = null;
   private stop: StopReason = 'paused';
   /** Invalidates timers scheduled by previous runs. */
   private generation = 0;
@@ -54,7 +57,7 @@ export class Engine {
     private readonly clock: Clock,
   ) {}
 
-  execute(command: Command): Assembly | null {
+  execute(command: Command): Result {
     switch (command.type) {
       case 'initialize': {
         const { ramSize, waitStates, cpu } = command.config;
@@ -71,6 +74,14 @@ export class Engine {
         this.machine = machine;
         this.halt('paused');
         break;
+      }
+      case 'openLab':
+        return this.openLab(command.lab, command.circuit);
+      case 'setLabInput': {
+        const lab = this.lab;
+        if (!lab) throw new Error('No hay ningún circuito abierto');
+        const trace = lab.setInput(command.input, command.high);
+        return { description: null, trace, charge: 'charge' in lab ? lab.charge() : 0 };
       }
       case 'assemble':
         return this.assemble(command.source);
@@ -124,6 +135,14 @@ export class Engine {
     }
     this.update();
     return null;
+  }
+
+  private openLab(kind: string, id: string): LabReply {
+    const lab = kind === 'logic' ? new this.wasm.LogicLab(id) : new this.wasm.CmosLab(id);
+    this.lab?.free();
+    this.lab = lab;
+    const trace = 'levels' in lab ? lab.levels() : lab.sample();
+    return { description: lab.describe(), trace, charge: 0 };
   }
 
   private required(): Wasm.Simulator {

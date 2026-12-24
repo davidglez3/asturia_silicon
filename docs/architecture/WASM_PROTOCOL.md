@@ -16,6 +16,8 @@ Cada petición lleva `version`, `id` y un comando; recibe un `reply` o un `error
 | `setSpeed {speed}` | Ciclos por segundo, o `max` |
 | `setBreakpoints {addresses}` | Sustituye todos los breakpoints |
 | `watchMemory {window}` | Rango de memoria incluido en cada estado, hasta 4 KiB |
+| `openLab {lab, circuit}` | Abre un circuito de puertas o de transistores. Devuelve su descripción y su estado |
+| `setLabInput {input, high}` | Cambia una entrada y devuelve todo lo que ocurre después |
 
 El worker envía por iniciativa propia `ready` y `state`. Un `error` sin `id` es irrecuperable.
 
@@ -64,3 +66,11 @@ En las máscaras, un bit en ninguna es `Z` y en ambas es `X`. Control: línea 0,
 ## Ciclo del pipeline: 23 palabras `u32`
 
 Con el pipeline, cada estado incluye los últimos 16 ciclos: número de ciclo (2), etapa que adelantó cada operando (4 bits por operando, 0 si ninguna) y, para cada etapa, número de instrucción, dirección, palabra y actividad: 0 vacía, 1 trabaja, 2–4 detenida según la causa, 5 retenida, 6 descartada.
+
+## Laboratorios
+
+Formatos de `crates/silicon-wasm/src/lab.rs`, sin relación con el estado de la máquina.
+
+- **Descripción:** texto JSON, solo al abrir.
+- **Puertas:** al abrir, el valor de cada línea (0, 1, 2 `Z`, 3 `X`). Al cambiar una entrada, 1 si se estabilizó y, por cada cambio, tiempo, línea y valor.
+- **Transistores:** muestras de tiempo (ps), tensiones (µV), corrientes (nA) y máscara de los que conducen. `charge` es la carga tomada de la alimentación, en aC.

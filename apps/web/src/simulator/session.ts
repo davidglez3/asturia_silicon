@@ -2,6 +2,8 @@ import { useSyncExternalStore } from 'react';
 import type {
   Command,
   Diagnostic,
+  LabKind,
+  LabReply,
   MachineConfig,
   Speed,
   StateMessage,
@@ -276,6 +278,21 @@ export class Session {
       type: 'watchMemory',
       window: { address: memoryAddress, length: MEMORY_WINDOW },
     });
+  }
+
+  /** Opens a circuit in the worker, which keeps only the last one. */
+  openLab(lab: LabKind, circuit: string): Promise<LabReply> {
+    return this.sendLab({ type: 'openLab', lab, circuit });
+  }
+
+  setLabInput(input: number, high: boolean): Promise<LabReply> {
+    return this.sendLab({ type: 'setLabInput', input, high });
+  }
+
+  private async sendLab(command: Command): Promise<LabReply> {
+    const reply = await this.client?.send(command);
+    if (!reply || !('trace' in reply)) throw new Error('El simulador no está disponible');
+    return reply;
   }
 
   select(selected: ComponentId): void {

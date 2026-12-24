@@ -5,9 +5,11 @@
 //! depends only on the configuration, the program and the number of steps.
 
 pub mod bus;
+pub mod cmos;
 pub mod computer;
 pub mod cpu;
 mod hash;
+pub mod logic;
 pub mod machine;
 pub mod memory;
 pub mod pipeline;

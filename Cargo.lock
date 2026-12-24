@@ -108,6 +108,7 @@ version = "0.1.0"
 name = "silicon-wasm"
 version = "0.1.0"
 dependencies = [
+ "serde_json",
  "silicon-asm",
  "silicon-core",
  "wasm-bindgen",

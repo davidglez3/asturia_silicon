@@ -49,7 +49,7 @@ npm run build && npm run e2e
 
 ## Documentación
 
-- [Arquitectura](docs/architecture/ARCHITECTURE.md), [ISA v1](docs/architecture/ISA_V1.md), [pipeline](docs/architecture/PIPELINE.md), [protocolo WASM](docs/architecture/WASM_PROTOCOL.md) y [modelo visual](docs/architecture/RENDERING_MODEL.md)
+- [Arquitectura](docs/architecture/ARCHITECTURE.md), [ISA v1](docs/architecture/ISA_V1.md), [pipeline](docs/architecture/PIPELINE.md), [puertas](docs/architecture/LOGIC.md), [transistores](docs/architecture/CMOS.md), [protocolo WASM](docs/architecture/WASM_PROTOCOL.md) y [modelo visual](docs/architecture/RENDERING_MODEL.md)
 - [Pruebas](docs/testing/TEST_STRATEGY.md) y [mediciones](docs/performance/BENCHMARKS.md)
 - [Decisiones](docs/project/DECISIONS.md), [roadmap](docs/project/ROADMAP.md) y [progreso](docs/project/PROGRESS.md)
 - [Despliegue en Vercel](docs/deployment/VERCEL.md)

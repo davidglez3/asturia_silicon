@@ -2,6 +2,7 @@
 //! lives in `silicon-core` and `silicon-asm`.
 
 pub mod encode;
+pub mod lab;
 
 use silicon_core::cpu::isa::Instruction;
 use silicon_core::{Computer, Config, Machine, Pipeline};

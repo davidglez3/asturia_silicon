@@ -96,3 +96,24 @@ fn assembly_reports_errors() {
     assert_eq!(disassemble(0x0C81_0005).as_deref(), Some("MOV R1, #5"));
     assert_eq!(disassemble(0), None);
 }
+
+#[test]
+fn lab_layout() {
+    let mut lab = silicon_wasm::lab::LogicLab::new("bus").ok().unwrap();
+    let text: serde_json::Value = serde_json::from_str(&lab.describe()).unwrap();
+    assert_eq!(text["nets"][4], "Línea");
+    assert_eq!(text["gates"][1]["inputs"], serde_json::json!([2, 3]));
+    assert_eq!(lab.levels(), [0, 0, 0, 0, 2]);
+    // EA rises at once and the line follows a unit later.
+    assert_eq!(lab.set_input(1, true).ok().unwrap(), [1, 0, 1, 1, 1, 4, 0]);
+
+    let mut lab = silicon_wasm::lab::CmosLab::new("nand").ok().unwrap();
+    let text: serde_json::Value = serde_json::from_str(&lab.describe()).unwrap();
+    assert_eq!(text["nodes"][4]["capacitance"], 10);
+    assert_eq!(text["transistors"][3]["channel"], "N");
+    let width = 1 + 6 + 4 + 1;
+    // With both inputs low, only the two P transistors conduct.
+    assert_eq!(lab.sample()[11], 0b0011);
+    assert_eq!(lab.sample().len(), width);
+    assert_eq!(lab.set_input(0, true).ok().unwrap().len(), 251 * width);
+}

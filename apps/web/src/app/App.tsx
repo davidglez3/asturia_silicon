@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { lazy, Suspense, useEffect, useState } from 'react';
 import { Controls } from '../components/Controls';
 import { EventsPanel } from '../components/EventsPanel';
 import { HelpDialog } from '../components/HelpDialog';
@@ -7,12 +7,16 @@ import { Inspector } from '../components/Inspector';
 import { MemoryPanel } from '../components/MemoryPanel';
 import { ProgramPanel } from '../components/ProgramPanel';
 import { RegistersPanel } from '../components/RegistersPanel';
-import { TopBar } from '../components/TopBar';
+import { TopBar, type Scale } from '../components/TopBar';
 import { Viewport } from '../components/Viewport';
 import { useSession, type Session } from '../simulator/session';
 
-function useShortcuts(session: Session) {
+const LogicLab = lazy(() => import('../lab/LogicLab'));
+const CmosLab = lazy(() => import('../lab/CmosLab'));
+
+function useShortcuts(session: Session, enabled: boolean) {
   useEffect(() => {
+    if (!enabled) return;
     const onKey = (event: KeyboardEvent) => {
       if (document.querySelector('dialog[open]')) return;
       const { key, shiftKey, ctrlKey, metaKey, altKey } = event;
@@ -30,11 +34,12 @@ function useShortcuts(session: Session) {
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [session]);
+  }, [session, enabled]);
 }
 
 export function App({ session }: { session: Session }) {
-  useShortcuts(session);
+  const [scale, setScale] = useState<Scale>('computer');
+  useShortcuts(session, scale === 'computer');
   const [help, setHelp] = useState(false);
   const [program, setProgram] = useState(true);
   const [inspector, setInspector] = useState(true);
@@ -48,6 +53,12 @@ export function App({ session }: { session: Session }) {
       </a>
       <TopBar
         session={session}
+        scale={scale}
+        onScale={(next) => {
+          // Nobody would see the computer advance.
+          if (next !== 'computer') void session.pause();
+          setScale(next);
+        }}
         program={program}
         inspector={inspector}
         onProgram={() => setProgram(!program)}
@@ -68,6 +79,13 @@ export function App({ session }: { session: Session }) {
           </div>
         )
       )}
+      {scale !== 'computer' ? (
+        <main id="ejecucion" tabIndex={-1} className="lab-main">
+          <Suspense fallback={<p>Cargando…</p>}>
+            {scale === 'logic' ? <LogicLab session={session} /> : <CmosLab session={session} />}
+          </Suspense>
+        </main>
+      ) : (
       <main
         className="layout"
         data-program={program}
@@ -91,6 +109,7 @@ export function App({ session }: { session: Session }) {
           </aside>
         )}
       </main>
+      )}
       <HelpDialog open={help} onClose={() => setHelp(false)} />
     </div>
   );

@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { decodeEvents, decodeState } from '../../src/simulator/decode';
 import { Engine, EVENT_LIMIT } from '../../src/workers/engine';
-import type { StateMessage } from '../../src/workers/protocol';
+import type { Assembly, StateMessage } from '../../src/workers/protocol';
 import { readExample, wasm } from './wasm';
 
 /** Clock that only advances when told to; `now` can also cost time. */
@@ -39,7 +39,7 @@ const last = () => messages.at(-1)!;
 const state = () => decodeState(last().state);
 
 function load(source: string) {
-  const assembly = engine.execute({ type: 'assemble', source })!;
+  const assembly = engine.execute({ type: 'assemble', source }) as Assembly;
   expect(assembly.diagnostics).toEqual([]);
   engine.execute({ type: 'load', words: assembly.words });
 }
@@ -198,7 +198,7 @@ describe('Engine', () => {
   });
 
   it('returns diagnostics', () => {
-    const { diagnostics, words } = engine.execute({ type: 'assemble', source: 'NOP\nMOV R9, #1' })!;
+    const { diagnostics, words } = (engine.execute({ type: 'assemble', source: 'NOP\nMOV R9, #1' }) as Assembly);
     expect(words).toHaveLength(0);
     expect(diagnostics).toEqual([
       { line: 2, column: 5, message: 'se esperaba un registro de R0 a R7' },
