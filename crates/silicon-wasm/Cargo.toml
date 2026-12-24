@@ -1,0 +1,20 @@
+[package]
+name = "silicon-wasm"
+description = "WebAssembly boundary of AsturIA Silicon"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+silicon-asm = { path = "../silicon-asm" }
+silicon-core = { path = "../silicon-core" }
+wasm-bindgen = "0.2.130"
+
+[lints.rust]
+missing_docs = "warn"
+
+[lints.clippy]
+all = { level = "warn", priority = -1 }

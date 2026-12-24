@@ -51,6 +51,9 @@ fn examples_produce_the_documented_result() {
                 assert_eq!(flags[name].as_bool(), Some(actual), "{id} {name}");
             }
         }
+        // The WebAssembly tests check the same hash.
+        let hash = format!("{:016x}", m.state_hash());
+        assert_eq!(expected["stateHash"].as_str(), Some(hash.as_str()), "{id}");
         assert!(checks > 0, "{id} checks nothing");
     }
 }

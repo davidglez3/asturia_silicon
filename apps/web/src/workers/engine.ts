@@ -1,0 +1,205 @@
+import type { Assembly, Command, MemoryWindow, Speed, StateMessage, StopReason } from './protocol';
+import type * as Wasm from '../wasm/silicon';
+
+/** Events kept by the machine and sent in each update. */
+export const EVENT_LIMIT = 256;
+/** Up to this speed every microphase is shown separately. */
+export const MAX_PHASE_SPEED = 10;
+const UPDATE_MS = 16;
+/** Longest uninterrupted burst, so that `pause` is attended promptly. */
+const BURST_MS = 8;
+const BURST_CYCLES = 20_000;
+const MAX_MEMORY_WINDOW = 4096;
+
+const STOPS: (StopReason | null)[] = [null, 'breakpoint', 'halted', 'faulted'];
+const STATUS_WORD = 10;
+const INSTRUCTION_WORD = 14;
+const DECODED_WORD = 15;
+
+/** Time source and timer, replaceable in tests. */
+export interface Clock {
+  now(): number;
+  schedule(action: () => void, delay: number): void;
+}
+
+/** Runs the machine in bounded bursts and publishes its state. */
+export class Engine {
+  private machine: Wasm.Simulator | null = null;
+  private window: MemoryWindow = { address: 0, length: 256 };
+  private speed: Speed = 2;
+  private running = false;
+  private stop: StopReason = 'paused';
+  /** Invalidates timers scheduled by previous runs. */
+  private generation = 0;
+  private lastTick = 0;
+  /** Fraction of a step not executed yet. */
+  private debt = 0;
+
+  constructor(
+    private readonly wasm: typeof Wasm,
+    private readonly publish: (message: StateMessage) => void,
+    private readonly clock: Clock,
+  ) {}
+
+  execute(command: Command): Assembly | null {
+    switch (command.type) {
+      case 'initialize': {
+        const { ramSize, waitStates } = command.config;
+        if (!Number.isInteger(waitStates) || waitStates < 0 || waitStates > 255) {
+          throw new RangeError('Los wait states deben estar entre 0 y 255');
+        }
+        if (!Number.isInteger(ramSize) || ramSize <= 0) {
+          throw new RangeError('Tamaño de RAM no válido');
+        }
+        const machine = new this.wasm.Simulator(ramSize, waitStates, EVENT_LIMIT);
+        this.machine?.free();
+        this.machine = machine;
+        this.halt('paused');
+        break;
+      }
+      case 'assemble':
+        return this.assemble(command.source);
+      case 'load':
+        this.required().loadProgram(command.words);
+        this.halt('paused');
+        break;
+      case 'reset':
+        this.required().reset();
+        this.halt('paused');
+        break;
+      case 'step': {
+        const machine = this.required();
+        if (command.unit === 'phase') machine.stepPhase();
+        else if (command.unit === 'cycle') machine.stepCycle();
+        else machine.stepInstruction();
+        this.halt('paused');
+        break;
+      }
+      case 'run':
+        this.required();
+        if (this.running) return null;
+        this.running = true;
+        this.debt = 1;
+        this.lastTick = this.clock.now();
+        this.tick(++this.generation);
+        return null;
+      case 'pause':
+        this.halt('paused');
+        break;
+      case 'setSpeed':
+        if (command.speed !== 'max' && !(command.speed > 0 && command.speed <= 1e9)) {
+          throw new RangeError('Velocidad no válida');
+        }
+        this.speed = command.speed;
+        this.debt = 0;
+        this.lastTick = this.clock.now();
+        if (this.running) this.tick(++this.generation);
+        return null;
+      case 'setBreakpoints':
+        this.required().setBreakpoints(Uint32Array.from(command.addresses));
+        return null;
+      case 'watchMemory': {
+        const { address, length } = command.window;
+        this.window = {
+          address: Math.max(0, Math.floor(address)),
+          length: Math.min(MAX_MEMORY_WINDOW, Math.max(0, Math.floor(length))),
+        };
+        break;
+      }
+    }
+    this.update();
+    return null;
+  }
+
+  private required(): Wasm.Simulator {
+    if (!this.machine) throw new Error('La máquina no está inicializada');
+    return this.machine;
+  }
+
+  private assemble(source: string): Assembly {
+    const assembly = this.wasm.assemble(source);
+    const diagnostics = assembly.diagnostics.map((item) => {
+      const { line, column, message } = item;
+      item.free();
+      return { line, column, message };
+    });
+    const result = { words: assembly.words, lines: assembly.lines, diagnostics };
+    assembly.free();
+    return result;
+  }
+
+  private halt(reason: StopReason): void {
+    this.running = false;
+    this.stop = reason;
+    this.generation++;
+  }
+
+  private tick(generation: number): void {
+    if (generation !== this.generation || !this.running) return;
+    const now = this.clock.now();
+    const elapsed = now - this.lastTick;
+    this.lastTick = now;
+    const machine = this.required();
+    let delay = UPDATE_MS;
+    let reason: StopReason | null = null;
+
+    if (this.speed === 'max') {
+      do {
+        reason = STOPS[machine.run(BURST_CYCLES)] ?? null;
+      } while (!reason && this.clock.now() - now < BURST_MS);
+      delay = Math.max(0, UPDATE_MS - (this.clock.now() - now));
+    } else if (this.speed <= MAX_PHASE_SPEED) {
+      const interval = 1000 / (this.speed * 3);
+      this.debt = Math.min(this.debt + elapsed / interval, 2);
+      while (this.debt >= 1 && !reason) {
+        this.debt -= 1;
+        // `run(0)` reports a pending breakpoint without advancing.
+        reason = STOPS[machine.run(0)] ?? null;
+        if (!reason) machine.stepPhase();
+      }
+      delay = Math.max(1, (1 - this.debt) * interval);
+    } else {
+      // After a long pause of the timer, do not try to catch up.
+      this.debt += (Math.min(elapsed, 100) * this.speed) / 1000;
+      const cycles = Math.floor(this.debt);
+      this.debt -= cycles;
+      let left = cycles;
+      while (left > 0 && !reason) {
+        const burst = Math.min(left, BURST_CYCLES);
+        reason = STOPS[machine.run(burst)] ?? null;
+        left -= burst;
+        if (this.clock.now() - now >= BURST_MS) break;
+      }
+    }
+
+    if (!reason) reason = this.finished(machine);
+    if (reason) this.halt(reason);
+    else this.clock.schedule(() => this.tick(generation), delay);
+    this.update();
+  }
+
+  /** A machine that just stopped by itself, before `run` reports it. */
+  private finished(machine: Wasm.Simulator): StopReason | null {
+    const status = machine.state()[STATUS_WORD]!;
+    if (status === 0) return null;
+    return status === 1 ? 'halted' : 'faulted';
+  }
+
+  private update(): void {
+    const machine = this.machine;
+    if (!machine) return;
+    const state = machine.state();
+    const { address, length } = this.window;
+    this.publish({
+      type: 'state',
+      state,
+      events: machine.events(EVENT_LIMIT),
+      memory: { address, bytes: machine.readMemory(address, length) },
+      instruction: state[DECODED_WORD]
+        ? (this.wasm.disassemble(state[INSTRUCTION_WORD]!) ?? null)
+        : null,
+      running: this.running,
+      stop: this.running ? null : (this.finished(machine) ?? this.stop),
+    });
+  }
+}

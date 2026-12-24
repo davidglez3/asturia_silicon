@@ -38,3 +38,10 @@ Todas están **aceptadas** por el usuario (2026-12-24).
 ## ADR-007 — Esquema 2D dentro del MVP
 - **Decisión:** vista 2D accesible en la fase 4, antes de la escena 3D.
 - **Justificación:** cubre accesibilidad y falta de WebGL, y permite validar los datos antes de invertir en 3D.
+
+## ADR-008 — Estado compacto completo en lugar de deltas
+- **Contexto:** `SPEC.md` propone deltas para no serializar todo el estado en cada fotograma.
+- **Alternativas:** deltas incrementales; registro de páginas de memoria modificadas.
+- **Decisión:** cada actualización lleva el estado sin memoria (112 bytes), la ventana de memoria visible y los últimos 256 eventos (8 KiB como máximo).
+- **Justificación:** el estado es tan pequeño que un delta no ahorra nada, y un mensaje perdido no puede desincronizar la interfaz.
+- **Consecuencias:** a alta velocidad se descartan eventos; los saltos en `sequence` lo revelan. Matiza ADR-006, que hablaba de deltas.

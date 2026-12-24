@@ -16,7 +16,7 @@ flowchart LR
   end
   UI -- comandos --> CLIENT
   CLIENT -- comandos --> BIND
-  BIND -- "snapshots y deltas" --> CLIENT
+  BIND -- "estados y eventos" --> CLIENT
 ```
 
 Los comandos solo fluyen hacia el núcleo y el estado solo sale de él. Las escenas 2D y 3D consumen los mismos datos.
@@ -61,19 +61,13 @@ Los identificadores son textos jerárquicos (`cpu.regs.r3`, `bus.data`) en la co
 
 ## Protocolo con el worker
 
-| Comando | Respuesta |
-|---|---|
-| `initialize(config)`, `reset`, `loadProgram` | Snapshot completo o error |
-| `step(unidad, n)` | Delta y eventos |
-| `run(velocidad)`, `pause` | Deltas periódicos; motivo de parada |
-| `readMemory(dir, long)`, `inspect(id)` | Datos solicitados |
-| `setBreakpoint`, `removeBreakpoint` | Confirmación |
+La página envía comandos y el worker responde con estados compactos. El formato está en [WASM_PROTOCOL.md](WASM_PROTOCOL.md) y la justificación, en ADR-008.
 
-- Cada mensaje lleva versión de protocolo e identificador de petición; cada estado, ciclo y microfase.
 - El worker ejecuta ráfagas acotadas y cede el control entre ellas para atender `pause`.
-- Las actualizaciones se limitan a una por fotograma. La memoria no viaja entera: solo la ventana visible y los cambios.
-- Los buffers se transfieren. Sin `SharedArrayBuffer`, que exigiría cabeceras de aislamiento.
-- Si el WASM falla, el worker se reinicia y la interfaz informa del error.
+- Las actualizaciones se limitan a una cada 16 ms.
+- La memoria no viaja entera: solo la ventana visible.
+- Sin `SharedArrayBuffer`, que exigiría cabeceras de aislamiento.
+- Si el WASM falla, el worker se da por perdido y la interfaz ofrece reiniciarlo.
 
 ## Presentación
 
