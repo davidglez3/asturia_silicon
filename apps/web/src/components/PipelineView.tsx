@@ -34,11 +34,11 @@ function rows(cycles: CycleView[]) {
 export function PipelineView({ session }: { session: Session }) {
   const snapshot = useSession(session, (state) => state.snapshot);
   const chart = useRef<HTMLDivElement>(null);
-  const elapsedCycles = snapshot?.machine.cycles;
+  const lastCycle = snapshot?.pipeline?.cycles.at(-1)?.cycle;
   useEffect(() => {
     // The latest cycle is always the last column, and its fetch the last row.
     chart.current?.scrollTo(chart.current.scrollWidth, chart.current.scrollHeight);
-  }, [elapsedCycles]);
+  }, [lastCycle]);
   if (!snapshot?.pipeline) return <p className="pipeline">Cargando…</p>;
   const { cycles, texts } = snapshot.pipeline;
   const { totals, retired, cycles: elapsed } = snapshot.machine;

@@ -40,6 +40,9 @@ pub enum EventKind {
     Halted,
     /// The machine stopped on a fault.
     Faulted(Fault),
+    /// Pipeline only: the ALU produced flags and no other result. They are
+    /// written later.
+    FlagsComputed { flags: Flags },
     /// Pipeline only: a stage could not advance this cycle.
     Stalled { cause: StallCause },
     /// Pipeline only: instructions fetched by mistake were discarded.

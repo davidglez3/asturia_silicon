@@ -161,6 +161,7 @@ export type EventBody =
   | { kind: 'pc'; old: number; new: number }
   | { kind: 'halted' }
   | { kind: 'faulted'; fault: Fault }
+  | { kind: 'flagsComputed'; flags: Flags }
   | { kind: 'stalled'; cause: StallCause }
   | { kind: 'flushed'; count: number }
   | { kind: 'forwarded'; operand: Operand; from: Stage };
@@ -209,6 +210,8 @@ function decodeBody(kind: number, a: number, b: number, c: number): EventBody {
       return { kind: 'flushed', count: a };
     case 16:
       return { kind: 'forwarded', operand: OPERANDS[a]!, from: STAGES[b]! };
+    case 17:
+      return { kind: 'flagsComputed', flags: decodeFlags(c) };
     default:
       throw new Error(`Evento desconocido: ${kind}`);
   }

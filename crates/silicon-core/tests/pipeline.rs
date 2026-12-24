@@ -204,8 +204,8 @@ fn faults_are_precise() {
     assert_eq!(machine.registers()[1], 1);
     assert_eq!(machine.ram().read(0x100), Ok(0));
     assert_eq!((machine.pc(), machine.retired()), (4, 1));
-    // STORE, MOV and the fetch that was waiting for the bus.
-    assert_eq!(machine.stats(), lost(0, 0, 0, 3));
+    // STORE and MOV. The bus was busy, so nothing was being fetched.
+    assert_eq!(machine.stats(), lost(0, 0, 1, 2));
     let before = machine.clone();
     machine.step_instruction();
     assert_eq!(machine, before);
@@ -301,6 +301,183 @@ fn history_shows_what_each_stage_did() {
     let history = machine.history();
     assert_eq!(history.len(), HISTORY);
     assert_eq!((history[0].cycle, history[15].cycle), (84, 99));
+}
+
+/// One line per instruction: its address and what each cycle shows.
+fn chart(machine: &Pipeline) -> Vec<String> {
+    let history = machine.history();
+    let mut rows: Vec<(u32, String)> = Vec::new();
+    for (column, view) in history.iter().enumerate() {
+        for (stage, seen) in view.stages.iter().enumerate() {
+            let mark = match seen.activity {
+                Activity::Empty => continue,
+                Activity::Active => ' ',
+                Activity::Stalled(StallCause::Data) => 'd',
+                Activity::Stalled(StallCause::Memory) => 'm',
+                Activity::Stalled(StallCause::Bus) => 'b',
+                Activity::Blocked => 'h',
+                Activity::Flushed => 'x',
+            };
+            let index = rows.iter().position(|(id, _)| *id == seen.id);
+            let index = index.unwrap_or_else(|| {
+                rows.push((seen.id, format!("{:02x}:{}", seen.pc, " .".repeat(column))));
+                rows.len() - 1
+            });
+            rows[index].1 += &format!("{}{mark}", ["F", "D", "E", "M", "W"][stage]);
+        }
+    }
+    rows.sort();
+    rows.into_iter()
+        .map(|(_, row)| row.trim_end().to_string())
+        .collect()
+}
+
+#[test]
+fn chart_of_a_jump_after_a_store() {
+    let jump = I::Jmp(JumpTarget::Relative(2));
+    let program = [store(0, 0x100), jump, I::Nop, I::Nop, I::Halt];
+    let machine = finish(&program, true, 0);
+    assert_eq!(
+        chart(&machine),
+        [
+            "00:F D E M W",
+            "04: .F D E M W",
+            // Read by mistake, and an address that was never requested.
+            "08: . .F Dx",
+            "0c: . . .Fb",
+            "10: . . . .F D E M W",
+            "14: . . . . .Fx",
+        ]
+    );
+    assert_eq!(machine.stats(), lost(0, 0, 1, 2));
+}
+
+#[test]
+fn chart_of_a_store_over_the_code() {
+    // The word written is 0, which is illegal, over an instruction in Execute.
+    let program = [store(0, 4), I::Nop, I::Nop, I::Nop];
+    let mut machine = build(&program, true, 0);
+    machine.run(100);
+    assert_eq!(
+        machine.status(),
+        Status::Faulted(Fault::IllegalInstruction { word: 0 })
+    );
+    assert_eq!(
+        chart(&machine),
+        [
+            "00:F D E M W",
+            "04: .F D Ex",
+            "08: . .F Dx",
+            "0c: . . .Fb",
+            "04: . . . .F D E M W",
+            "08: . . . . .Fx",
+        ]
+    );
+}
+
+#[test]
+fn an_invalid_fetch_is_held_by_slow_memory() {
+    // The only word of the memory. The next fetch fails without waiting.
+    let config = Config {
+        ram_size: 4,
+        wait_states: 3,
+        trace_capacity: 100,
+    };
+    let word = store(0, 0).encode().unwrap();
+    let mut machine = Pipeline::new(config, true, &[word]).unwrap();
+    machine.run(100);
+    assert_eq!(chart(&machine)[1], "04: . . . .F D EhEhEhE M W");
+}
+
+#[test]
+fn the_plan_is_known_from_the_first_microphase() {
+    // The view may only change at the end by discarding instructions.
+    let compare = I::Cmp {
+        ra: r(2),
+        src: Src::Imm(2),
+    };
+    let branch = I::Branch {
+        condition: Condition::Eq,
+        offset: 1,
+    };
+    let program = [
+        mov(1, 1),
+        load(2, 0x100),
+        add(2, 2, 1),
+        compare,
+        branch,
+        I::Halt,
+        mov(3, 3),
+        I::Halt,
+    ];
+    for forwarding in [true, false] {
+        let mut machine = build(&program, forwarding, 1);
+        while machine.status() == Status::Running {
+            machine.step_phase();
+            let start = *machine.history().last().unwrap();
+            machine.step_cycle();
+            let end = *machine.history().last().unwrap();
+            assert_eq!(start.forwarded, end.forwarded);
+            for (before, after) in start.stages.iter().zip(end.stages) {
+                assert!(after.activity == before.activity || after.activity == Activity::Flushed);
+            }
+        }
+    }
+}
+
+#[test]
+fn events_of_a_comparison_and_a_jump() {
+    let compare = I::Cmp {
+        ra: r(0),
+        src: Src::Imm(0),
+    };
+    let branch = I::Branch {
+        condition: Condition::Eq,
+        offset: 1,
+    };
+    let machine = finish(&[compare, branch, I::Nop, I::Halt], true, 0);
+    assert_eq!(
+        chart(&machine),
+        [
+            "00:F D E M W",
+            "04: .F D E M W",
+            "08: . .F Dx",
+            "0c: . . .Fx",
+            "0c: . . . .F D E M W",
+            "10: . . . . .Fx",
+        ]
+    );
+    let events: Vec<_> = machine
+        .events()
+        .filter_map(|event| {
+            let text = match event.kind {
+                EventKind::FlagsComputed { flags } => format!("flags z={}", flags.z),
+                EventKind::Forwarded { operand, from } => format!("{operand:?} from {from:?}"),
+                EventKind::Flushed { count } => format!("flush {count}"),
+                EventKind::PcWritten { old, new } => format!("pc {old}-{new}"),
+                EventKind::BusReleased => "bus free".into(),
+                EventKind::Halted => "halt".into(),
+                _ => return None,
+            };
+            Some(format!("{} {:?}: {text}", event.cycle, event.stage))
+        })
+        .collect();
+    assert_eq!(
+        events,
+        [
+            "0 Fetch: pc 0-4",
+            "1 Fetch: pc 4-8",
+            "2 Execute: flags z=true",
+            "2 Fetch: pc 8-12",
+            "3 Execute: Flags from Memory",
+            "3 Decode: flush 2",
+            "4 Fetch: pc 12-16",
+            "5 Fetch: flush 1",
+            "6 Fetch: bus free",
+            "8 Writeback: pc 16-12",
+            "8 Writeback: halt",
+        ]
+    );
 }
 
 #[test]

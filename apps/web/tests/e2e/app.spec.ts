@@ -148,6 +148,10 @@ test('shows the stages of the pipeline', async ({ page }) => {
   await expect(chart.getByRole('row').nth(1)).toHaveText(/MOV R1, #128\s*IFIDEXMEMWB/);
   await expect(chart.getByRole('columnheader', { name: '6', exact: true })).toBeInViewport();
   await expect(chart.getByRole('row').last()).toBeInViewport();
+  // A new column is visible from the first microphase.
+  await button(page, 'Microfase').click();
+  await expect(chart.getByRole('columnheader', { name: '7', exact: true })).toBeInViewport();
+  await page.keyboard.press('Shift+F9');
   // The machine is the same in the other views.
   await button(page, 'Esquema').click();
   await expect(page.getByText('5 etapas a la vez')).toBeVisible();
@@ -167,6 +171,9 @@ test('shows the stages of the pipeline', async ({ page }) => {
   await expect(page.locator('.viewport .diagram')).toBeVisible();
   await button(page, 'Ejecutar').click();
   await expect(page.getByTestId('cycles')).toHaveText('99');
+  await button(page, 'Esquema').click();
+  await page.getByLabel('Procesador').selectOption('pipeline');
+  await expect(button(page, 'Etapas')).toHaveAttribute('aria-pressed', 'true');
 });
 
 test('restores a modified example', async ({ page }) => {

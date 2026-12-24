@@ -32,6 +32,7 @@ export function componentsOf(event: SimulatorEvent): ComponentId[] {
     case 'pc':
       return ['cpu.pc'];
     case 'forwarded':
+    case 'flagsComputed':
       return ['cpu.alu'];
     case 'halted':
     case 'faulted':
@@ -85,7 +86,7 @@ export function lastStep(events: SimulatorEvent[], state: MachineState): Step | 
 export type Wire = 'pc-address' | 'data-ir' | 'ir-control' | 'registers-alu' | 'alu-flags';
 
 /** Internal connections of the CPU used by an event. `instruction` is the text
- * of the one in progress. */
+ * of the one in Execute. */
 export function wiresOf(event: SimulatorEvent, instruction: string | null): Wire[] {
   switch (event.kind) {
     case 'read':
@@ -99,6 +100,8 @@ export function wiresOf(event: SimulatorEvent, instruction: string | null): Wire
       return /,.*R\d|^MOVHI/.test(instruction ?? '') ? ['registers-alu'] : [];
     case 'flags':
       return event.during === 'Execute' ? ['registers-alu', 'alu-flags'] : ['alu-flags'];
+    case 'flagsComputed':
+      return ['registers-alu'];
     default:
       return [];
   }

@@ -140,6 +140,7 @@ pub fn event(event: &Event) -> [u32; EVENT_WORDS] {
             let [code, detail] = fault(cause);
             (13, [code, detail, 0])
         }
+        EventKind::FlagsComputed { flags: new } => (17, [0, 0, flags(new)]),
         EventKind::Stalled { cause } => (14, [stall(cause), 0, 0]),
         EventKind::Flushed { count } => (15, [count, 0, 0]),
         EventKind::Forwarded { operand, from } => (16, [operand as u32, from as u32, 0]),

@@ -29,7 +29,11 @@ function read(id: ComponentId, { machine, memory, last, recent, aggregated, pipe
       return { state: pipeline ? 'Dirección de la próxima lectura' : 'Dirección de la instrucción en curso', number: machine.pc };
     case 'cpu.ir':
       return {
-        state: machine.decoded ? 'Instrucción decodificada' : 'Sin decodificar',
+        state: pipeline
+          ? 'Última instrucción leída'
+          : machine.decoded
+            ? 'Instrucción decodificada'
+            : 'Sin decodificar',
         number: machine.instructionRegister,
       };
     case 'cpu.control':

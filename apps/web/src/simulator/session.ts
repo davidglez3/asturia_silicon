@@ -18,6 +18,7 @@ import {
   decodeCycles,
   decodeEvents,
   decodeState,
+  STAGES,
   type CycleView,
   type MachineState,
   type SimulatorEvent,
@@ -41,6 +42,8 @@ export interface Snapshot {
   aggregated: boolean;
   memory: { address: number; bytes: Uint8Array };
   instruction: string | null;
+  /** Text of the instruction in Execute, in any processor. */
+  executing: string | null;
   /** Last cycles, oldest first, and the text of each word. Null in other models. */
   pipeline: { cycles: CycleView[]; texts: Map<number, string> } | null;
 }
@@ -337,6 +340,9 @@ export class Session {
     const events = decodeEvents(message.events);
     const { speed } = this.state;
     const aggregated = message.running && (speed === 'max' || speed > MAX_PHASE_SPEED);
+    const cycles = message.pipeline ? decodeCycles(message.pipeline.cycles) : [];
+    const texts = message.pipeline?.texts ?? new Map<number, string>();
+    const inExecute = cycles.at(-1)?.stages[STAGES.indexOf('Execute')];
     const recent = aggregated ? events : latestEvents(events, machine);
     this.set({
       running: message.running,
@@ -351,9 +357,12 @@ export class Session {
         memory: message.memory,
         instruction: message.instruction,
         pipeline: machine.totals && {
-          cycles: message.pipeline ? decodeCycles(message.pipeline.cycles) : [],
-          texts: message.pipeline?.texts ?? new Map(),
+          cycles,
+          texts,
         },
+        executing: machine.totals
+          ? ((inExecute && texts.get(inExecute.word)) ?? null)
+          : message.instruction,
       },
     });
   }

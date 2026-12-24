@@ -103,6 +103,8 @@ export function describeEvent(event: SimulatorEvent): string {
       return 'HALT: la máquina se detiene';
     case 'faulted':
       return `Fallo: ${describeFault(event.fault)}`;
+    case 'flagsComputed':
+      return `Execute calcula los flags: ${flagText(event.flags)}`;
     case 'stalled':
       return `${event.during} ${STALL_TEXT[event.cause]}`;
     case 'flushed':

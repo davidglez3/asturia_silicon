@@ -44,9 +44,12 @@ Son precisos. Un fallo viaja con su instrucción hasta WB, y desde que se detect
 
 ## Recuento
 
-`n` instrucciones sin riesgos ni wait states tardan `n + 4` ciclos. «Instrucciones descartadas» incluye la lectura en curso, aunque no hubiera terminado, y la que se está leyendo cuando ID reconoce `HALT`.
+`n` instrucciones sin riesgos ni wait states tardan `n + 4` ciclos. «Instrucciones descartadas» incluye la lectura en curso, aunque no hubiera terminado, y la que se está leyendo cuando ID reconoce `HALT`. No incluye la que solo esperaba el bus: cuenta como conflicto de bus.
+
+Las esperas y el forwarding se deciden en Drive, porque solo dependen de lo que contiene cada etapa. Los descartes se conocen en Latch, cuando EX resuelve el salto.
 
 ## Limitaciones
 
+- Los flags pasan por los registros entre etapas, que no se dibujan: el esquema ilumina el cable de la ALU a los flags cuando WB los escribe.
 - Sin predicción dinámica, ejecución fuera de orden ni emisión múltiple.
 - La escena 3D muestra en la unidad de control qué etapas están ocupadas, pero no dibuja los registros entre etapas. El detalle está en la vista «Etapas».

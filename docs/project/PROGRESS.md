@@ -35,7 +35,8 @@
 - El pipeline coincide con la CPU multiciclo en 6.000 programas aleatorios, incluidos los que modifican su propio código, y en los diez ejemplos.
 - De nueve errores introducidos a propósito, las pruebas detectaron seis. Se añadieron comprobaciones para otros dos; el noveno es inalcanzable mientras no haya cachés.
 - Vista «Etapas» con el diagrama de instrucciones por ciclos.
-- Sin revisión independiente todavía.
+- Revisión independiente: apta con correcciones, 0 hallazgos críticos. Los 11 defectos (6 medios y 5 bajos) están corregidos con pruebas.
+- El riesgo de cada etapa se decide ahora al empezar el ciclo, así que la vista no anticipa estados falsos.
 
 ### Fases 9 y 10: puertas y transistores
 - Adelantadas a la fase 8 porque son módulos independientes, mientras se revisaba la fase 7.

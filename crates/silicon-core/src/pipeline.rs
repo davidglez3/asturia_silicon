@@ -207,13 +207,12 @@ impl Pipeline {
         self.view().stages[stage as usize].activity = activity;
     }
 
+    fn activity(&self, stage: Stage) -> Activity {
+        self.history[self.common.cycles as usize % HISTORY].stages[stage as usize].activity
+    }
+
     fn stall(&mut self, stage: Stage, cause: StallCause) {
         self.mark(stage, Activity::Stalled(cause));
-        *match cause {
-            StallCause::Data => &mut self.stats.data_stalls,
-            StallCause::Memory => &mut self.stats.memory_waits,
-            StallCause::Bus => &mut self.stats.bus_conflicts,
-        } += 1;
         self.common.emit(stage, EventKind::Stalled { cause });
     }
 
@@ -270,6 +269,89 @@ impl Pipeline {
             }
         } else if !was_idle {
             self.common.emit(Stage::Fetch, EventKind::BusReleased);
+        }
+        self.plan(draining);
+    }
+
+    /// Decides which stages cannot advance and which values are forwarded. It
+    /// only depends on what each stage holds, so it is known from the start of
+    /// the cycle. Discarding instructions is only known at the end.
+    fn plan(&mut self, draining: bool) {
+        let bus_taken = self.memory_owns_bus();
+        let valid = |machine: &Self, address| machine.common.ram.check(address).is_ok();
+        let memory_waits = self.memory_wait > 0
+            && self
+                .memory
+                .is_some_and(|slot| bus_taken && valid(self, slot.outcome.result));
+        if memory_waits {
+            self.stall(Stage::Memory, StallCause::Memory);
+        }
+        if let Some(slot) = self.execute {
+            self.plan_forwarding(slot);
+            if memory_waits {
+                self.mark(Stage::Execute, Activity::Blocked);
+            }
+        }
+        let mut decode_held = false;
+        if let Some(slot) = self.decode {
+            if memory_waits && self.execute.is_some() {
+                decode_held = true;
+                self.mark(Stage::Decode, Activity::Blocked);
+            } else if self.lacks_operands(slot, memory_waits) {
+                decode_held = true;
+                self.stall(Stage::Decode, StallCause::Data);
+            }
+        }
+        if draining {
+            return;
+        }
+        if bus_taken {
+            self.stall(Stage::Fetch, StallCause::Bus);
+        } else if self.fetch_wait > 0 && valid(self, self.fetch_pc) {
+            self.stall(Stage::Fetch, StallCause::Memory);
+        } else if decode_held {
+            // The word cannot be stored, so it will be read again.
+            self.mark(Stage::Fetch, Activity::Blocked);
+        }
+    }
+
+    fn plan_forwarding(&mut self, slot: Slot) {
+        let (Some(instruction), None, true) = (slot.instruction, slot.fault, self.forwarding)
+        else {
+            return;
+        };
+        let (memory, writeback) = (self.memory, self.writeback);
+        for (operand, source) in [Operand::A, Operand::B]
+            .into_iter()
+            .zip(instruction.sources())
+        {
+            if let Some(reg) = source
+                && let Some(from) = newest(memory, writeback, |producer| producer.writes(reg))
+            {
+                self.forward(operand, from);
+            }
+        }
+        if instruction.reads_flags()
+            && let Some(from) = newest(memory, writeback, Slot::writes_flags)
+        {
+            self.forward(Operand::Flags, from);
+        }
+    }
+
+    /// Whether the instruction in Decode has to wait for a previous one.
+    fn lacks_operands(&self, slot: Slot, memory_waits: bool) -> bool {
+        let (Ok(instruction), None) = (Instruction::decode(slot.word), slot.fault) else {
+            return false;
+        };
+        let feeds = |producer: Slot| producer.feeds(instruction);
+        if self.forwarding {
+            // The value is ready in Memory, except the one of a LOAD, which
+            // may spend several cycles there.
+            let late = |producer: Slot| producer.is_load() && feeds(producer);
+            self.execute.is_some_and(late) || memory_waits && self.memory.is_some_and(late)
+        } else {
+            // It has to reach Writeback, which writes before Decode reads.
+            self.execute.is_some_and(feeds) || self.memory.is_some_and(feeds)
         }
     }
 
@@ -329,12 +411,20 @@ impl Pipeline {
     /// are visited from the last to the first, so that each one finds free the
     /// place that the next has just left.
     fn latch(&mut self) {
-        let was_draining = self.draining();
-        let bus_was_taken = self.memory_owns_bus();
-        let in_execute = self.execute;
+        self.advance_stages();
+        for view in self.view().stages {
+            match view.activity {
+                Activity::Stalled(StallCause::Data) => self.stats.data_stalls += 1,
+                Activity::Stalled(StallCause::Memory) => self.stats.memory_waits += 1,
+                Activity::Stalled(StallCause::Bus) => self.stats.bus_conflicts += 1,
+                _ => {}
+            }
+        }
+    }
+
+    fn advance_stages(&mut self) {
         let in_memory = self.memory;
         let in_writeback = self.writeback.take();
-
         if let Some(slot) = in_writeback {
             self.retire(slot);
             if self.common.status != Status::Running {
@@ -345,19 +435,11 @@ impl Pipeline {
             return;
         }
         if let Some(target) = self.latch_execute(in_memory, in_writeback) {
-            let from = Stage::Decode;
-            self.flush(from, target);
-            return;
-        }
-        let stops = self.latch_decode(in_execute, in_memory);
-        if stops {
+            self.flush(Stage::Decode, target);
+        } else if self.latch_decode() {
             // Whatever was being fetched is not part of the program.
             self.flush(Stage::Fetch, self.fetch_pc);
-        } else if bus_was_taken {
-            if !was_draining {
-                self.stall(Stage::Fetch, StallCause::Bus);
-            }
-        } else if !was_draining {
+        } else {
             self.latch_fetch();
         }
     }
@@ -409,10 +491,9 @@ impl Pipeline {
             Err(AccessError::OutOfRange) => Some(Fault::DataOutOfRange { address }),
             Ok(()) => None,
         };
-        if fault.is_none() && self.memory_wait > 0 {
+        if self.activity(Stage::Memory) != Activity::Active {
             self.memory_wait -= 1;
             self.memory = Some(slot);
-            self.stall(Stage::Memory, StallCause::Memory);
             return true;
         }
         self.memory_wait = self.common.config.wait_states;
@@ -449,52 +530,39 @@ impl Pipeline {
     /// Returns the destination if fetching has to continue somewhere else.
     fn latch_execute(&mut self, memory: Option<Slot>, writeback: Option<Slot>) -> Option<u32> {
         let mut slot = self.execute.take()?;
-        let (Some(instruction), None) = (slot.instruction, slot.fault) else {
-            return self.leave_execute(slot, None);
-        };
         // An instruction held here also has to capture the values that go by.
         // With a single slow memory, fetches are too far apart for that to happen.
-        if self.forwarding {
-            for (index, operand) in [Operand::A, Operand::B].into_iter().enumerate() {
-                let Some(reg) = instruction.sources()[index] else {
-                    continue;
-                };
-                if let Some((from, producer)) =
-                    newest(memory, writeback, |producer| producer.writes(reg))
-                {
-                    slot.operands[index] = producer.outcome.result;
-                    self.forward(operand, from);
-                }
-            }
-            if instruction.reads_flags()
-                && let Some((from, producer)) = newest(memory, writeback, Slot::writes_flags)
-            {
-                slot.flags = producer.outcome.flags.unwrap_or(slot.flags);
-                self.forward(Operand::Flags, from);
-            }
+        let [a, b, flags] = self.view().forwarded.map(|from| match from {
+            Some(Stage::Memory) => memory,
+            Some(_) => writeback,
+            None => None,
+        });
+        for (value, producer) in slot.operands.iter_mut().zip([a, b]) {
+            *value = producer.map_or(*value, |producer| producer.outcome.result);
         }
-        if self.memory.is_some() {
-            return self.leave_execute(slot, None);
+        slot.flags = flags
+            .and_then(|producer| producer.outcome.flags)
+            .unwrap_or(slot.flags);
+        if self.activity(Stage::Execute) != Activity::Active {
+            self.execute = Some(slot);
+            return None;
         }
+        let (Some(instruction), None) = (slot.instruction, slot.fault) else {
+            self.memory = Some(slot);
+            return None;
+        };
         slot.outcome = instruction.execute(slot.pc, slot.operands, slot.flags);
+        self.memory = Some(slot);
+        let result = slot.outcome.result;
         if instruction.destination().is_some() || instruction.accesses_memory() {
-            let result = slot.outcome.result;
             self.common
                 .emit(Stage::Execute, EventKind::ResultComputed { result });
+        } else if let Some(flags) = slot.outcome.flags {
+            self.common
+                .emit(Stage::Execute, EventKind::FlagsComputed { flags });
         }
         let target = slot.outcome.next_pc;
-        let jumps = target != slot.pc.wrapping_add(4) && !slot.stops();
-        self.leave_execute(slot, jumps.then_some(target))
-    }
-
-    fn leave_execute(&mut self, slot: Slot, target: Option<u32>) -> Option<u32> {
-        if self.memory.is_some() {
-            self.execute = Some(slot);
-            self.mark(Stage::Execute, Activity::Blocked);
-        } else {
-            self.memory = Some(slot);
-        }
-        target
+        (target != slot.pc.wrapping_add(4) && !slot.stops()).then_some(target)
     }
 
     fn forward(&mut self, operand: Operand, from: Stage) {
@@ -504,36 +572,16 @@ impl Pipeline {
     }
 
     /// Returns whether the instruction that leaves ends the program.
-    fn latch_decode(&mut self, execute: Option<Slot>, memory: Option<Slot>) -> bool {
+    fn latch_decode(&mut self) -> bool {
+        if self.activity(Stage::Decode) != Activity::Active {
+            return false;
+        }
         let Some(mut slot) = self.decode.take() else {
             return false;
         };
-        if self.execute.is_some() {
-            self.decode = Some(slot);
-            self.mark(Stage::Decode, Activity::Blocked);
-            return false;
-        }
         if slot.fault.is_none() {
             match Instruction::decode(slot.word) {
                 Ok(instruction) => {
-                    // The value is ready in Memory, except the one of a LOAD.
-                    // Without forwarding it has to reach Writeback, which
-                    // writes before Decode reads.
-                    let feeds = |producer: Slot| producer.feeds(instruction);
-                    let waits = if self.forwarding {
-                        // It may still be in Memory, waiting for the data.
-                        execute
-                            .into_iter()
-                            .chain(self.memory)
-                            .any(|producer| producer.is_load() && feeds(producer))
-                    } else {
-                        execute.is_some_and(feeds) || memory.is_some_and(feeds)
-                    };
-                    if waits {
-                        self.decode = Some(slot);
-                        self.stall(Stage::Decode, StallCause::Data);
-                        return false;
-                    }
                     slot.instruction = Some(instruction);
                     slot.operands = instruction
                         .sources()
@@ -550,22 +598,20 @@ impl Pipeline {
     }
 
     fn latch_fetch(&mut self) {
+        match self.activity(Stage::Fetch) {
+            Activity::Active => {}
+            Activity::Stalled(StallCause::Memory) => {
+                self.fetch_wait -= 1;
+                return;
+            }
+            _ => return,
+        }
         let address = self.fetch_pc;
         let fault = match self.common.ram.check(address) {
             Err(AccessError::Misaligned) => Some(Fault::FetchMisaligned { address }),
             Err(AccessError::OutOfRange) => Some(Fault::FetchOutOfRange { address }),
             Ok(()) => None,
         };
-        if fault.is_none() && self.fetch_wait > 0 {
-            self.fetch_wait -= 1;
-            self.stall(Stage::Fetch, StallCause::Memory);
-            return;
-        }
-        if self.decode.is_some() {
-            // The word is not stored, so it will be read again.
-            self.mark(Stage::Fetch, Activity::Blocked);
-            return;
-        }
         self.fetch_wait = self.common.config.wait_states;
         let mut word = 0;
         if fault.is_none() {
@@ -590,10 +636,15 @@ impl Pipeline {
     /// Discards the instructions from Fetch to `last` and continues at `target`.
     fn flush(&mut self, last: Stage, target: u32) {
         let mut count = 0;
-        if self.view().stages[Stage::Fetch as usize].activity != Activity::Empty {
-            self.mark(Stage::Fetch, Activity::Flushed);
-            self.next_id = self.next_id.wrapping_add(1);
-            count += 1;
+        match self.activity(Stage::Fetch) {
+            Activity::Empty => {}
+            // Nothing was being read, but its address is abandoned.
+            Activity::Stalled(StallCause::Bus) => self.next_id = self.next_id.wrapping_add(1),
+            _ => {
+                self.mark(Stage::Fetch, Activity::Flushed);
+                self.next_id = self.next_id.wrapping_add(1);
+                count += 1;
+            }
         }
         if last as usize >= Stage::Decode as usize && self.decode.take().is_some() {
             self.mark(Stage::Decode, Activity::Flushed);
@@ -612,15 +663,15 @@ impl Pipeline {
     }
 }
 
-/// The youngest of the older instructions that produces a value.
+/// Stage of the youngest of the older instructions that produces a value.
 fn newest(
     memory: Option<Slot>,
     writeback: Option<Slot>,
     produces: impl Fn(&Slot) -> bool,
-) -> Option<(Stage, Slot)> {
+) -> Option<Stage> {
     [(Stage::Memory, memory), (Stage::Writeback, writeback)]
         .into_iter()
-        .find_map(|(stage, slot)| slot.filter(&produces).map(|slot| (stage, slot)))
+        .find_map(|(stage, slot)| slot.filter(&produces).map(|_| stage))
 }
 
 impl Computer for Pipeline {
@@ -692,5 +743,51 @@ impl Computer for Pipeline {
         }
         self.common.hash_tail(&mut hash);
         hash.finish()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::cpu::alu::AluOp;
+    use crate::cpu::isa::Src;
+
+    #[test]
+    fn the_hash_covers_every_field_that_affects_execution() {
+        let add = Instruction::Alu {
+            op: AluOp::Add,
+            rd: Reg::new(1).unwrap(),
+            ra: Reg::new(2).unwrap(),
+            src: Src::Imm(1),
+        };
+        let program = [add.encode().unwrap(); 8];
+        let mut machine = Pipeline::new(Config::default(), true, &program).unwrap();
+        for _ in 0..4 {
+            machine.step_cycle();
+        }
+        let hash = machine.state_hash();
+        let changes: [fn(&mut Pipeline); 16] = [
+            |m| m.forwarding = false,
+            |m| m.fetch_pc += 4,
+            |m| m.commit_pc += 4,
+            |m| m.ir ^= 1,
+            |m| m.fetch_wait += 1,
+            |m| m.memory_wait += 1,
+            |m| m.decode = None,
+            |m| m.decode.as_mut().unwrap().word ^= 1,
+            |m| m.execute.as_mut().unwrap().pc += 4,
+            |m| m.execute.as_mut().unwrap().operands[0] += 1,
+            |m| m.execute.as_mut().unwrap().operands[1] += 1,
+            |m| m.execute.as_mut().unwrap().flags.z = true,
+            |m| m.memory.as_mut().unwrap().outcome.result += 1,
+            |m| m.memory.as_mut().unwrap().outcome.flags = None,
+            |m| m.writeback.as_mut().unwrap().instruction = None,
+            |m| m.writeback.as_mut().unwrap().fault = Some(Fault::DataMisaligned { address: 1 }),
+        ];
+        for (index, change) in changes.iter().enumerate() {
+            let mut other = machine.clone();
+            change(&mut other);
+            assert_ne!(other.state_hash(), hash, "change {index}");
+        }
     }
 }

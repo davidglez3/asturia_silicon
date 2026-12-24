@@ -1,4 +1,4 @@
-import { Component, lazy, Suspense, useCallback, useState, type ReactNode } from 'react';
+import { Component, lazy, Suspense, useCallback, useEffect, useState, type ReactNode } from 'react';
 import { describeEvent } from '../simulator/format';
 import { useSession, type Session } from '../simulator/session';
 import { Diagram } from './Diagram';
@@ -52,6 +52,9 @@ export function Viewport({ session }: { session: Session }) {
   const [machineMode, setMode] = useState<'2d' | '3d'>('3d');
   /** Shown by default as soon as that processor is chosen. */
   const [stages, setStages] = useState(true);
+  useEffect(() => {
+    if (!pipelined) setStages(true);
+  }, [pipelined]);
   const mode = pipelined && stages ? 'pipeline' : machineMode;
   const [Board3D, setBoard3D] = useState(loadBoard);
   const [notice, setNotice] = useState<string | null>(null);
@@ -63,7 +66,7 @@ export function Viewport({ session }: { session: Session }) {
   const choose = (next: '2d' | '3d') => {
     if (notice) setBoard3D(loadBoard);
     setNotice(null);
-    setStages(false);
+    if (pipelined) setStages(false);
     setMode(next);
   };
 
@@ -82,7 +85,7 @@ export function Viewport({ session }: { session: Session }) {
           3D
         </button>
       </div>
-      {notice && (
+      {notice && mode === '2d' && (
         <p className="notice" role="alert">
           {notice}
         </p>

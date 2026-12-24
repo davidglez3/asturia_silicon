@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { wiresOf } from '../../src/simulator/activity';
 import { describeEvent } from '../../src/simulator/format';
 import { EXAMPLES } from '../../src/simulator/examples';
+import { componentsOf, wiresOf } from '../../src/simulator/activity';
 import { Session, type Storage } from '../../src/simulator/session';
 import { LocalWorker } from './local-worker';
 
@@ -190,6 +190,36 @@ describe('Session', () => {
       'Decode espera un dato que aún no está listo',
       'Fetch encuentra el bus ocupado por Memory',
     ]);
+  });
+
+  it('knows what will wait before the end of the cycle', async () => {
+    await start();
+    session.setSource('LOAD R1, [R0 + #64]\nADD R2, R1, R1\nHALT');
+    await session.setConfig({ ...session.getState().config, cpu: 'pipeline' });
+    for (let i = 0; i < 2; i++) await session.step('cycle');
+    await session.step('phase');
+    const { pipeline, machine: state } = session.getState().snapshot!;
+    expect(state.cycles).toBe(2);
+    expect(pipeline!.cycles.at(-1)!.stages.map(({ activity }) => activity).slice(0, 3)).toEqual([
+      'blocked',
+      'data',
+      'active',
+    ]);
+  });
+
+  it('shows the ALU at work in the pipeline, also in comparisons', async () => {
+    await start();
+    session.setSource('CMP R1, #0\nADD R2, R1, R1\nHALT');
+    await session.setConfig({ ...session.getState().config, cpu: 'pipeline' });
+    for (const [kind, text] of [['flagsComputed', 'CMP R1, #0'], ['result', 'ADD R2, R1, R1']]) {
+      do await session.step('cycle');
+      while (!session.getState().snapshot!.recent.some((event) => event.kind === kind));
+      const { recent, executing } = session.getState().snapshot!;
+      const event = recent.find((item) => item.kind === kind)!;
+      expect(executing).toBe(text);
+      expect(wiresOf(event, executing)).toEqual(['registers-alu']);
+      expect(componentsOf(event)).toContain('cpu.alu');
+    }
   });
 
   it('keeps only the last of several simultaneous loads', async () => {

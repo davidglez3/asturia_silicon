@@ -64,7 +64,7 @@ export function Diagram({ session }: { session: Session }) {
   const last = snapshot?.last;
   const used = new Set(
     snapshot && !snapshot.aggregated
-      ? snapshot.recent.flatMap((event) => wiresOf(event, snapshot.instruction))
+      ? snapshot.recent.flatMap((event) => wiresOf(event, snapshot.executing))
       : [],
   );
   const bus = machine?.bus;

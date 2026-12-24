@@ -42,7 +42,7 @@ Todas están **aceptadas** por el usuario (2026-12-24).
 ## ADR-008 — Estado compacto completo en lugar de deltas
 - **Contexto:** `SPEC.md` propone deltas para no serializar todo el estado en cada fotograma.
 - **Alternativas:** deltas incrementales; registro de páginas de memoria modificadas.
-- **Decisión:** cada actualización lleva el estado sin memoria (112 bytes), la ventana de memoria visible y los últimos 256 eventos (8 KiB como máximo).
+- **Decisión:** cada actualización lleva el estado sin memoria (152 bytes, y hasta 1.472 más del historial del pipeline), la ventana de memoria visible y los últimos 256 eventos (8 KiB como máximo).
 - **Justificación:** el estado es tan pequeño que un delta no ahorra nada, y un mensaje perdido no puede desincronizar la interfaz.
 - **Consecuencias:** a alta velocidad se descartan eventos; los saltos en `sequence` lo revelan. Matiza ADR-006, que hablaba de deltas.
 

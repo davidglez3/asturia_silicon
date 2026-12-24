@@ -104,7 +104,7 @@ export function MemoryPanel({ session }: { session: Session }) {
                         data-changed={written.has(address + offset)}
                         data-testid={`m${address + offset}`}
                       >
-                        {address + offset === pc && <span className="sr-only">PC: </span>}
+                        {address + offset === pc && <span className="sr-only">{snapshot?.pipeline ? 'Instrucción más antigua: ' : 'PC: '}</span>}
                         {word(view.getUint32(row * 16 + offset, true), cellBase)}
                       </td>
                     ))}

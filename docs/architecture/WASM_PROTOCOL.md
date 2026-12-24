@@ -62,6 +62,7 @@ En las máscaras, un bit en ninguna es `Z` y en ambas es `X`. Control: línea 0,
 | 14 etapa detenida | causa: 0 dato, 1 RAM, 2 bus |
 | 15 instrucciones descartadas | cantidad |
 | 16 forwarding | operando (0 primero, 1 segundo, 2 flags), etapa de origen |
+| 17 flags calculados | 0, 0, flags |
 
 ## Ciclo del pipeline: 23 palabras `u32`
 
