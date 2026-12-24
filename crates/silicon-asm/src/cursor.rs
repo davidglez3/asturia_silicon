@@ -18,6 +18,11 @@ impl Problem {
         }
     }
 
+    /// The same problem, somewhere else.
+    pub(crate) fn moved(self, at: usize) -> Self {
+        Self { at, ..self }
+    }
+
     pub(crate) fn locate(self, line: u32, text: &str) -> Diagnostic {
         let column = text[..self.at].encode_utf16().count() as u32 + 1;
         Diagnostic {

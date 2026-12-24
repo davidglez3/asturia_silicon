@@ -1,8 +1,10 @@
-//! Two-pass assembler for ISA v1 (`ISA_V1.md`, section 6).
+//! Two-pass assemblers for ISA v1 (`ISA_V1.md`, section 6) and RV32I.
 //!
 //! Diagnostics are written in Spanish because they are shown to the user.
 
 mod cursor;
+pub mod elf;
+mod rv32;
 
 use std::collections::HashMap;
 use std::fmt;
@@ -10,11 +12,14 @@ use std::fmt;
 use cursor::{Cursor, Problem};
 use silicon_core::cpu::alu::AluOp;
 use silicon_core::cpu::isa::{Condition, Instruction, JumpTarget, Reg, Src};
+use silicon_core::cpu::operation::Isa;
 use silicon_core::machine::MAX_RAM_SIZE;
 
 /// A successfully assembled program, to be loaded at address 0.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Program {
+    /// Address of the first instruction.
+    pub entry: u32,
     /// Memory contents from address 0.
     pub words: Vec<u32>,
     /// Source line of each emitted instruction or `.word`, by address.
@@ -76,7 +81,16 @@ struct Placed<'a> {
     item: Item,
 }
 
-/// Assembles a whole source file, or returns every error found.
+/// Assembles a source file for an instruction set, or returns every error
+/// found.
+pub fn assemble_for(isa: Isa, source: &str) -> Result<Program, Vec<Diagnostic>> {
+    match isa {
+        Isa::V1 => assemble(source),
+        Isa::Rv32i => rv32::assemble(source),
+    }
+}
+
+/// Assembles a source file for ISA v1.
 pub fn assemble(source: &str) -> Result<Program, Vec<Diagnostic>> {
     let mut labels: HashMap<String, u32> = HashMap::new();
     let mut items = Vec::new();
@@ -103,6 +117,7 @@ pub fn assemble(source: &str) -> Result<Program, Vec<Diagnostic>> {
     }
 
     let mut program = Program {
+        entry: 0,
         words: Vec::new(),
         lines: Vec::new(),
     };

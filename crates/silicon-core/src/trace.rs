@@ -4,7 +4,7 @@ use std::collections::VecDeque;
 
 use crate::bus::Driver;
 use crate::cpu::alu::Flags;
-use crate::cpu::isa::{Instruction, Reg};
+use crate::cpu::operation::Operation;
 use crate::devices::Source;
 use crate::machine::{Fault, MicroPhase, Stage};
 
@@ -26,11 +26,11 @@ pub enum EventKind {
     /// The instruction register was loaded.
     InstructionFetched { word: u32 },
     /// The control unit recognised the instruction.
-    InstructionDecoded { instruction: Instruction },
+    InstructionDecoded { instruction: Operation },
     /// The ALU produced a value: a result or a memory address.
     ResultComputed { result: u32 },
     /// A register was written, even if its value did not change.
-    RegisterWritten { reg: Reg, old: u32, new: u32 },
+    RegisterWritten { reg: u8, old: u32, new: u32 },
     /// The flags were updated, even if they did not change.
     FlagsWritten { old: Flags, new: Flags },
     /// A memory word was written.
@@ -53,7 +53,7 @@ pub enum EventKind {
     CharacterSent { byte: u8 },
     /// The program counter was updated.
     PcWritten { old: u32, new: u32 },
-    /// The machine executed `HALT`.
+    /// The machine executed `HALT` or its equivalent.
     Halted,
     /// The machine stopped on a fault.
     Faulted(Fault),

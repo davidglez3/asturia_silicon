@@ -12,7 +12,8 @@ use crate::bus::Bus;
 use crate::computer::{Common, Computer};
 use crate::cpu::alu::Flags;
 use crate::cpu::exec::Outcome;
-use crate::cpu::isa::{Instruction, Reg};
+use crate::cpu::exec::Width;
+use crate::cpu::operation::{DataAccess, Operation};
 use crate::hash::{Fnv, flag_bits};
 use crate::machine::{Config, ConfigError, Fault, MicroPhase, Stage, Status};
 use crate::memory::AccessError;
@@ -28,7 +29,7 @@ struct Slot {
     pc: u32,
     word: u32,
     /// Known when it leaves Decode.
-    instruction: Option<Instruction>,
+    instruction: Option<Operation>,
     operands: [u32; 2],
     flags: Flags,
     outcome: Outcome,
@@ -54,27 +55,30 @@ impl Slot {
 
     /// Nothing may execute after it.
     fn stops(&self) -> bool {
-        self.fault.is_some() || self.instruction == Some(Instruction::Halt)
+        self.fault.is_some() || self.instruction.is_some_and(Operation::halts)
     }
 
-    fn accesses_memory(&self) -> bool {
-        self.fault.is_none() && self.instruction.is_some_and(Instruction::accesses_memory)
+    fn data_access(&self) -> Option<DataAccess> {
+        self.instruction
+            .filter(|_| self.fault.is_none())?
+            .data_access()
     }
 
     fn is_load(&self) -> bool {
-        matches!(self.instruction, Some(Instruction::Load { .. }))
+        let access = self.instruction.and_then(Operation::data_access);
+        access.is_some_and(|access| !access.write)
     }
 
-    fn writes(&self, reg: Reg) -> bool {
-        self.instruction.and_then(Instruction::destination) == Some(reg)
+    fn writes(&self, reg: u8) -> bool {
+        self.instruction.and_then(Operation::destination) == Some(reg)
     }
 
     fn writes_flags(&self) -> bool {
-        self.instruction.is_some_and(Instruction::writes_flags)
+        self.instruction.is_some_and(Operation::writes_flags)
     }
 
     /// Whether `consumer` uses something that this instruction produces.
-    fn feeds(&self, consumer: Instruction) -> bool {
+    fn feeds(&self, consumer: Operation) -> bool {
         let mut sources = consumer.sources().into_iter().flatten();
         sources.any(|reg| self.writes(reg)) || self.writes_flags() && consumer.reads_flags()
     }
@@ -223,11 +227,13 @@ impl Pipeline {
 
     /// Access of Memory, if its instruction makes one.
     fn data_access(&self) -> Option<Access> {
-        let slot = self.memory.filter(Slot::accesses_memory)?;
+        let slot = self.memory?;
+        let data = slot.data_access()?;
         Some(Access {
             stage: Stage::Memory,
             address: slot.outcome.result,
-            write: (!slot.is_load()).then_some(slot.operands[1]),
+            width: data.width,
+            write: data.write.then_some(slot.operands[1]),
         })
     }
 
@@ -236,6 +242,7 @@ impl Pipeline {
         (!self.draining()).then_some(Access {
             stage: Stage::Fetch,
             address: self.fetch_pc,
+            width: Width::Word,
             write: None,
         })
     }
@@ -353,7 +360,8 @@ impl Pipeline {
 
     /// Whether the instruction in Decode has to wait for a previous one.
     fn lacks_operands(&self, slot: Slot, memory_waits: bool) -> bool {
-        let (Ok(instruction), None) = (Instruction::decode(slot.word), slot.fault) else {
+        let decoded = self.common.config.isa.decode(slot.word);
+        let (Some(instruction), None) = (decoded, slot.fault) else {
             return false;
         };
         let feeds = |producer: Slot| producer.feeds(instruction);
@@ -435,9 +443,9 @@ impl Pipeline {
             }
             return false;
         }
-        if let Some(reg) = slot.instruction.and_then(Instruction::destination) {
+        if let Some(reg) = slot.instruction.and_then(Operation::destination) {
             let new = slot.outcome.result;
-            let old = std::mem::replace(&mut self.common.regs[reg.index()], new);
+            let old = std::mem::replace(&mut self.common.regs[usize::from(reg)], new);
             self.common
                 .emit(stage, EventKind::RegisterWritten { reg, old, new });
         }
@@ -482,14 +490,15 @@ impl Pipeline {
                 true
             }
             Ok(data) if slot.is_load() => {
-                slot.outcome.result = data;
+                let instruction = slot.instruction.expect("it accessed memory");
+                slot.outcome.result = instruction.loaded(address, data);
                 false
             }
             // The program changed an instruction that was already fetched.
             Ok(_) => [self.decode, self.execute]
                 .iter()
                 .flatten()
-                .any(|younger| younger.pc == address),
+                .any(|younger| younger.pc == address & !3),
         };
         self.writeback = Some(slot);
         if refetch {
@@ -524,19 +533,26 @@ impl Pipeline {
         slot.outcome = self
             .common
             .execute(instruction, slot.pc, slot.operands, slot.flags);
+        slot.fault = self.common.jump_fault(slot.outcome);
         self.memory = Some(slot);
+        if slot.stops() {
+            // Whatever follows is not part of the program.
+            return slot.fault.map(|_| self.fetch_pc);
+        }
         let result = slot.outcome.result;
-        if instruction.destination().is_some() || instruction.accesses_memory() {
+        if instruction.destination().is_some() || instruction.data_access().is_some() {
             self.common
                 .emit(Stage::Execute, EventKind::ResultComputed { result });
-        } else if let (Instruction::Cmp { .. }, Some(flags)) = (instruction, slot.outcome.flags) {
+        } else if let Some(flags) = slot.outcome.flags
+            && !instruction.returns()
+        {
             self.common
                 .emit(Stage::Execute, EventKind::FlagsComputed { flags });
         }
         let target = slot.outcome.next_pc;
         // What follows an `RTI` was fetched while handling the interrupt.
-        let jumps = target != slot.pc.wrapping_add(4) || instruction == Instruction::Rti;
-        (jumps && !slot.stops()).then_some(target)
+        let jumps = target != slot.pc.wrapping_add(4) || instruction.returns();
+        jumps.then_some(target)
     }
 
     fn forward(&mut self, operand: Operand, from: Stage) {
@@ -559,7 +575,7 @@ impl Pipeline {
                     slot.instruction = Some(instruction);
                     slot.operands = instruction
                         .sources()
-                        .map(|source| source.map_or(0, |reg| self.common.regs[reg.index()]));
+                        .map(|source| source.map_or(0, |reg| self.common.regs[usize::from(reg)]));
                     slot.flags = self.common.flags;
                     self.common
                         .emit(Stage::Decode, EventKind::InstructionDecoded { instruction });
@@ -669,8 +685,8 @@ impl Computer for Pipeline {
     }
 
     fn restart(&mut self) {
-        self.fetch_pc = 0;
-        self.commit_pc = 0;
+        self.fetch_pc = self.common.entry;
+        self.commit_pc = self.common.entry;
         self.at_start = true;
         self.next_id = 0;
         self.ir = 0;
@@ -736,7 +752,7 @@ impl Computer for Pipeline {
 mod tests {
     use super::*;
     use crate::cpu::alu::AluOp;
-    use crate::cpu::isa::Src;
+    use crate::cpu::isa::{Instruction, Reg, Src};
 
     #[test]
     fn the_hash_covers_every_field_that_affects_execution() {

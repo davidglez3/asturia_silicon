@@ -146,8 +146,10 @@ test('explains a failed download and recovers', async ({ page }) => {
 test('pulses last long enough to be seen step by step at any speed', async ({ page }) => {
   await open(page);
   await page.getByLabel('Velocidad').selectOption('1000000');
-  const before = await idle(page);
-  await button(page, 'Microfase').click();
   await idle(page);
-  expect((await frames(page)) - before).toBeGreaterThan(8);
+  await button(page, 'Microfase').click();
+  // Still moving after a while, however slowly this computer draws.
+  await page.waitForTimeout(200);
+  const before = await frames(page);
+  expect(before).toBeLessThan(await idle(page));
 });

@@ -4,6 +4,22 @@
 use super::alu::{self, AluOp, Flags, sign_extend};
 use super::isa::{Instruction, JumpTarget, Reg, Src};
 
+/// Size of a memory access.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[allow(missing_docs)]
+pub enum Width {
+    Byte,
+    Half,
+    Word,
+}
+
+impl Width {
+    /// Number of bytes.
+    pub const fn bytes(self) -> u32 {
+        1 << self as u32
+    }
+}
+
 /// Result of the Execute stage.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Outcome {

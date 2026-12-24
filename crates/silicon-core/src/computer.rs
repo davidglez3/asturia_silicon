@@ -6,7 +6,7 @@ use std::collections::BTreeSet;
 use crate::access::Port;
 use crate::bus::Bus;
 use crate::cpu::alu::Flags;
-use crate::cpu::isa::REGISTER_COUNT;
+use crate::cpu::operation::Isa;
 use crate::devices::{Devices, Tick};
 use crate::hash::{Fnv, flag_bits};
 use crate::machine::{Config, ConfigError, MAX_RAM_SIZE, MAX_TRACE_CAPACITY};
@@ -20,7 +20,9 @@ use crate::trace::{Event, EventKind, Trace};
 pub struct Common {
     pub(crate) config: Config,
     program: Vec<u32>,
-    pub(crate) regs: [u32; REGISTER_COUNT],
+    /// Address of the first instruction.
+    pub(crate) entry: u32,
+    pub(crate) regs: [u32; 32],
     pub(crate) flags: Flags,
     pub(crate) ram: Ram,
     pub(crate) bus: Bus,
@@ -56,7 +58,8 @@ impl Common {
         Ok(Self {
             config,
             program: Vec::new(),
-            regs: [0; REGISTER_COUNT],
+            entry: 0,
+            regs: [0; 32],
             flags: Flags::default(),
             ram: Ram::new(config.ram_size),
             bus: Bus::default(),
@@ -77,7 +80,7 @@ impl Common {
     }
 
     fn reset(&mut self) {
-        self.regs = [0; REGISTER_COUNT];
+        self.regs = [0; 32];
         self.flags = Flags::default();
         self.ram.clear();
         for (address, word) in (0u32..).step_by(4).zip(&self.program) {
@@ -130,11 +133,16 @@ impl Common {
             .expect("exactly one component drives a valid access")
     }
 
-    /// Configuration, registers and flags.
+    /// Configuration and registers.
     pub(crate) fn hash_head(&self, hash: &mut Fnv) {
         hash.word(self.config.ram_size);
         hash.word(self.config.wait_states.into());
-        self.regs.iter().for_each(|reg| hash.word(*reg));
+        self.registers().iter().for_each(|reg| hash.word(*reg));
+    }
+
+    /// Those of the instruction set in use.
+    fn registers(&self) -> &[u32] {
+        &self.regs[..self.config.isa.register_count()]
     }
 
     pub(crate) fn hash_status(&self, hash: &mut Fnv) {
@@ -145,6 +153,11 @@ impl Common {
     /// Bus, counters and memory.
     pub(crate) fn hash_tail(&self, hash: &mut Fnv) {
         hash.bus(&self.bus);
+        if self.config.isa != Isa::V1 {
+            let (low, high) = self.bus.byte_enables().masks();
+            hash.word(low);
+            hash.word(high);
+        }
         hash.bytes(&self.cycles.to_le_bytes());
         hash.bytes(&self.retired.to_le_bytes());
         hash.bytes(self.ram.bytes());
@@ -184,13 +197,20 @@ pub trait Computer {
     /// breakpoints and the program kept for `reset`, and is the same on every platform.
     fn state_hash(&self) -> u64;
 
-    /// Replaces the program and resets. On error nothing changes.
+    /// Replaces the program, which starts at address 0, and resets. On error
+    /// nothing changes.
     fn load_program(&mut self, program: &[u32]) -> Result<(), ConfigError> {
+        self.load_image(program, 0)
+    }
+
+    /// Like [`Computer::load_program`], starting at another address.
+    fn load_image(&mut self, program: &[u32], entry: u32) -> Result<(), ConfigError> {
         let common = self.common_mut();
         if program.len() > (common.config.ram_size / 4) as usize {
             return Err(ConfigError::ProgramTooLarge);
         }
         common.program = program.to_vec();
+        common.entry = entry;
         self.reset();
         Ok(())
     }
@@ -291,8 +311,8 @@ pub trait Computer {
     }
 
     /// General purpose registers.
-    fn registers(&self) -> &[u32; REGISTER_COUNT] {
-        &self.common().regs
+    fn registers(&self) -> &[u32] {
+        self.common().registers()
     }
 
     /// Condition flags.

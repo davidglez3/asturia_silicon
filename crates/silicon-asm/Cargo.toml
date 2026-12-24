@@ -1,6 +1,6 @@
 [package]
 name = "silicon-asm"
-description = "Assembler for AsturIA Silicon ISA v1"
+description = "Assembler for the instruction sets of AsturIA Silicon"
 version.workspace = true
 edition.workspace = true
 license.workspace = true

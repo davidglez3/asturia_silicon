@@ -500,7 +500,13 @@ fn events_describe_an_instruction() {
                 }
             ),
             (3, Drive, E::BusReleased),
-            (3, Latch, E::InstructionDecoded { instruction }),
+            (
+                3,
+                Latch,
+                E::InstructionDecoded {
+                    instruction: instruction.into()
+                }
+            ),
             (
                 3,
                 Latch,
@@ -520,7 +526,7 @@ fn events_describe_an_instruction() {
                 5,
                 Latch,
                 E::RegisterWritten {
-                    reg: r(1),
+                    reg: 1,
                     old: 0,
                     new: 5
                 }
@@ -574,7 +580,7 @@ fn events_cover_flags_memory_and_faults() {
                 3,
                 Latch,
                 E::RegisterWritten {
-                    reg: r(1),
+                    reg: 1,
                     old: 0,
                     new: u32::MAX
                 }

@@ -179,7 +179,7 @@ pub fn event(event: &Event) -> [u32; EVENT_WORDS] {
             (6, [instruction.encode().unwrap_or(0), 0, 0])
         }
         EventKind::ResultComputed { result } => (7, [result, 0, 0]),
-        EventKind::RegisterWritten { reg, old, new } => (8, [reg.index() as u32, old, new]),
+        EventKind::RegisterWritten { reg, old, new } => (8, [reg.into(), old, new]),
         EventKind::FlagsWritten { old, new } => (9, [0, flags(old), flags(new)]),
         EventKind::MemoryWritten { address, old, new } => (10, [address, old, new]),
         EventKind::PcWritten { old, new } => (11, [0, old, new]),

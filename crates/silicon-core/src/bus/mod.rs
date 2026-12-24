@@ -32,6 +32,11 @@ impl Lines {
         } else {
             (1 << width) - 1
         };
+        Self::driven_on(value, mask)
+    }
+
+    /// Drives with `value` only the lines of a mask.
+    pub const fn driven_on(value: u32, mask: u32) -> Self {
         Self {
             low: !value & mask,
             high: value & mask,
@@ -113,6 +118,7 @@ pub mod control {
 pub struct Bus {
     address: Lines,
     control: Lines,
+    byte_enables: Lines,
     cpu_data: Lines,
     ram_data: Lines,
     device_data: Lines,
@@ -134,6 +140,12 @@ impl Bus {
     pub fn request_write(&mut self, address: u32) {
         self.address = Lines::driven(address, 32);
         self.control = Lines::driven(1 << control::WRITE, 2);
+    }
+
+    /// The CPU says which of the 4 bytes of the word take part. Only the
+    /// processors able to access single bytes have these lines.
+    pub fn select_bytes(&mut self, mask: u32) {
+        self.byte_enables = Lines::driven(mask, 4);
     }
 
     /// Sets what one component drives on the data lines.
@@ -164,6 +176,11 @@ impl Bus {
     /// Address lines.
     pub fn address(&self) -> Lines {
         self.address
+    }
+
+    /// Byte enable lines; the lowest one is that of bits 0 to 7.
+    pub fn byte_enables(&self) -> Lines {
+        self.byte_enables
     }
 
     /// Control lines; see [`control`].

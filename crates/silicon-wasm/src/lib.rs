@@ -5,6 +5,7 @@ pub mod encode;
 pub mod lab;
 
 use silicon_core::cpu::isa::Instruction;
+use silicon_core::cpu::operation::Isa;
 use silicon_core::machine::Stage;
 use silicon_core::{Computer, Config, Machine, Pipeline};
 use wasm_bindgen::prelude::*;
@@ -125,6 +126,7 @@ impl Simulator {
         devices: bool,
     ) -> Result<Self, JsError> {
         let config = Config {
+            isa: Isa::V1,
             ram_size,
             wait_states,
             cache,

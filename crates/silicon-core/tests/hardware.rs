@@ -2,6 +2,7 @@
 
 use silicon_core::cpu::alu::AluOp;
 use silicon_core::cpu::isa::{Condition, Instruction as I, JumpTarget, Reg, Src};
+use silicon_core::cpu::operation::Isa;
 use silicon_core::machine::Stage;
 use silicon_core::trace::EventKind;
 use silicon_core::{Computer, Config, ConfigError, Fault, Machine, Pipeline, Status};
@@ -55,6 +56,7 @@ fn words(program: &[I]) -> Vec<u32> {
 
 fn config(wait_states: u8, cache: bool, devices: bool) -> Config {
     Config {
+        isa: Isa::V1,
         ram_size: 1024,
         wait_states,
         cache,

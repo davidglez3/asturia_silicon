@@ -4,10 +4,10 @@
 
 use crate::bus::{Driver, Lines};
 use crate::computer::Common;
-use crate::cpu::exec::Outcome;
-use crate::cpu::isa::Instruction;
+use crate::cpu::exec::{Outcome, Width};
+use crate::cpu::operation::{Isa, Operation};
 use crate::devices::Devices;
-use crate::machine::Stage;
+use crate::machine::{Fault, Stage};
 use crate::memory::AccessError;
 use crate::memory::cache::Cache;
 use crate::trace::EventKind;
@@ -17,7 +17,29 @@ use crate::trace::EventKind;
 pub(crate) struct Access {
     pub(crate) stage: Stage,
     pub(crate) address: u32,
+    pub(crate) width: Width,
     pub(crate) write: Option<u32>,
+}
+
+impl Access {
+    fn is_aligned(self) -> bool {
+        self.address.is_multiple_of(self.width.bytes())
+    }
+
+    /// Address on the bus, which always carries whole words. An invalid one is
+    /// shown as it is.
+    fn word(self) -> u32 {
+        if self.is_aligned() {
+            self.address & !3
+        } else {
+            self.address
+        }
+    }
+
+    /// Bytes of the word that take part.
+    fn byte_mask(self) -> u32 {
+        ((1 << self.width.bytes()) - 1) << (self.address & 3) & 0xF
+    }
 }
 
 /// Progress of the accesses of one stage.
@@ -58,11 +80,12 @@ impl Common {
     }
 
     pub(crate) fn check(&self, access: Access) -> Result<(), AccessError> {
-        match self.ram.check(access.address) {
+        // A misaligned access keeps its address, which is not that of a word.
+        match self.ram.check(access.word()) {
             Err(AccessError::OutOfRange)
                 if access.stage != Stage::Fetch
                     && self.devices.is_some()
-                    && Devices::answers(access.address) =>
+                    && Devices::answers(access.word()) =>
             {
                 Ok(())
             }
@@ -72,13 +95,13 @@ impl Common {
 
     /// The cache that has to serve an access, if any.
     fn cache_for(&self, access: Access) -> Option<&Cache> {
-        let cacheable = access.write.is_none() && self.ram.check(access.address).is_ok();
+        let cacheable = access.write.is_none() && self.ram.check(access.word()).is_ok();
         self.port(access.stage).cache.as_ref().filter(|_| cacheable)
     }
 
     /// Word of the cache that answers an access.
     fn cached(&self, access: Access) -> Option<u32> {
-        self.cache_for(access)?.get(access.address)
+        self.cache_for(access)?.get(access.word())
     }
 
     pub(crate) fn needs_bus(&self, access: Access) -> bool {
@@ -89,7 +112,7 @@ impl Common {
     pub(crate) fn finishes(&self, access: Access) -> bool {
         self.check(access).is_err()
             || match self.cache_for(access) {
-                Some(cache) => cache.get(access.address).is_some(),
+                Some(cache) => cache.get(access.word()).is_some(),
                 None => self.port(access.stage).wait == 0,
             }
     }
@@ -97,7 +120,7 @@ impl Common {
     /// Address on the bus: when a line is being brought, that of its next word.
     fn bus_address(&self, access: Access) -> u32 {
         self.cache_for(access)
-            .map_or(access.address, |cache| cache.missing(access.address))
+            .map_or(access.word(), |cache| cache.missing(access.word()))
     }
 
     /// Drive. The bus must have been released before.
@@ -112,25 +135,37 @@ impl Common {
             && let Some(cache) = &mut self.ports[index(stage)].cache
             && cache.miss()
         {
-            let address = access.address;
+            let address = access.word();
             self.emit(stage, EventKind::CacheMissed { address });
         }
         let address = self.bus_address(access);
-        let Some(data) = write else {
+        // A line is brought by whole words.
+        let bytes = if self.cache_for(access).is_some() {
+            0xF
+        } else {
+            access.byte_mask()
+        };
+        let Some(value) = write else {
             self.bus.request_read(address);
+            self.select_bytes(bytes);
             if first {
                 self.emit(stage, EventKind::ReadRequested { address });
             }
             return;
         };
         self.bus.request_write(address);
+        self.select_bytes(bytes);
         if first {
             self.emit(stage, EventKind::WriteRequested { address });
         }
         // An invalid access leaves the data lines floating.
         if self.check(access).is_ok() {
             let driver = Driver::Cpu;
-            self.bus.drive_data(driver, Lines::driven(data, 32));
+            // Only the bytes that take part are driven.
+            let lanes = (0..4).filter(|byte| bytes >> byte & 1 == 1);
+            let mask = lanes.fold(0, |mask, byte| mask | 0xFF << (8 * byte));
+            let data = value << (8 * (access.address & 3)) & mask;
+            self.bus.drive_data(driver, Lines::driven_on(data, mask));
             if first {
                 self.emit(stage, EventKind::DataDriven { driver, data });
             }
@@ -159,7 +194,8 @@ impl Common {
 
     /// Latch. Returns the word when the access finishes.
     pub(crate) fn latch_access(&mut self, access: Access) -> Option<Result<u32, AccessError>> {
-        let Access { stage, address, .. } = access;
+        let stage = access.stage;
+        let address = access.word();
         if let Err(error) = self.check(access) {
             return Some(Err(error));
         }
@@ -175,6 +211,10 @@ impl Common {
             return None;
         }
         self.ports[index(stage)].wait = self.config.wait_states;
+        if access.write.is_some() {
+            self.commit_write(stage, address);
+            return Some(Ok(0));
+        }
         let data = self.sample_data();
         if self.cache_for(access).is_some() {
             let cache = self.ports[index(stage)].cache.as_mut();
@@ -183,9 +223,7 @@ impl Common {
             }
             return None;
         }
-        if access.write.is_some() {
-            self.commit_write(stage, address, data);
-        } else if self.ram.check(address).is_err()
+        if self.ram.check(address).is_err()
             && let Some(devices) = &mut self.devices
         {
             devices.finish_read(address);
@@ -193,8 +231,17 @@ impl Common {
         Some(Ok(data))
     }
 
-    fn commit_write(&mut self, stage: Stage, address: u32, new: u32) {
+    fn select_bytes(&mut self, mask: u32) {
+        if self.config.isa != Isa::V1 {
+            self.bus.select_bytes(mask);
+        }
+    }
+
+    /// Stores the bytes that are on the bus.
+    fn commit_write(&mut self, stage: Stage, address: u32) {
+        let (low, high) = self.bus.data().masks();
         if let Ok(old) = self.ram.read(address) {
+            let new = old & !(low | high) | high;
             self.ram.write(address, new).expect("address was checked");
             self.emit(stage, EventKind::MemoryWritten { address, old, new });
             for port in &mut self.ports {
@@ -203,30 +250,31 @@ impl Common {
                 }
             }
         } else if let Some(devices) = &mut self.devices {
-            devices.write(address, new);
-            let value = new;
+            // They only have whole registers: what is not driven counts as 0.
+            let value = high;
+            devices.write(address, value);
             self.emit(stage, EventKind::DeviceWritten { address, value });
         }
     }
 
-    /// Decodes a word. `RTI` only exists while an interrupt is being handled.
-    pub(crate) fn decode(&self, word: u32) -> Option<Instruction> {
-        Instruction::decode(word)
-            .ok()
-            .filter(|instruction| *instruction != Instruction::Rti || self.interrupted.is_some())
+    /// Decodes a word. `RTI` and `MRET` only exist while an interrupt is being
+    /// handled.
+    pub(crate) fn decode(&self, word: u32) -> Option<Operation> {
+        let operation = self.config.isa.decode(word)?;
+        (!operation.returns() || self.interrupted.is_some()).then_some(operation)
     }
 
-    /// What an instruction computes, including `RTI`, which restores the state
+    /// What an instruction computes, including the return, which restores the state
     /// saved by the interrupt.
     pub(crate) fn execute(
         &self,
-        instruction: Instruction,
+        instruction: Operation,
         pc: u32,
         operands: [u32; 2],
         flags: crate::cpu::alu::Flags,
     ) -> Outcome {
         let mut outcome = instruction.execute(pc, operands, flags);
-        if instruction == Instruction::Rti
+        if instruction.returns()
             && let Some((pc, flags)) = self.interrupted
         {
             outcome.next_pc = pc;
@@ -235,15 +283,23 @@ impl Common {
         outcome
     }
 
+    /// RISC-V reports a misaligned destination in the jump itself. In ISA v1 it
+    /// is the next fetch that fails.
+    pub(crate) fn jump_fault(&self, outcome: Outcome) -> Option<Fault> {
+        let address = outcome.next_pc;
+        (self.config.isa == Isa::Rv32i && !address.is_multiple_of(4))
+            .then_some(Fault::FetchMisaligned { address })
+    }
+
     /// Between two instructions, when `next` is the address of the second one.
     /// Returns the address of the handler if an interrupt comes in between.
     pub(crate) fn next_instruction(
         &mut self,
         stage: Stage,
-        finished: Instruction,
+        finished: Operation,
         next: u32,
     ) -> Option<u32> {
-        if finished == Instruction::Rti {
+        if finished.returns() {
             self.interrupted = None;
             self.emit(stage, EventKind::InterruptFinished { pc: next });
         }

@@ -6,7 +6,8 @@ use crate::access::Access;
 use crate::bus::Bus;
 use crate::computer::{Common, Computer};
 use crate::cpu::exec::Outcome;
-use crate::cpu::isa::{Instruction, Reg};
+use crate::cpu::exec::Width;
+use crate::cpu::operation::{Isa, Operation};
 use crate::hash::Fnv;
 use crate::memory::AccessError;
 use crate::trace::EventKind;
@@ -19,6 +20,8 @@ pub const MAX_TRACE_CAPACITY: usize = 65_536;
 /// Machine configuration.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Config {
+    /// Instruction set of the processor.
+    pub isa: Isa,
     /// RAM size in bytes: a non-zero multiple of 4 up to [`MAX_RAM_SIZE`].
     pub ram_size: u32,
     /// Extra cycles of every valid memory access.
@@ -34,6 +37,7 @@ pub struct Config {
 impl Default for Config {
     fn default() -> Self {
         Self {
+            isa: Isa::V1,
             ram_size: 64 * 1024,
             wait_states: 0,
             cache: false,
@@ -137,7 +141,7 @@ pub struct Machine {
     pc: u32,
     stage: Stage,
     ir: u32,
-    instruction: Option<Instruction>,
+    instruction: Option<Operation>,
     /// Values computed in Execute and held until the instruction finishes.
     pending: Outcome,
 }
@@ -166,28 +170,34 @@ impl Machine {
         self.common.emit(self.stage, kind);
     }
 
-    fn reg(&self, reg: Reg) -> u32 {
-        self.common.regs[reg.index()]
+    fn reg(&self, reg: u8) -> u32 {
+        self.common.regs[usize::from(reg)]
     }
 
     /// Access of the current stage, if it reaches memory.
     fn access(&self) -> Option<Access> {
-        let (address, write) = match self.stage {
-            Stage::Fetch => (self.pc, None),
+        let (address, width, write) = match self.stage {
+            Stage::Fetch => (self.pc, Width::Word, None),
             Stage::Memory => {
-                let write = match self.decoded() {
-                    Instruction::Store { rs, .. } => Some(self.reg(rs)),
-                    _ => None,
-                };
-                (self.pending.result, write)
+                let instruction = self.decoded();
+                let data = instruction.data_access()?;
+                let [_, value] = self.operands(instruction);
+                (self.pending.result, data.width, data.write.then_some(value))
             }
             _ => return None,
         };
         Some(Access {
             stage: self.stage,
             address,
+            width,
             write,
         })
+    }
+
+    fn operands(&self, instruction: Operation) -> [u32; 2] {
+        instruction
+            .sources()
+            .map(|source| source.map_or(0, |reg| self.reg(reg)))
     }
 
     fn drive(&mut self) {
@@ -241,13 +251,14 @@ impl Machine {
 
     fn latch_execute(&mut self) {
         let instruction = self.decoded();
-        let operands = instruction
-            .sources()
-            .map(|source| source.map_or(0, |reg| self.reg(reg)));
+        let operands = self.operands(instruction);
         self.pending = self
             .common
             .execute(instruction, self.pc, operands, self.common.flags);
-        let following = if instruction.accesses_memory() {
+        if let Some(fault) = self.common.jump_fault(self.pending) {
+            return self.fault(fault);
+        }
+        let following = if instruction.data_access().is_some() {
             Stage::Memory
         } else if instruction.destination().is_some() {
             Stage::Writeback
@@ -269,8 +280,12 @@ impl Machine {
             Some(Err(AccessError::OutOfRange)) => self.fault(Fault::DataOutOfRange { address }),
             Some(Ok(_)) if access.write.is_some() => self.retire(),
             Some(Ok(data)) => {
-                self.pending.result = data;
-                self.enter(Stage::Writeback);
+                self.pending.result = self.decoded().loaded(address, data);
+                if self.decoded().destination().is_some() {
+                    self.enter(Stage::Writeback);
+                } else {
+                    self.retire();
+                }
             }
         }
     }
@@ -282,7 +297,7 @@ impl Machine {
             .expect("only instructions with a destination reach Writeback");
         let old = self.reg(rd);
         let new = self.pending.result;
-        self.common.regs[rd.index()] = new;
+        self.common.regs[usize::from(rd)] = new;
         self.emit(EventKind::RegisterWritten { reg: rd, old, new });
         self.retire();
     }
@@ -294,7 +309,7 @@ impl Machine {
             self.emit(EventKind::FlagsWritten { old, new });
         }
         self.common.retired += 1;
-        if self.instruction == Some(Instruction::Halt) {
+        if self.instruction.is_some_and(Operation::halts) {
             self.common.status = Status::Halted;
             self.emit(EventKind::Halted);
             return;
@@ -316,7 +331,7 @@ impl Machine {
         self.emit(EventKind::Faulted(fault));
     }
 
-    fn decoded(&self) -> Instruction {
+    fn decoded(&self) -> Operation {
         self.instruction
             .expect("stages after Decode have an instruction")
     }
@@ -332,7 +347,7 @@ impl Machine {
     }
 
     /// Current instruction, once decoded.
-    pub fn instruction(&self) -> Option<Instruction> {
+    pub fn instruction(&self) -> Option<Operation> {
         self.instruction
     }
 }
@@ -351,7 +366,7 @@ impl Computer for Machine {
     }
 
     fn restart(&mut self) {
-        self.pc = 0;
+        self.pc = self.common.entry;
         self.stage = Stage::Fetch;
         self.ir = 0;
         self.instruction = None;
