@@ -4,7 +4,7 @@ Simulador interactivo de arquitectura de computadores para el navegador. Escribe
 
 El motor es determinista, está escrito en Rust y se ejecuta como WebAssembly en un Web Worker. No necesita servidor.
 
-**Estado:** fases 1 a 5 completadas. Falta la fase 6: integración continua y publicación.
+**Estado:** fases 1 a 5 completadas. Fase 6 en curso: integración continua preparada; falta la publicación.
 
 ## Requisitos
 

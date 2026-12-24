@@ -1,6 +1,6 @@
 # Progreso
 
-**Fase actual:** 5 completada, pendiente de la aprobación del usuario. Siguiente: fase 6, MVP publicable.
+**Fase actual:** 6, MVP publicable. Integración continua añadida; falta el despliegue.
 
 ## 2026-12-24
 - Hecho: auditoría, 14 agentes, configuración local, propuesta de arquitectura, borrador de ISA, decisiones y roadmap.
@@ -24,6 +24,11 @@
 **Pendiente**
 - Probar en móviles reales, Firefox, Safari y con lectores de pantalla.
 
+### Fase 6: en curso
+- Repositorio privado: `github.com/davidglez3/asturia_silicon`, con guion bajo. La carpeta local conserva el guion.
+- GitHub Actions comprueba Rust y la web en cada push y pull request. No despliega.
+
 ## Decisiones pendientes del usuario
-1. Crear el repositorio en GitHub y decidir su visibilidad y licencia.
+1. Decidir si el repositorio será público y con qué licencia.
 2. Resolver el dominio `asturi.es`. Bloquea la publicación en `sim.asturi.es`.
+3. Autorizar el despliegue en Vercel.
