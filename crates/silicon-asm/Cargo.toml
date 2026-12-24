@@ -1,0 +1,15 @@
+[package]
+name = "silicon-asm"
+description = "Assembler for AsturIA Silicon ISA v1"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+silicon-core = { path = "../silicon-core" }
+
+[dev-dependencies]
+serde_json = "1"
+
+[lints]
+workspace = true

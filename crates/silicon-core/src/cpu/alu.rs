@@ -60,6 +60,25 @@ impl AluOp {
         matches!(self, Self::Shl | Self::Shr | Self::Sar)
     }
 
+    /// Whether the immediate is signed.
+    pub const fn is_signed(self) -> bool {
+        matches!(self, Self::Add | Self::Sub)
+    }
+
+    /// Assembly mnemonic.
+    pub const fn mnemonic(self) -> &'static str {
+        match self {
+            Self::Add => "ADD",
+            Self::Sub => "SUB",
+            Self::And => "AND",
+            Self::Or => "OR",
+            Self::Xor => "XOR",
+            Self::Shl => "SHL",
+            Self::Shr => "SHR",
+            Self::Sar => "SAR",
+        }
+    }
+
     /// Extends an immediate as this operation requires.
     pub const fn extend(self, imm: u16) -> u32 {
         match self {

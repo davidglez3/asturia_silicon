@@ -114,13 +114,19 @@ Orden de comprobación:
 
 ## 6. Ensamblador
 
-- Una instrucción por línea; comentarios con `;`; mnemónicos y registros sin distinción de mayúsculas; etiquetas `nombre:` con distinción.
-- Inmediatos con `#`: decimal, `0x` o `0b`, con signo opcional.
-- Rango: −32768 a 32767 con `sx`; 0 a 65535 con `zx` y `MOVHI`. Fuera de rango es un error; nunca se trunca.
-- `[ra]` equivale a `[ra + #0]`; también se admite `[ra - #imm]`.
-- Directivas: `.org dirección` (solo hacia delante, alineada) y `.word valor`.
-- Pseudoinstrucción: `LI rd, valor32` genera siempre `MOV` + `MOVHI` (8 bytes). Admite etiquetas.
-- Errores con línea, columna y mensaje. Una etiqueta duplicada o no definida es un error.
+- Una instrucción o directiva por línea, precedida opcionalmente de una o varias etiquetas `nombre:`. Comentarios con `;`.
+- Mnemónicos, directivas y registros no distinguen mayúsculas; las etiquetas sí.
+- Una etiqueta empieza por letra o `_` y sigue con letras, cifras o `_`, siempre ASCII. No puede llamarse como un registro o un mnemónico.
+- Números en decimal, `0x` o `0b`, con signo opcional. En las instrucciones llevan `#`; en las directivas, no.
+- Rango: −32768 a 32767 con `sx`; 0 a 65535 con `zx` y `MOVHI`; 0 a 31 en desplazamientos. Fuera de rango es un error; nunca se trunca.
+- `[ra]` equivale a `[ra + #0]`; también se admite `[ra - #n]`, donde `n` no lleva signo.
+- Saltos: `JMP R1` (absoluto), `JMP etiqueta` o `JMP #n`, donde `n` es el desplazamiento codificado, en instrucciones. Los condicionales admiten etiqueta o `#n`.
+- `.org dirección`: solo hacia delante, alineada y como máximo 1 MiB. El hueco se rellena con ceros.
+- `.word valor`: de −2³¹ a 2³²−1, o una etiqueta (su dirección).
+- `LI rd, #valor` o `LI rd, etiqueta`: mismo rango que `.word`; genera siempre `MOV` + `MOVHI` (8 bytes).
+- El programa ocupa como máximo 1 MiB.
+- Los errores indican línea y columna, ambas desde 1, y se muestran todos los que se encuentren. La columna cuenta unidades UTF-16, como los editores web. Una etiqueta duplicada o no definida es un error.
+- **Desensamblado:** el texto que genera el núcleo para una instrucción válida vuelve a producir la misma palabra al ensamblarlo.
 
 ## 7. Codificaciones de referencia
 

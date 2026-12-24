@@ -1,5 +1,7 @@
 //! Binary encoding of ISA v1 (`ISA_V1.md`, sections 2 and 3).
 
+use std::fmt;
+
 use super::alu::AluOp;
 
 /// Number of general purpose registers.
@@ -257,6 +259,63 @@ impl Instruction {
         match decoded.encode() {
             Ok(canonical) if canonical == word => Ok(decoded),
             _ => Err(IllegalInstruction),
+        }
+    }
+}
+
+impl fmt::Display for Reg {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "R{}", self.0)
+    }
+}
+
+impl Condition {
+    /// Mnemonic of the jump with this condition.
+    pub const fn mnemonic(self) -> &'static str {
+        match self {
+            Self::Eq => "JEQ",
+            Self::Ne => "JNE",
+            Self::Lt => "JLT",
+            Self::Ge => "JGE",
+            Self::Ltu => "JLTU",
+            Self::Geu => "JGEU",
+            Self::Vs => "JVS",
+            Self::Vc => "JVC",
+        }
+    }
+}
+
+/// Assembly text that assembles back to the same word.
+impl fmt::Display for Instruction {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let signed = |src: Src| match src {
+            Src::Reg(reg) => reg.to_string(),
+            Src::Imm(imm) => format!("#{}", imm as i16),
+        };
+        let address = |base: Reg, offset: i16| match offset {
+            0 => format!("[{base}]"),
+            1.. => format!("[{base} + #{offset}]"),
+            _ => format!("[{base} - #{}]", offset.unsigned_abs()),
+        };
+        match *self {
+            Self::Nop => f.write_str("NOP"),
+            Self::Halt => f.write_str("HALT"),
+            Self::Mov { rd, src } => write!(f, "MOV {rd}, {}", signed(src)),
+            Self::MovHi { rd, imm } => write!(f, "MOVHI {rd}, #{imm}"),
+            Self::Load { rd, base, offset } => write!(f, "LOAD {rd}, {}", address(base, offset)),
+            Self::Store { rs, base, offset } => write!(f, "STORE {rs}, {}", address(base, offset)),
+            Self::Alu { op, rd, ra, src } => {
+                let name = op.mnemonic();
+                match src {
+                    Src::Imm(imm) if !op.is_signed() => write!(f, "{name} {rd}, {ra}, #{imm}"),
+                    _ => write!(f, "{name} {rd}, {ra}, {}", signed(src)),
+                }
+            }
+            Self::Not { rd, ra } => write!(f, "NOT {rd}, {ra}"),
+            Self::Cmp { ra, src } => write!(f, "CMP {ra}, {}", signed(src)),
+            Self::Jmp(JumpTarget::Relative(offset)) => write!(f, "JMP #{offset}"),
+            Self::Jmp(JumpTarget::Register(reg)) => write!(f, "JMP {reg}"),
+            Self::Branch { condition, offset } => write!(f, "{} #{offset}", condition.mnemonic()),
         }
     }
 }

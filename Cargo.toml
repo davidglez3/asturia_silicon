@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/silicon-core"]
+members = ["crates/silicon-core", "crates/silicon-asm"]
 
 [workspace.package]
 version = "0.1.0"

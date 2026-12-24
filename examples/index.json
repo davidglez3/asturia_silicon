@@ -1,0 +1,207 @@
+[
+  {
+    "id": "01-suma",
+    "title": "Suma de dos números",
+    "objective": "Sumar dos valores y guardar el resultado en un registro.",
+    "result": "R3 vale 12.",
+    "explanation": "Los operandos salen del banco de registros, la ALU los suma en Execute y el resultado se escribe en R3 en Writeback. La memoria solo interviene para leer las instrucciones.",
+    "components": [
+      "cpu.regs",
+      "cpu.alu",
+      "cpu.flags"
+    ],
+    "breakpointLines": [],
+    "expected": {
+      "registers": {
+        "R3": 12
+      }
+    }
+  },
+  {
+    "id": "02-resta",
+    "title": "Resta",
+    "objective": "Restar dos valores y obtener un resultado negativo.",
+    "result": "R3 vale 0xFFFFFFFE, que es −2 en complemento a dos. N=1 y C=0.",
+    "explanation": "El resultado negativo se representa en complemento a dos. N indica que el bit 31 está activo y C=0 indica que hubo préstamo.",
+    "components": [
+      "cpu.regs",
+      "cpu.alu",
+      "cpu.flags"
+    ],
+    "breakpointLines": [],
+    "expected": {
+      "registers": {
+        "R3": 4294967294
+      },
+      "flags": {
+        "z": false,
+        "n": true,
+        "c": false,
+        "v": false
+      }
+    }
+  },
+  {
+    "id": "03-logica",
+    "title": "Operaciones lógicas",
+    "objective": "Aplicar AND, OR, XOR y NOT a los mismos datos.",
+    "result": "R3=0b1000, R4=0b1110, R5=0b0110 y R6=0xFFFFFFF3.",
+    "explanation": "La ALU opera cada bit por separado: no hay acarreo entre posiciones, y por eso C y V quedan a 0.",
+    "components": [
+      "cpu.regs",
+      "cpu.alu"
+    ],
+    "breakpointLines": [],
+    "expected": {
+      "registers": {
+        "R3": 8,
+        "R4": 14,
+        "R5": 6,
+        "R6": 4294967283
+      }
+    }
+  },
+  {
+    "id": "04-bucle",
+    "title": "Bucle",
+    "objective": "Sumar los números del 10 al 1 con un salto condicional.",
+    "result": "R2 vale 55 y R1 termina en 0.",
+    "explanation": "SUB actualiza el flag Z. Mientras valga 0, JNE vuelve a escribir en el PC la dirección de «bucle».",
+    "components": [
+      "cpu.pc",
+      "cpu.alu",
+      "cpu.flags"
+    ],
+    "breakpointLines": [],
+    "expected": {
+      "registers": {
+        "R1": 0,
+        "R2": 55
+      }
+    }
+  },
+  {
+    "id": "05-comparacion",
+    "title": "Comparación",
+    "objective": "Obtener el mayor de dos números con signo.",
+    "result": "R3 vale 4.",
+    "explanation": "CMP resta sin guardar el resultado. JGE compara N y V para decidir con signo; JGEU miraría C y trataría −3 como un número muy grande.",
+    "components": [
+      "cpu.alu",
+      "cpu.flags",
+      "cpu.pc"
+    ],
+    "breakpointLines": [],
+    "expected": {
+      "registers": {
+        "R3": 4
+      }
+    }
+  },
+  {
+    "id": "06-escritura",
+    "title": "Escritura en memoria",
+    "objective": "Guardar una tabla de cuadrados en la RAM.",
+    "result": "La memoria contiene 0, 1, 4, 9 y 16 desde 0x100.",
+    "explanation": "En la etapa Memory, la CPU activa la línea de escritura y pone dirección y datos en el bus. La RAM se actualiza en el Latch.",
+    "components": [
+      "bus.address",
+      "bus.data",
+      "bus.control",
+      "ram"
+    ],
+    "breakpointLines": [],
+    "expected": {
+      "memory": {
+        "256": 0,
+        "260": 1,
+        "264": 4,
+        "268": 9,
+        "272": 16
+      }
+    }
+  },
+  {
+    "id": "07-lectura",
+    "title": "Lectura de memoria",
+    "objective": "Sumar los elementos de una tabla guardada en la RAM.",
+    "result": "R3 vale 42.",
+    "explanation": "En un LOAD es la RAM quien pone los datos en el bus. LI es una pseudoinstrucción: genera un MOV y un MOVHI.",
+    "components": [
+      "bus.address",
+      "bus.data",
+      "bus.control",
+      "ram",
+      "cpu.regs"
+    ],
+    "breakpointLines": [],
+    "expected": {
+      "registers": {
+        "R3": 42
+      }
+    }
+  },
+  {
+    "id": "08-salto",
+    "title": "Salto condicional",
+    "objective": "Calcular el valor absoluto de un número.",
+    "result": "R2 vale 25.",
+    "explanation": "El salto no se toma porque R1 es negativo. Prueba a cambiar −25 por 25: el PC saltará directamente a «fin».",
+    "components": [
+      "cpu.pc",
+      "cpu.flags",
+      "cpu.alu"
+    ],
+    "breakpointLines": [],
+    "expected": {
+      "registers": {
+        "R2": 25
+      }
+    }
+  },
+  {
+    "id": "09-desbordamiento",
+    "title": "Manejo de desbordamiento",
+    "objective": "Detectar que una suma con signo no cabe en 32 bits.",
+    "result": "R2 vale 0x80000000, R3 vale 1 y V=1.",
+    "explanation": "La suma da la vuelta y parece negativa. V avisa del desbordamiento con signo; C sigue a 0 porque, sin signo, el resultado sí cabe. La máquina no se detiene: el programa decide qué hacer.",
+    "components": [
+      "cpu.alu",
+      "cpu.flags"
+    ],
+    "breakpointLines": [],
+    "expected": {
+      "registers": {
+        "R2": 2147483648,
+        "R3": 1
+      },
+      "flags": {
+        "z": false,
+        "n": true,
+        "c": false,
+        "v": true
+      }
+    }
+  },
+  {
+    "id": "10-breakpoint",
+    "title": "Programa con breakpoint",
+    "objective": "Detener la ejecución en cada vuelta de un bucle.",
+    "result": "La ejecución se detiene 5 veces y R1 termina en 32.",
+    "explanation": "El breakpoint detiene la máquina antes de ejecutar la instrucción. Pulsa Ejecutar para continuar y observa R1 en cada parada.",
+    "components": [
+      "cpu.pc",
+      "cpu.regs",
+      "cpu.alu"
+    ],
+    "breakpointLines": [
+      4
+    ],
+    "expected": {
+      "registers": {
+        "R1": 32,
+        "R2": 0
+      }
+    }
+  }
+]
