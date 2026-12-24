@@ -25,7 +25,7 @@ Segunda arquitectura del simulador: el juego base de enteros de 32 bits de RISC-
 
 ## Bus
 
-Cuatro líneas de habilitación (`BE`) indican qué bytes de la palabra intervienen. La dirección del bus es siempre la de la palabra. En un `sb` o `sh` la CPU solo activa las líneas de sus bytes; el resto queda en `Z`. Al escribir en un periférico, los bytes no activados cuentan como 0.
+Cuatro líneas de habilitación (`BE`) indican qué bytes de la palabra intervienen. La dirección del bus es siempre la de la palabra. En un `sb` o `sh` la CPU solo activa las líneas de sus bytes; el resto queda en `Z`. Al escribir en un periférico, los bytes no activados cuentan como 0. La consola solo envía o entrega un carácter si interviene su primer byte.
 
 ## Ciclos
 
@@ -39,10 +39,12 @@ Acepta la sintaxis de GNU, incluida la salida de un compilador con `-march=rv32i
 - **Comentarios:** `#`, `//` y `/* */`. El `;` separa instrucciones.
 - **Pseudoinstrucciones:** las habituales, entre ellas `li`, `la`, `mv`, `call`, `tail`, `ret`, `beqz` y `lw rd, símbolo`.
 - **Operandos:** sumas de números y símbolos, `.`, etiquetas numéricas (`1b`, `1f`), `%hi`, `%lo`, `%pcrel_hi` y `%pcrel_lo`.
-- **Secciones:** `.text`, `.rodata`, `.data` y `.bss`, colocadas en ese orden desde la dirección 0 y alineadas a 16 bytes.
+- **Secciones:** `.text`, `.rodata`, `.data` y `.bss`, colocadas en ese orden desde la dirección 0 y alineadas a 16 bytes. Las de otro nombre se unen a una de ellas según sus atributos (`"ax"`, `"a"`, `"aw"`). Las que no se cargan en memoria, como las de depuración, se descartan.
 - **Datos:** `.byte`, `.half`, `.word`, `.ascii`, `.asciz`, `.string`, `.zero`, `.align`, `.balign`, `.comm`, `.set`.
 - Las directivas que solo informan a otras herramientas se ignoran.
-- Un número sin símbolo en un salto es la distancia en bytes, como en LLVM.
+- Un número, o la diferencia de dos etiquetas, en un salto es la distancia en bytes, como en LLVM.
+
+Las expresiones solo admiten `+`, `-` y paréntesis. Un símbolo de `.set` usado antes de definirse toma su último valor.
 
 No enlaza varios archivos, no tiene macros ni condicionales y no acorta secuencias (relajación).
 
@@ -54,5 +56,5 @@ Se admiten ejecutables ELF32 de RISC-V, sin instrucciones comprimidas ni coma fl
 
 - Un intérprete escrito aparte coincide con los dos procesadores, con y sin caché, en 4.000 programas aleatorios, instrucción a instrucción.
 - `tests/fixtures/rv32.s`, con todas las instrucciones y casi todas las pseudoinstrucciones, da los mismos bytes que LLVM. `scripts/rv32-fixture.sh` regenera el resultado de LLVM.
-- Diferencia conocida: LLVM traduce algunos `li` a otra secuencia equivalente. Aquí se usa siempre `lui` y `addi`.
+- Diferencias conocidas: LLVM traduce algunos `li` a otra secuencia equivalente (aquí se usa siempre `lui` y `addi`) y convierte en dos instrucciones los saltos condicionales a una diferencia de etiquetas.
 - No se ha ejecutado la batería oficial `riscv-tests`, que necesita CSR.

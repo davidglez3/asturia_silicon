@@ -492,3 +492,27 @@ fn a_cache_line_is_brought_by_whole_words() {
     assert_eq!(reads, 2 * 4 * 3);
     assert_eq!(machine.registers()[2], 1);
 }
+
+#[test]
+fn the_console_only_reacts_to_its_first_byte() {
+    // lbu x1, -255(x0); lbu x2, -256(x0); sb x2, -255(x0); lw x3, -252(x0); ebreak
+    let program = [
+        0xF010_4083,
+        0xF000_4103,
+        0xF020_00A3,
+        0xF040_2183,
+        0x0010_0073,
+    ];
+    let config = Config {
+        devices: true,
+        ..config(0, false)
+    };
+    let mut multicycle = Machine::new(config, &program).unwrap();
+    let mut pipeline = Pipeline::new(config, true, &program).unwrap();
+    for machine in [&mut multicycle as &mut dyn Computer, &mut pipeline] {
+        machine.type_character(b'x');
+        machine.run(100);
+        // Nothing left to read, and nothing is being sent.
+        assert_eq!(machine.registers()[1..4], [0, b'x'.into(), 2]);
+    }
+}

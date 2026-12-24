@@ -2,7 +2,7 @@
 
 Ejecuta la misma ISA (`ISA_V1.md`) con la misma RAM y el mismo bus que la CPU multiciclo. Categoría: lógica exacta en los resultados; modelo temporal digital en los ciclos.
 
-**Garantía:** termina con los mismos registros, flags, memoria, PC, fallo e instrucciones completadas que la CPU multiciclo. Solo cambia el número de ciclos.
+**Garantía:** termina con los mismos registros, flags, memoria, PC, fallo e instrucciones completadas que la CPU multiciclo. Solo cambia el número de ciclos. La excepción son los programas que consultan la consola o el temporizador, porque lo que leen depende del ciclo (`HARDWARE.md`).
 
 ## Etapas
 

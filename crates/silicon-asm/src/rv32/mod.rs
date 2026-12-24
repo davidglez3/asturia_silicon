@@ -27,6 +27,11 @@ enum Section {
     Discarded,
 }
 
+/// Largest number in an expression, far from overflowing.
+const MAX_VALUE: i64 = 1 << 40;
+/// Different symbols in an expression.
+const MAX_TERMS: usize = 16;
+
 const SECTIONS: usize = 5;
 /// Alignment of the start of each section.
 const SECTION_ALIGNMENT: u32 = 16;
@@ -54,10 +59,41 @@ impl Expression {
         }
     }
 
+    /// Adds another one, or subtracts it if `sign` is -1. Equal symbols are
+    /// joined. `None` if it becomes too large.
+    fn add(&mut self, sign: i64, other: Self) -> Option<()> {
+        let fits = |value: i64| (value.abs() <= MAX_VALUE).then_some(value);
+        self.constant = fits(self.constant + sign * other.constant)?;
+        for (count, symbol) in other.terms {
+            let same =
+                |(_, own): &(i64, SymbolRef)| own.name == symbol.name && own.here == symbol.here;
+            if let Some(index) = self.terms.iter().position(same) {
+                let total = fits(self.terms[index].0 + sign * count)?;
+                if total == 0 {
+                    self.terms.remove(index);
+                } else {
+                    self.terms[index].0 = total;
+                }
+            } else {
+                self.terms.push((sign * count, symbol));
+            }
+        }
+        (self.terms.len() <= MAX_TERMS).then_some(())
+    }
+
     /// Its value, if it does not depend on any symbol.
     fn literal(&self) -> Option<i64> {
         self.terms.is_empty().then_some(self.constant)
     }
+}
+
+/// Value of an expression once everything is placed.
+#[derive(Clone, Copy, Default)]
+struct Value {
+    number: i64,
+    /// How many addresses it adds, less those it subtracts: 1 in an address and
+    /// 0 in a number or a distance.
+    addresses: i64,
 }
 
 /// Part of a value that an instruction holds.
@@ -75,7 +111,7 @@ enum Part {
     /// `%pcrel_lo`: the symbol is the label of an instruction that holds the
     /// upper part.
     RelativeLowOf,
-    /// Distance from the instruction, unless it is a plain number.
+    /// Distance from the instruction, unless it already is a number.
     Distance,
 }
 
@@ -119,6 +155,10 @@ enum Symbol {
 struct Assembler {
     section: Section,
     previous: Section,
+    /// Section and previous one saved by each `.pushsection`.
+    stack: Vec<(Section, Section)>,
+    /// Where the sections described by their attributes are placed.
+    sections: HashMap<String, Section>,
     sizes: [u32; SECTIONS],
     alignments: [u32; SECTIONS],
     symbols: HashMap<String, Symbol>,
@@ -141,6 +181,8 @@ pub(crate) fn assemble(source: &str) -> Result<Program, Vec<Diagnostic>> {
     let mut assembler = Assembler {
         section: Section::Text,
         previous: Section::Text,
+        stack: Vec::new(),
+        sections: HashMap::new(),
         sizes: [0; SECTIONS],
         alignments: [SECTION_ALIGNMENT; SECTIONS],
         symbols: HashMap::new(),
@@ -190,7 +232,7 @@ pub(crate) fn assemble(source: &str) -> Result<Program, Vec<Diagnostic>> {
             && operand.part == Part::RelativeHigh
         {
             let address = layout.address(placed);
-            if let Ok(target) = layout.evaluate(&operand.value, 0) {
+            if let Ok(Value { number: target, .. }) = layout.value(&operand.value, operand.at) {
                 layout
                     .displacements
                     .insert(address, target - i64::from(address));
@@ -213,7 +255,9 @@ pub(crate) fn assemble(source: &str) -> Result<Program, Vec<Diagnostic>> {
         at: 0,
         here: None,
     };
-    let entry = layout.symbol(&start, 0).map_or(0, |address| address as u32);
+    let entry = layout
+        .symbol(&start, 0)
+        .map_or(0, |value| value.number as u32);
     image.lines.sort_by_key(|line| line.address);
     Ok(Program {
         entry,
@@ -346,16 +390,20 @@ impl Layout<'_> {
         self.bases[placed.section as usize] + placed.offset
     }
 
-    fn symbol(&self, symbol: &SymbolRef, depth: u32) -> Result<i64, Problem> {
+    fn symbol(&self, symbol: &SymbolRef, depth: u32) -> Result<Value, Problem> {
+        let address = |section: Section, offset: u32| Value {
+            number: i64::from(self.bases[section as usize] + offset),
+            addresses: 1,
+        };
         if let Some((section, offset)) = symbol.here {
-            return Ok(i64::from(self.bases[section as usize] + offset));
+            return Ok(address(section, offset));
         }
         match self.symbols.get(&symbol.name) {
             Some(Symbol::Label(section, offset)) if *section != Section::Discarded => {
-                Ok(i64::from(self.bases[*section as usize] + offset))
+                Ok(address(*section, *offset))
             }
             Some(Symbol::Value(value)) if depth < 16 => self
-                .evaluate(value, depth + 1)
+                .evaluate(value, symbol.at, depth + 1)
                 .map_err(|problem| problem.moved(symbol.at)),
             Some(Symbol::Value(_)) => Err(Problem::new(
                 symbol.at,
@@ -371,18 +419,47 @@ impl Layout<'_> {
         }
     }
 
-    fn evaluate(&self, value: &Expression, depth: u32) -> Result<i64, Problem> {
-        let mut total = value.constant;
-        for (sign, symbol) in &value.terms {
-            total = total.wrapping_add(sign * self.symbol(symbol, depth)?);
+    fn evaluate(&self, value: &Expression, at: usize, depth: u32) -> Result<Value, Problem> {
+        let mut total = Value {
+            number: value.constant,
+            addresses: 0,
+        };
+        for (count, symbol) in &value.terms {
+            let part = self.symbol(symbol, depth)?;
+            let add = |total: i64, part: i64| {
+                let sum = part.checked_mul(*count)?.checked_add(total)?;
+                (sum.abs() <= MAX_VALUE).then_some(sum)
+            };
+            total = add(total.number, part.number)
+                .zip(add(total.addresses, part.addresses))
+                .map(|(number, addresses)| Value { number, addresses })
+                .ok_or_else(|| Problem::new(at, "el valor es demasiado grande"))?;
         }
         Ok(total)
     }
 
+    /// An address or a number.
+    fn value(&self, value: &Expression, at: usize) -> Result<Value, Problem> {
+        let value = self.evaluate(value, at, 0)?;
+        if matches!(value.addresses, 0 | 1) {
+            Ok(value)
+        } else {
+            Err(Problem::new(
+                at,
+                "el resultado no es una dirección ni un número",
+            ))
+        }
+    }
+
     fn operand(&self, operand: &Operand, address: u32) -> Result<i64, Problem> {
         let address = i64::from(address);
-        let value = self.evaluate(&operand.value, 0)?;
+        let Value {
+            number: value,
+            addresses,
+        } = self.value(&operand.value, operand.at)?;
         Ok(match operand.part {
+            // `0xfffffff0` is another way to write -16.
+            Part::Whole if (0xFFFF_F800..1 << 32).contains(&value) => value - (1 << 32),
             Part::Whole => value,
             Part::High => high(value),
             Part::Low => low(value),
@@ -397,7 +474,7 @@ impl Layout<'_> {
                     )
                 })?)
             }
-            Part::Distance if operand.value.terms.is_empty() => value,
+            Part::Distance if addresses == 0 => value,
             Part::Distance => value - address,
         })
     }
@@ -428,7 +505,7 @@ impl Image {
             Item::Word(word) => put(&word.to_le_bytes()),
             Item::Text(text) => put(text),
             Item::Data { bytes, value, at } => {
-                let value = layout.evaluate(value, 0)?;
+                let value = layout.value(value, *at)?.number;
                 let limit = 1i64 << (8 * bytes);
                 if !(-limit / 2..limit).contains(&value) {
                     let message = format!("el valor no cabe en {} bits", 8 * bytes);

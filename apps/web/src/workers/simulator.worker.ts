@@ -27,9 +27,12 @@ const engine = new Engine(
   },
 );
 
+/** A WebAssembly trap or a full stack leaves the module unusable: the page must
+ * restart it. */
+const isFatal = (error: unknown) => error instanceof WebAssembly.RuntimeError || error instanceof RangeError;
+
 function fail(id: number | null, error: unknown): void {
-  // A WebAssembly trap leaves the module unusable: the page must restart it.
-  if (error instanceof WebAssembly.RuntimeError) throw error;
+  if (isFatal(error)) throw error;
   scope.postMessage({ type: 'error', id, message: error instanceof Error ? error.message : String(error) });
 }
 
@@ -48,7 +51,7 @@ scope.onmessage = ({ data }) => {
         if (data.version !== PROTOCOL_VERSION) throw new Error('Versión de protocolo no admitida');
         scope.postMessage({ type: 'reply', id: data.id, result: engine.execute(data) });
       } catch (error) {
-        if (error instanceof WebAssembly.RuntimeError) {
+        if (isFatal(error)) {
           // Rethrown outside the promise so that the page receives `onerror`.
           setTimeout(() => {
             throw error;

@@ -5,6 +5,9 @@ use silicon_core::cpu::rv32::{ABI_NAMES, Reg};
 use super::{Assembler, Expression, SymbolRef};
 use crate::cursor::Problem;
 
+/// Parentheses inside others.
+const MAX_DEPTH: u32 = 64;
+
 /// Part of a line, without comments.
 pub(super) struct Statement {
     /// Line, from 0.
@@ -92,6 +95,8 @@ pub(super) struct Reader<'a> {
     text: &'a str,
     start: usize,
     at: usize,
+    /// Open parentheses.
+    depth: u32,
 }
 
 impl<'a> Reader<'a> {
@@ -100,6 +105,7 @@ impl<'a> Reader<'a> {
             text: &statement.text,
             start: statement.start,
             at: 0,
+            depth: 0,
         }
     }
 
@@ -303,6 +309,7 @@ impl Assembler {
         let mut total = Expression::default();
         let mut sign = 1;
         loop {
+            let at = reader.position();
             while reader.peek('-') || reader.peek('+') {
                 if reader.take('-') {
                     sign = -sign;
@@ -311,13 +318,9 @@ impl Assembler {
                 }
             }
             let value = self.term(reader)?;
-            total.constant += sign * value.constant;
-            total.terms.extend(
-                value
-                    .terms
-                    .into_iter()
-                    .map(|(s, symbol)| (sign * s, symbol)),
-            );
+            total
+                .add(sign, value)
+                .ok_or_else(|| Problem::new(at, "la expresión es demasiado grande"))?;
             sign = 1;
             if !reader.peek('+') && !reader.peek('-') {
                 return Ok(total);
@@ -331,8 +334,13 @@ impl Assembler {
             return Ok(Expression::number(reader.character()?));
         }
         if reader.take('(') {
+            reader.depth += 1;
+            if reader.depth > MAX_DEPTH {
+                return Err(Problem::new(at, "hay demasiados paréntesis"));
+            }
             let value = self.expression(reader)?;
             reader.expect(')')?;
+            reader.depth -= 1;
             return Ok(value);
         }
         let word = if reader.peek('"') {

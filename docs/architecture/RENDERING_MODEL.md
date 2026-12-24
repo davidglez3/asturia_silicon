@@ -10,6 +10,8 @@ Las vistas 2D y 3D leen el mismo `Snapshot` de la sesión y nunca modifican la m
 | Líneas de los buses | Nivel `0`, `1`, `Z` o `X` de cada línea |
 | Etapa y microfase | Las últimas ejecutadas. «A continuación», en los controles, indica las siguientes |
 | Celdas de la RAM | Si cada palabra de la ventana visible es distinta de 0 |
+| Caché | Líneas válidas del estado. Solo aparece si está activada |
+| Pantalla | Color de cada píxel del estado |
 | Resaltado de componentes | Eventos de la última microfase |
 | Pulsos en los buses | Eventos `read`, `write` y `data` nuevos |
 | Placa, condensadores y conector | Decoración, marcada con `decorative` |

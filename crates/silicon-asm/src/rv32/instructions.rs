@@ -7,6 +7,8 @@ use super::reader::Reader;
 use super::{Assembler, Expression, Item, Operand, Part, high, low};
 use crate::cursor::Problem;
 
+/// What a 12-bit immediate may hold of an address.
+const LOWER: &[Part] = &[Part::Low, Part::RelativeLowOf];
 /// Used by `tail` to hold the destination.
 const T1: u8 = 6;
 
@@ -134,19 +136,25 @@ fn immediate(op: Op, rd: Reg, rs1: Reg, imm: i32) -> I {
 }
 
 impl Assembler {
-    /// A value, `%hi(value)` or one of its variants.
-    fn operand(&self, reader: &mut Reader, plain: Part) -> Result<Operand, Problem> {
+    /// A value, or one of the parts of an address that the instruction admits.
+    fn operand(
+        &self,
+        reader: &mut Reader,
+        plain: Part,
+        admitted: &[Part],
+    ) -> Result<Operand, Problem> {
         let at = reader.position();
         if !reader.take('%') {
             let value = self.expression(reader)?;
             let part = plain;
             return Ok(Operand { part, value, at });
         }
-        let part = match reader.word() {
-            Some("hi") => Part::High,
-            Some("lo") => Part::Low,
-            Some("pcrel_hi") => Part::RelativeHigh,
-            Some("pcrel_lo") => Part::RelativeLowOf,
+        let word = reader.word().unwrap_or_default();
+        let part = match word {
+            "hi" => Part::High,
+            "lo" => Part::Low,
+            "pcrel_hi" => Part::RelativeHigh,
+            "pcrel_lo" => Part::RelativeLowOf,
             _ => {
                 return Err(Problem::new(
                     at,
@@ -154,6 +162,9 @@ impl Assembler {
                 ));
             }
         };
+        if !admitted.contains(&part) {
+            return Err(Problem::new(at, format!("aquí no se admite %{word}")));
+        }
         reader.expect('(')?;
         let value = self.expression(reader)?;
         reader.expect(')')?;
@@ -168,7 +179,7 @@ impl Assembler {
             let part = Part::Whole;
             Operand { part, value, at }
         } else {
-            self.operand(reader, Part::Whole)?
+            self.operand(reader, Part::Whole, LOWER)?
         };
         Ok((operand, reader.base()?))
     }
@@ -208,9 +219,10 @@ impl Assembler {
         }
         let with_immediate = match name {
             "sltiu" => Some(Op::Sltu),
+            "sltui" | "subi" => None,
             _ => name.strip_suffix('i').and_then(arithmetic),
         };
-        if let Some(op) = with_immediate.filter(|op| *op != Op::Sub) {
+        if let Some(op) = with_immediate {
             let (rd, rs1) = Self::two_registers(reader)?;
             reader.expect(',')?;
             return self.with_immediate(reader, op, rd, rs1);
@@ -244,8 +256,9 @@ impl Assembler {
                 }
             };
             if !reader.base_follows() {
-                let operand = self.operand(reader, Part::Whole)?;
-                if !reader.peek('(') && !operand.value.terms.is_empty() {
+                let operand = self.operand(reader, Part::Whole, LOWER)?;
+                let is_symbol = operand.part == Part::Whole && !operand.value.terms.is_empty();
+                if is_symbol && !reader.peek('(') {
                     return Ok(Self::far(operand, rd, build(rd)));
                 }
                 return Ok(vec![patched(operand, build(reader.base()?))]);
@@ -265,8 +278,9 @@ impl Assembler {
                 }
             };
             if !reader.base_follows() {
-                let operand = self.operand(reader, Part::Whole)?;
-                if !reader.peek('(') && !operand.value.terms.is_empty() {
+                let operand = self.operand(reader, Part::Whole, LOWER)?;
+                let is_symbol = operand.part == Part::Whole && !operand.value.terms.is_empty();
+                if is_symbol && !reader.peek('(') {
                     // `sw a0, symbol, t0` needs another register.
                     reader.expect(',')?;
                     let hold = reader.register()?;
@@ -293,7 +307,8 @@ impl Assembler {
         rd: Reg,
         rs1: Reg,
     ) -> Result<Vec<Item>, Problem> {
-        let operand = self.operand(reader, Part::Whole)?;
+        let admitted = if op.is_shift() { &[] } else { LOWER };
+        let operand = self.operand(reader, Part::Whole, admitted)?;
         Ok(vec![patched(operand, move |imm| {
             immediate(op, rd, rs1, imm)
         })])
@@ -306,7 +321,7 @@ impl Assembler {
         rs1: Reg,
         rs2: Reg,
     ) -> Result<Vec<Item>, Problem> {
-        let operand = self.operand(reader, Part::Distance)?;
+        let operand = self.operand(reader, Part::Distance, &[])?;
         Ok(vec![patched(operand, move |offset| I::Branch {
             condition,
             rs1,
@@ -316,7 +331,7 @@ impl Assembler {
     }
 
     fn jump(&self, reader: &mut Reader, rd: Reg) -> Result<Vec<Item>, Problem> {
-        let operand = self.operand(reader, Part::Distance)?;
+        let operand = self.operand(reader, Part::Distance, &[])?;
         Ok(vec![patched(operand, move |offset| I::Jal { rd, offset })])
     }
 
@@ -325,7 +340,7 @@ impl Assembler {
         let (operand, rs1) = if let Some(rs1) = reader.optional_register() {
             let at = reader.position();
             let operand = if reader.take(',') {
-                self.operand(reader, Part::Whole)?
+                self.operand(reader, Part::Whole, LOWER)?
             } else {
                 let value = Expression::number(0);
                 let part = Part::Whole;
@@ -361,8 +376,22 @@ impl Assembler {
             "lui" | "auipc" => {
                 let rd = reader.register()?;
                 reader.expect(',')?;
-                let operand = self.operand(reader, Part::Whole)?;
-                Ok(vec![patched(operand, upper(rd, name == "auipc"))])
+                let relative = name == "auipc";
+                let part = if relative {
+                    Part::RelativeHigh
+                } else {
+                    Part::High
+                };
+                let operand = self.operand(reader, Part::Whole, &[part])?;
+                if operand.part == Part::Whole && !operand.value.terms.is_empty() {
+                    let message = if relative {
+                        "para una dirección se usa %pcrel_hi"
+                    } else {
+                        "para una dirección se usa %hi"
+                    };
+                    return Err(Problem::new(operand.at, message));
+                }
+                Ok(vec![patched(operand, upper(rd, relative))])
             }
             "li" => {
                 let rd = reader.register()?;
@@ -389,7 +418,7 @@ impl Assembler {
             "la" | "lla" => {
                 let rd = reader.register()?;
                 reader.expect(',')?;
-                let operand = self.operand(reader, Part::Whole)?;
+                let operand = self.operand(reader, Part::Whole, &[])?;
                 Ok(Self::far(operand, rd, move |low| {
                     immediate(Op::Add, rd, rd, low)
                 }))
@@ -402,7 +431,7 @@ impl Assembler {
                     Reg::new(T1).expect("it exists")
                 };
                 let rd = if is_call { Reg::RA } else { Reg::ZERO };
-                let operand = self.operand(reader, Part::Whole)?;
+                let operand = self.operand(reader, Part::Whole, &[])?;
                 // `call f@plt`.
                 if reader.take('@') {
                     reader.word();

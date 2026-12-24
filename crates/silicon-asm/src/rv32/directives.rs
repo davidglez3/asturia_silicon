@@ -8,24 +8,41 @@ use crate::cursor::Problem;
 const MAX_ALIGNMENT: i64 = 12;
 const NOP: u32 = 0x13;
 
-fn section_named(name: &str) -> Section {
+/// Section that everybody knows by its name.
+fn section_named(name: &str) -> Option<Section> {
     let is = |prefixes: &[&str]| {
         prefixes.iter().any(|prefix| {
             name.strip_prefix(prefix)
                 .is_some_and(|rest| rest.is_empty() || rest.starts_with('.'))
         })
     };
-    if is(&[".text", ".init"]) {
+    Some(if is(&[".text", ".init"]) {
         Section::Text
     } else if is(&[".rodata", ".srodata"]) {
         Section::ReadOnly
-    } else if is(&[".data", ".sdata"]) {
+    } else if is(&[
+        ".data",
+        ".sdata",
+        ".preinit_array",
+        ".init_array",
+        ".fini_array",
+    ]) {
         Section::Data
     } else if is(&[".bss", ".sbss"]) {
         Section::Zero
-    } else {
+    } else if is(&[
+        ".note",
+        ".comment",
+        ".eh_frame",
+        ".gcc_except_table",
+        ".riscv",
+        ".llvm_addrsig",
+    ]) || name.starts_with(".debug")
+    {
         Section::Discarded
-    }
+    } else {
+        return None;
+    })
 }
 
 impl Assembler {
@@ -38,14 +55,21 @@ impl Assembler {
     ) -> Result<(), Problem> {
         match name {
             "text" | "data" | "bss" | "rodata" => {
-                self.enter(section_named(&format!(".{name}")));
+                self.enter(section_named(&format!(".{name}")).expect("they are known"));
             }
             "section" | "pushsection" => {
-                let name = reader.name()?;
-                self.enter(section_named(&name));
-                reader.ignore_rest();
+                let section = self.section(reader)?;
+                if name == "pushsection" {
+                    self.stack.push((self.section, self.previous));
+                }
+                self.enter(section);
             }
-            "previous" | "popsection" => self.enter(self.previous),
+            "previous" => self.enter(self.previous),
+            "popsection" => {
+                let saved = self.stack.pop();
+                (self.section, self.previous) =
+                    saved.ok_or_else(|| Problem::new(at, "falta su .pushsection"))?;
+            }
             "byte" => return self.data(statement, reader, 1),
             "half" | "short" | "2byte" => return self.data(statement, reader, 2),
             "word" | "long" | "4byte" => return self.data(statement, reader, 4),
@@ -121,6 +145,38 @@ impl Assembler {
         reader.finish()
     }
 
+    /// Name, attributes and type of a section. An unknown name is placed
+    /// according to its attributes.
+    fn section(&mut self, reader: &mut Reader) -> Result<Section, Problem> {
+        let at = reader.position();
+        let name = reader.name()?;
+        let mut flags = None;
+        if reader.take(',') && reader.peek('"') {
+            flags = Some(reader.string()?);
+            reader.take(',');
+        }
+        let reserves = (reader.take('@') || reader.take('%')) && reader.word() == Some("nobits");
+        reader.ignore_rest();
+        if let Some(section) = section_named(&name) {
+            return Ok(section);
+        }
+        let section = match flags {
+            Some(flags) if !flags.contains(&b'a') => Section::Discarded,
+            Some(flags) if flags.contains(&b'x') => Section::Text,
+            Some(_) if reserves => Section::Zero,
+            Some(flags) if flags.contains(&b'w') => Section::Data,
+            Some(_) => Section::ReadOnly,
+            None => *self.sections.get(&name).ok_or_else(|| {
+                Problem::new(
+                    at,
+                    format!("faltan los atributos de «{name}», como \"ax\" para código"),
+                )
+            })?,
+        };
+        self.sections.insert(name, section);
+        Ok(section)
+    }
+
     fn enter(&mut self, section: Section) {
         self.previous = std::mem::replace(&mut self.section, section);
     }
@@ -167,11 +223,11 @@ impl Assembler {
 
     fn align(&mut self, statement: usize, reader: &mut Reader, bytes: u32) -> Result<(), Problem> {
         // Fill value and limit: `.p2align 4, 0x0, 8`.
-        let mut fill = 0;
+        let mut fill = None;
         let mut limit = u32::MAX;
         if reader.take(',') {
             if !reader.peek(',') {
-                fill = self.constant(reader, 0, 255)? as u8;
+                fill = Some(self.constant(reader, 0, 255)? as u8);
             }
             if reader.take(',') {
                 limit = self.constant(reader, 0, 1 << MAX_ALIGNMENT)? as u32;
@@ -182,14 +238,16 @@ impl Assembler {
         if padding > limit {
             return Ok(());
         }
-        if self.section == Section::Text {
+        if self.section == Section::Text && fill.is_none() {
             // Padding between instructions may be executed.
             let zeros = padding % 4;
             self.skip(zeros);
             for _ in 0..padding / 4 {
                 self.place(statement, Item::Word(NOP));
             }
-        } else if fill != 0 && self.section != Section::Zero {
+        } else if let Some(fill) = fill.filter(|fill| *fill != 0)
+            && self.section != Section::Zero
+        {
             self.place(statement, Item::Text(vec![fill; padding as usize]));
         }
         self.pad(bytes);

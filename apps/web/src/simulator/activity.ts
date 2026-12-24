@@ -25,8 +25,8 @@ export function componentsOf(event: SimulatorEvent): ComponentId[] {
     case 'register':
       return ['cpu.regs'];
     case 'flags':
-      // CMP is the only instruction that writes them directly from Execute.
-      return event.during === 'Execute' ? ['cpu.alu', 'cpu.flags'] : ['cpu.flags'];
+      // CMP writes them directly from Execute.
+      return event.during === 'Execute' && !event.restored ? ['cpu.alu', 'cpu.flags'] : ['cpu.flags'];
     case 'memory':
       return ['ram'];
     case 'pc':
@@ -113,6 +113,7 @@ export function wiresOf(event: SimulatorEvent, instruction: string | null, cache
       // In RV32I, all but those that only use the PC or an immediate.
       return /,.*R\d|^MOVHI|^(?!lui|auipc|jal\b)[a-z]/.test(instruction ?? '') ? ['registers-alu'] : [];
     case 'flags':
+      if (event.restored) return [];
       return event.during === 'Execute' ? ['registers-alu', 'alu-flags'] : ['alu-flags'];
     case 'flagsComputed':
       return ['registers-alu'];

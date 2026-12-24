@@ -156,3 +156,25 @@ counter:
         .comm   shared, 32, 16
         .section ".note.GNU-stack","",@progbits
         .ident  "hand written"
+
+# Sections inside others, distances, fill values and unsigned immediates.
+        .text
+        .pushsection .rodata
+        .word 1
+        .pushsection .data
+        .word 2
+        .popsection
+        .word 3
+        .data
+        .popsection
+        andi    a0, a1, 0xfffffff0
+        sltiu   a0, a1, 0xffffffff
+        sb      a0, 0xffffff00(zero)
+d1:     nop
+        nop
+d2:     j       d2-d1
+        .balign 16, 0xff
+        nop
+        .p2align 4, 0x0
+        nop
+        .word   d2-d1

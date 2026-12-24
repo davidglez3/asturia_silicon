@@ -121,6 +121,33 @@ fn diagnostics_point_at_the_problem() {
     assert_eq!(errors("sw a0, x"), [(1, 9)]);
     assert_eq!(errors(".zero 1048577"), [(1, 7)]);
     assert_eq!(errors(".zero 1048576\n.zero 1048576"), [(2, 1)]);
+    // Each instruction admits only some parts of an address.
+    for source in [
+        "x: lui a0, x",
+        "x: auipc a0, x",
+        "x: auipc a0, %hi(x)",
+        "x: lui a0, %pcrel_hi(x)",
+        "x: lw a0, %lo(x)",
+        "x: la a0, %hi(x)",
+        "x: call %lo(x)",
+        "x: j %hi(x)",
+        "x: beq a0, a1, %lo(x)",
+        "x: addi a0, a0, %hi(x)",
+        "x: slli a0, a0, %lo(x)",
+        "sltui a0, a1, 5",
+        "subi a0, a1, 5",
+        "x: .word x+x",
+        "x: .word -x",
+        ".popsection",
+        ".section .boot",
+    ] {
+        assert_eq!(errors(source).len(), 1, "{source}");
+    }
+    // Neither the stack nor the time grow without limit.
+    let nested = format!("li a0, {}1{}", "(".repeat(5000), ")".repeat(5000));
+    assert!(message(&nested).contains("paréntesis"));
+    let doubled = format!("a: .set b, a+a\n{}.word b", ".set b, b+b\n".repeat(200));
+    assert!(message(&doubled).contains("demasiado grande"));
     assert!(message("mul a0, a1, a2").contains("extensión M"));
     assert!(message("csrr a0, mstatus").contains("Zicsr"));
     assert!(message("beq a0, a1, 5000").contains("entre -4096 y 4094"));
@@ -213,6 +240,36 @@ fn damaged_executables_are_rejected() {
     assert!(with(16, 3).contains("PIE"));
     assert!(with(36, 1).contains("comprimidas"));
     assert!(with(36, 4).contains("coma flotante"));
+}
+
+#[test]
+fn unknown_sections_follow_their_attributes() {
+    let source = "
+        .section .tabla, \"a\"
+        .word 5
+        .section .boot, \"ax\", @progbits
+_start: lw a0, uno
+        lw a1, dos
+        .section .hueco, \"aw\", @nobits
+hueco:  .zero 4
+        .section .init_array, \"aw\"
+uno:    .word 1
+        .section .propia, \"aw\"
+dos:    .word 2
+        .section .nota, \"\"
+        .word 9
+        .section .boot
+        ebreak";
+    assert_eq!(run(source).registers()[10..12], [1, 2]);
+    // Code, tables, data and space, each in a multiple of 16.
+    let words = assemble(source).words;
+    assert_eq!(
+        (words[8], &words[12..14], words.len()),
+        (5, &[1, 2][..], 17)
+    );
+    // `beq` to a distance: LLVM uses two instructions here.
+    let words = assemble("a: nop\nb: beq a0, a1, b-a").words;
+    assert_eq!(words[1], 0x00B5_0263);
 }
 
 /// What Clang produces for a C function, with its directives.

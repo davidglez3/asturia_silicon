@@ -57,6 +57,8 @@ pub struct Devices {
     enable: u32,
     pending: u32,
     vector: u32,
+    /// A received character is on the bus in this cycle.
+    offered: bool,
     screen: Box<[u32; PIXELS]>,
 }
 
@@ -72,6 +74,7 @@ impl Default for Devices {
             enable: 0,
             pending: 0,
             vector: 0,
+            offered: false,
             screen: Box::new([0; PIXELS]),
         }
     }
@@ -118,21 +121,29 @@ impl Devices {
         }
     }
 
-    /// Consequences of a finished read: a character is only received once.
-    pub(crate) fn finish_read(&mut self, address: u32) {
-        if address == REGISTERS + CONSOLE_DATA {
+    /// Value that a read puts on the bus.
+    pub(crate) fn offer(&mut self, address: u32) -> u32 {
+        self.offered = address == REGISTERS + CONSOLE_DATA && !self.input.is_empty();
+        self.peek(address)
+    }
+
+    /// Consequences of a finished read: a character is only received once, and
+    /// one that arrived after the bus was driven has not been read.
+    pub(crate) fn finish_read(&mut self) {
+        if self.offered {
             self.input.pop_front();
         }
     }
 
-    pub(crate) fn write(&mut self, address: u32, value: u32) {
+    /// `driven` tells which lines carry data.
+    pub(crate) fn write(&mut self, address: u32, value: u32, driven: u32) {
         if let Some(index) = pixel(address) {
             self.screen[index] = value;
             return;
         }
         match address.wrapping_sub(REGISTERS) {
             // While one is being sent, others are lost.
-            CONSOLE_DATA if self.sending.is_none() => {
+            CONSOLE_DATA if self.sending.is_none() && driven & 0xFF != 0 => {
                 self.sending = Some((value as u8, CONSOLE_CYCLES));
             }
             TIMER_PERIOD => {
@@ -149,6 +160,7 @@ impl Devices {
 
     /// End of a cycle.
     pub(crate) fn tick(&mut self) -> [Option<Tick>; 2] {
+        self.offered = false;
         let mut sent = None;
         if let Some((byte, left)) = &mut self.sending {
             *left -= 1;
@@ -217,6 +229,10 @@ impl Devices {
     }
 
     pub(crate) fn hash(&self, mut word: impl FnMut(u32)) {
+        // Never at the end of a cycle.
+        if self.offered {
+            word(1);
+        }
         for queue in [&self.output, &self.input] {
             word(queue.len() as u32);
             queue.iter().for_each(|byte| word((*byte).into()));

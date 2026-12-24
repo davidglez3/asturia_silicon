@@ -443,4 +443,41 @@ describe('Session', () => {
     await session.openFile(new Uint8Array([1, 0, 2]));
     expect(session.getState().error).toMatch(/ni un ELF/);
   });
+
+  it('does not open a file over a later choice, and keeps later settings', async () => {
+    await start();
+    const elf = new Uint8Array(
+      readFileSync(new URL('../../../../crates/silicon-asm/tests/fixtures/rv32.elf', import.meta.url)),
+    );
+    await session.setIsa('rv32i');
+    const opening = session.openFile(elf);
+    await Promise.all([opening, session.setIsa('v1')]);
+    expect(session.getState()).toMatchObject({ exampleId: '01-suma', dirty: false, diagnostics: [] });
+    expect(session.getState().config.isa).toBe('v1');
+
+    session.select('cpu.flags');
+    const again = session.openFile(elf);
+    await Promise.all([again, session.setConfig({ ...session.getState().config, waitStates: 4 })]);
+    expect(session.getState()).toMatchObject({ exampleId: null, dirty: false, selected: 'cpu' });
+    expect(session.getState().config).toMatchObject({ isa: 'rv32i', waitStates: 4 });
+  });
+
+  it.each(['multicycle', 'pipeline'] as const)('RTI does not use the ALU for the flags: %s', async (cpu) => {
+    await start();
+    await session.setConfig({ ...session.getState().config, cpu });
+    await session.openExample('12-interrupciones');
+    let found = 0;
+    for (let i = 0; i < 1500 && found < 1; i++) {
+      await session.step('phase');
+      const { recent } = session.getState().snapshot!;
+      if (!recent.some((event) => event.kind === 'interruptFinished')) continue;
+      for (const event of recent) {
+        if (event.kind !== 'flags') continue;
+        found++;
+        expect(componentsOf(event)).toEqual(['cpu.flags']);
+        expect(wiresOf(event, 'RTI', false)).toEqual([]);
+      }
+    }
+    expect(found).toBe(1);
+  });
 });

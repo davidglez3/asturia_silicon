@@ -14,7 +14,7 @@ import type {
 import { MAX_PHASE_SPEED } from '../workers/engine';
 import { activeComponents, lastStep, latestEvents, type Step } from './activity';
 import { SimulatorClient, type WorkerLike } from './client';
-import type { ComponentId } from './components';
+import { isInstalled, type ComponentId } from './components';
 import {
   decodeCaches,
   decodeCycles,
@@ -102,6 +102,8 @@ export class Session {
   private readonly listeners = new Set<() => void>();
   /** Identifies the latest load, so that older ones are discarded. */
   private loads = 0;
+  /** The same for the files being opened. */
+  private openings = 0;
   private inFlight: {
     client: SimulatorClient;
     source: string;
@@ -260,7 +262,12 @@ export class Session {
   }
 
   async setConfig(config: MachineConfig): Promise<void> {
-    this.set({ config, dirty: true });
+    const { selected } = this.state;
+    this.set({
+      config,
+      dirty: true,
+      selected: isInstalled(selected, config.isa, config.cache) ? selected : 'cpu',
+    });
     await this.command({ type: 'initialize', config });
     this.showMemory(this.state.memoryAddress);
     await this.load();
@@ -278,8 +285,6 @@ export class Session {
       documentId: documentId + 1,
       breakpointLines: [],
       diagnostics: [],
-      // It may not exist in the other one.
-      selected: 'cpu',
     });
     this.store(ISA_KEY, isa);
     await this.setConfig({ ...config, isa });
@@ -287,7 +292,10 @@ export class Session {
 
   /** Opens a text, or an ELF executable, which is shown as assembly text. */
   async openFile(file: Uint8Array): Promise<void> {
-    const { config, documentId } = this.state;
+    const { documentId } = this.state;
+    const opening = ++this.openings;
+    // Another file, example or architecture may be chosen in the meantime.
+    const isCurrent = () => opening === this.openings && documentId === this.state.documentId;
     const isExecutable = file[0] === 0x7f && file[1] === 0x45 && file[2] === 0x4c && file[3] === 0x46;
     let source: string;
     try {
@@ -298,9 +306,11 @@ export class Session {
         ? await this.client!.listExecutable(file)
         : new TextDecoder().decode(file).replaceAll('\r\n', '\n');
     } catch (error) {
-      this.report(error);
+      if (isCurrent()) this.report(error);
       return;
     }
+    if (!isCurrent()) return;
+    const { config } = this.state;
     const isa = isExecutable ? 'rv32i' : config.isa;
     this.set({
       source,

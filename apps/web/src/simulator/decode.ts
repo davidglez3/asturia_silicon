@@ -178,7 +178,8 @@ export type EventBody =
   | { kind: 'decoded'; word: number }
   | { kind: 'result'; result: number }
   | { kind: 'register'; register: number; name: string; old: number; new: number }
-  | { kind: 'flags'; old: Flags; new: Flags }
+  /** `restored`: they come from what an interrupt saved, not from the ALU. */
+  | { kind: 'flags'; old: Flags; new: Flags; restored: boolean }
   | { kind: 'memory'; address: number; old: number; new: number }
   | { kind: 'pc'; old: number; new: number }
   | { kind: 'halted' }
@@ -225,7 +226,7 @@ function decodeBody(isa: Isa, kind: number, a: number, b: number, c: number): Ev
     case 8:
       return { kind: 'register', register: a, name: registerName(isa, a), old: b, new: c };
     case 9:
-      return { kind: 'flags', old: decodeFlags(b), new: decodeFlags(c) };
+      return { kind: 'flags', old: decodeFlags(b), new: decodeFlags(c), restored: false };
     case 10:
       return { kind: 'memory', address: a, old: b, new: c };
     case 11:
@@ -275,6 +276,12 @@ export function decodeEvents(words: Uint32Array, isa: Isa = 'v1'): SimulatorEven
       phase: PHASES[(moment >>> 16) & 0xff]!,
       ...decodeBody(isa, moment & 0xff, at(5), at(6), at(7)),
     });
+  }
+  for (const { kind, cycle, phase } of events) {
+    if (kind !== 'interruptFinished') continue;
+    for (const event of events) {
+      if (event.kind === 'flags' && event.cycle === cycle && event.phase === phase) event.restored = true;
+    }
   }
   return events;
 }

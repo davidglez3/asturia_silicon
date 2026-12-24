@@ -183,9 +183,9 @@ impl Common {
             return;
         }
         let address = self.bus_address(access);
-        let (driver, data) = match (self.ram.read(address), &self.devices) {
+        let (driver, data) = match (self.ram.read(address), &mut self.devices) {
             (Ok(data), _) => (Driver::Ram, data),
-            (Err(_), Some(devices)) => (Driver::Device, devices.peek(address)),
+            (Err(_), Some(devices)) => (Driver::Device, devices.offer(address)),
             (Err(_), None) => unreachable!("address was checked"),
         };
         self.bus.drive_data(driver, Lines::driven(data, 32));
@@ -223,10 +223,12 @@ impl Common {
             }
             return None;
         }
+        // The character is in the first byte.
         if self.ram.check(address).is_err()
+            && access.byte_mask() & 1 == 1
             && let Some(devices) = &mut self.devices
         {
-            devices.finish_read(address);
+            devices.finish_read();
         }
         Some(Ok(data))
     }
@@ -252,7 +254,7 @@ impl Common {
         } else if let Some(devices) = &mut self.devices {
             // They only have whole registers: what is not driven counts as 0.
             let value = high;
-            devices.write(address, value);
+            devices.write(address, value, low | high);
             self.emit(stage, EventKind::DeviceWritten { address, value });
         }
     }

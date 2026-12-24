@@ -5,6 +5,10 @@
 | Tablas de la ISA | Codificación de todos los campos, ALU frente a aritmética ancha y resolución de señales | `silicon-core/tests/isa.rs` |
 | Máquina | Ciclos, fallos precisos, bus, eventos, breakpoints y equivalencia entre formas de avanzar | `silicon-core/tests/machine.rs` |
 | Diferencial | 4.000 programas con semilla fija coinciden, instrucción a instrucción, con un segundo intérprete que no comparte código | `silicon-core/tests/differential.rs` |
+| Cachés, periféricos e interrupciones | 400 programas dan lo mismo con interrupciones y sin ellas, y ningún carácter se pierde llegue cuando llegue | `silicon-core/tests/hardware.rs` |
+| RV32I | 4.000 programas coinciden con un intérprete independiente en los dos procesadores | `silicon-core/tests/rv32.rs` |
+| Puertas y transistores | Tablas de verdad, tiempos, carga eléctrica y dibujo igual a lo simulado | `silicon-core/tests/{logic,cmos}.rs`, `lab.test.ts` |
+| Ensamblador RV32I y ELF | Mismos bytes que LLVM, archivos dañados y texto arbitrario | `silicon-asm/tests/rv32.rs` |
 | Ensamblador | Límites, posición de los errores, ida y vuelta con el desensamblador y texto arbitrario | `silicon-asm/tests/` |
 | Ejemplos | Resultado documentado y mismo hash de estado en nativo y WASM | `silicon-asm/tests/examples.rs`, `wasm.test.ts` |
 | Worker y sesión | Velocidad, pausa, carreras, errores y reinicio, con el WASM real | `apps/web/tests/unit/` |

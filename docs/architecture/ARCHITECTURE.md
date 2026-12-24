@@ -42,7 +42,7 @@ La especificación sugería ocho crates. Con tres hay la misma separación hacia
 
 ## Bus y señales
 
-En el MVP hay un maestro (CPU) y un esclavo (RAM), con líneas de datos, dirección y control. Cada línea vale `0`, `1`, `Z` o `X`.
+En el MVP hay un maestro (CPU) y dos esclavos (RAM y periféricos), con líneas de datos, dirección y control. Cada línea vale `0`, `1`, `Z` o `X`.
 
 | Drivers activos | Resultado |
 |---|---|
@@ -52,6 +52,8 @@ En el MVP hay un maestro (CPU) y un esclavo (RAM), con líneas de datos, direcci
 | Alguno `X` | `X` |
 
 `Z` no aporta valor. El arbitraje entre maestros se añadirá cuando exista un segundo maestro.
+
+Las cachés y los periféricos son opcionales y comunes a los dos procesadores (`HARDWARE.md`). Los laboratorios de puertas y transistores son simuladores aparte (`LOGIC.md`, `CMOS.md`).
 
 ## Contrato de componentes
 

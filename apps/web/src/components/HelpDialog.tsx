@@ -111,7 +111,8 @@ export function HelpDialog({ open, onClose }: { open: boolean; onClose(): void }
           registros. Compara los ciclos con los del anterior.
         </li>
       </ul>
-      <p>El resultado del programa es siempre el mismo; solo cambia cuántos ciclos tarda.</p>
+      <p>El resultado del programa es el mismo; solo cambia cuántos ciclos tarda. La excepción son los programas
+        que consultan la consola o el temporizador, porque lo que leen depende del ciclo.</p>
       <h3>Caché y periféricos</h3>
       <p>
         La caché se activa en la barra superior. Compara los ciclos con y sin ella, sobre todo cuando la RAM

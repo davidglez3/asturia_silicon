@@ -49,7 +49,7 @@
 - 400 programas aleatorios con interrupciones dan el mismo resultado que sin ellas en los tres modelos, con y sin caché.
 - Cuatro ejemplos nuevos: consola, interrupciones, pantalla y caché.
 - Aplazado: DMA y otros buses (ADR-010).
-- Sin revisión independiente todavía.
+- Revisión independiente (junto con la fase 11): apta con correcciones, 0 hallazgos críticos. Los 12 (6 medios y 6 bajos) están corregidos o documentados; los de comportamiento, con pruebas.
 
 ### Fase 11: RV32I
 - Juego RV32I completo en los dos procesadores, con caché, periféricos e interrupciones.
@@ -57,7 +57,7 @@
 - Coincide con un intérprete independiente en 4.000 programas aleatorios.
 - Seis ejemplos nuevos. La web guarda un programa por arquitectura.
 - No se ha ejecutado la batería oficial `riscv-tests`, que necesita CSR.
-- Sin revisión independiente todavía.
+- Revisión independiente (junto con la fase 8): apta con correcciones, 0 hallazgos críticos. Los 12 (6 medios y 6 bajos) están corregidos o documentados; los de comportamiento, con pruebas.
 
 ## Pendiente del usuario
 1. Importar el repositorio en Vercel (`docs/deployment/VERCEL.md`).

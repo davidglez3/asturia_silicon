@@ -267,6 +267,33 @@ fn a_character_is_received_once() {
 }
 
 #[test]
+fn a_character_is_not_lost_whenever_it_arrives() {
+    // It reads without looking at the state before.
+    let program = words(&[
+        load(2, REGISTERS),
+        I::Alu {
+            op: AluOp::Add,
+            rd: r(3),
+            ra: r(3),
+            src: Src::Reg(r(2)),
+        },
+        jump(-3),
+    ]);
+    for cache in [false, true] {
+        for phases in 0..150 {
+            for mut machine in computers(config(1, cache, true), &program) {
+                for _ in 0..phases {
+                    machine.step_phase();
+                }
+                machine.type_character(b'x');
+                machine.run(200);
+                assert_eq!(machine.registers()[3], b'x'.into(), "after {phases}");
+            }
+        }
+    }
+}
+
+#[test]
 fn the_screen_keeps_what_is_written() {
     let program = words(&[
         mov(1, 0x7FFF),
