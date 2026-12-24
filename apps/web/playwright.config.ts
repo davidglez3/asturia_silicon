@@ -7,7 +7,8 @@ export default defineConfig({
   timeout: 30_000,
   fullyParallel: true,
   workers: 3,
-  reporter: 'list',
+  // On CI, each failure is also an annotation, readable without the logs.
+  reporter: process.env.CI ? [['list'], ['github']] : 'list',
   use: {
     baseURL: `http://localhost:${PORT}`,
     channel: 'chrome',

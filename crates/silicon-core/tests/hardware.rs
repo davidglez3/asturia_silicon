@@ -411,6 +411,49 @@ fn rti_is_illegal_outside_a_handler() {
     assert!(taken > 20, "{taken}");
 }
 
+#[test]
+fn what_follows_an_rti_is_decoded_again() {
+    // The handler stops the timer and returns to the instruction placed right
+    // after it: another RTI, which the pipeline had already read as valid.
+    let word = I::Rti.encode().unwrap();
+    let mut returned_there = 0;
+    for period in 1..12 {
+        let program = words(&[
+            mov(6, 7 * 4),
+            store(6, REGISTERS + 0x28),
+            mov(5, 1),
+            store(5, REGISTERS + 0x20),
+            mov(6, period),
+            store(6, REGISTERS + 0x10),
+            jump(5),
+            store(0, REGISTERS + 0x10),
+            store(5, REGISTERS + 0x24),
+            // Without them, the stores delay reading the last one.
+            I::Nop,
+            I::Nop,
+            I::Rti,
+            I::Rti,
+        ]);
+        for mut machine in computers(config(0, false, true), &program) {
+            machine.run(1000);
+            assert_eq!(
+                machine.status(),
+                Status::Faulted(Fault::IllegalInstruction { word })
+            );
+            assert_eq!(machine.pc(), 12 * 4);
+            let taken = kinds(machine.as_ref())
+                .into_iter()
+                .find_map(|kind| match kind {
+                    EventKind::InterruptTaken { pc, .. } => Some(pc),
+                    _ => None,
+                });
+            returned_there += u32::from(taken == Some(12 * 4));
+            assert_eq!(machine.retired(), if taken.is_some() { 12 } else { 7 });
+        }
+    }
+    assert!(returned_there >= 3, "{returned_there}");
+}
+
 struct Rng(u64);
 
 impl Rng {
