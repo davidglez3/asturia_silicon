@@ -1,0 +1,4 @@
+//! Instruction set and arithmetic of the processor.
+
+pub mod alu;
+pub mod isa;

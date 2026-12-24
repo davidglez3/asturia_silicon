@@ -12,7 +12,7 @@ Arquitectura educativa propia de 32 bits. No es RISC-V. Categoría: simulación 
 | Estado | `Running`, `Halted` o `Faulted(causa)` |
 | Memoria | Direccionable por byte, little-endian; en v1 solo hay accesos de 32 bits alineados a 4 |
 
-**Reset:** registros, flags y PC a 0; RAM a 0 y programa cargado desde la dirección 0. RAM por defecto: 64 KiB; máximo del MVP: 1 MiB; tamaño múltiplo de 4.
+**Reset:** registros, flags y PC a 0; RAM a 0 y programa cargado desde la dirección 0. También se ponen a 0 los contadores de ciclos e instrucciones. Los breakpoints no forman parte del estado y se conservan. RAM por defecto: 64 KiB; mínimo 4 bytes y máximo 1 MiB en el MVP; tamaño múltiplo de 4.
 
 Toda la aritmética, incluido el cálculo de direcciones, es módulo 2³².
 
@@ -83,7 +83,7 @@ Un único formato de 32 bits:
 
 CPU multiciclo sin pipeline. Un **ciclo** es un periodo de reloj y se divide en tres **microfases**: `Drive` (se activan señales), `Settle` (se resuelve la lógica) y `Latch` (se actualizan registros o memoria).
 
-`W` = wait states de memoria por acceso; 0 por defecto.
+`W` = wait states de memoria por acceso, de 0 a 255; 0 por defecto.
 
 | Instrucciones | Etapas | Ciclos |
 |---|---|---|
@@ -106,6 +106,7 @@ Orden de comprobación:
 4. `DataMisaligned`
 5. `DataOutOfRange`
 
+- Un fallo se produce en el `Latch` de su etapa: Fetch, Decode o Memory. Un acceso inválido se rechaza en el primer ciclo de la etapa, sin wait states. Durante todo ese ciclo la CPU activa dirección y control, pero las líneas de datos quedan en `Z`, también en un `STORE`.
 - Un acceso es válido si sus 4 bytes están dentro de la memoria; la comprobación se hace sin desbordamiento.
 - Un salto a una dirección inválida termina con normalidad; falla el fetch siguiente, con `PC` en el destino.
 - Avanzar una máquina `Halted` o `Faulted` no tiene efecto ni incrementa contadores.

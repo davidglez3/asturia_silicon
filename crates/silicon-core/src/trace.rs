@@ -1,0 +1,98 @@
+//! Events produced by the machine and their bounded history.
+
+use std::collections::VecDeque;
+
+use crate::bus::Driver;
+use crate::cpu::alu::Flags;
+use crate::cpu::isa::{Instruction, Reg};
+use crate::machine::{Fault, MicroPhase, Stage};
+
+/// What happened.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[allow(missing_docs)] // `old` and `new` are the values around the change.
+pub enum EventKind {
+    /// The control unit moved to another stage.
+    StageEntered { stage: Stage },
+    /// The bus became idle. A new request replaces the previous one without
+    /// this event.
+    BusReleased,
+    /// The CPU put a read request on the bus.
+    ReadRequested { address: u32 },
+    /// The CPU put a write request on the bus.
+    WriteRequested { address: u32 },
+    /// A component drove the data lines.
+    DataDriven { driver: Driver, data: u32 },
+    /// The instruction register was loaded.
+    InstructionFetched { word: u32 },
+    /// The control unit recognised the instruction.
+    InstructionDecoded { instruction: Instruction },
+    /// The ALU produced a value: a result or a memory address.
+    ResultComputed { result: u32 },
+    /// A register was written, even if its value did not change.
+    RegisterWritten { reg: Reg, old: u32, new: u32 },
+    /// The flags were updated, even if they did not change.
+    FlagsWritten { old: Flags, new: Flags },
+    /// A memory word was written.
+    MemoryWritten { address: u32, old: u32, new: u32 },
+    /// The program counter was updated.
+    PcWritten { old: u32, new: u32 },
+    /// The machine executed `HALT`.
+    Halted,
+    /// The machine stopped on a fault.
+    Faulted(Fault),
+}
+
+/// An event and the exact moment it happened.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Event {
+    /// Consecutive number since reset; gaps reveal discarded events.
+    pub sequence: u64,
+    /// Cycle, starting at 0.
+    pub cycle: u64,
+    /// Stage of the instruction.
+    pub stage: Stage,
+    /// Microphase within the cycle.
+    pub phase: MicroPhase,
+    /// What happened.
+    pub kind: EventKind,
+}
+
+/// Circular history. With capacity 0 it stores nothing.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct Trace {
+    capacity: usize,
+    next_sequence: u64,
+    events: VecDeque<Event>,
+}
+
+impl Trace {
+    pub(crate) fn new(capacity: usize) -> Self {
+        Self {
+            capacity,
+            next_sequence: 0,
+            events: VecDeque::new(),
+        }
+    }
+
+    pub(crate) fn record(&mut self, cycle: u64, stage: Stage, phase: MicroPhase, kind: EventKind) {
+        let sequence = self.next_sequence;
+        self.next_sequence += 1;
+        if self.capacity == 0 {
+            return;
+        }
+        if self.events.len() == self.capacity {
+            self.events.pop_front();
+        }
+        self.events.push_back(Event {
+            sequence,
+            cycle,
+            stage,
+            phase,
+            kind,
+        });
+    }
+
+    pub(crate) fn events(&self) -> impl ExactSizeIterator<Item = &Event> {
+        self.events.iter()
+    }
+}
