@@ -4,7 +4,7 @@ Simulador interactivo de arquitectura de computadores para el navegador. Escribe
 
 El motor es determinista, está escrito en Rust y se ejecuta como WebAssembly en un Web Worker. No necesita servidor.
 
-**Estado:** fases 1 a 5 completadas. Fase 6 en curso: integración continua preparada; falta la publicación.
+**Estado:** fases 1 a 5 completadas. Fase 6 en curso: integración continua preparada; falta conectar el proyecto en Vercel.
 
 ## Requisitos
 
@@ -52,6 +52,7 @@ npm run build && npm run e2e
 - [Arquitectura](docs/architecture/ARCHITECTURE.md), [ISA v1](docs/architecture/ISA_V1.md), [protocolo WASM](docs/architecture/WASM_PROTOCOL.md) y [modelo visual](docs/architecture/RENDERING_MODEL.md)
 - [Pruebas](docs/testing/TEST_STRATEGY.md) y [mediciones](docs/performance/BENCHMARKS.md)
 - [Decisiones](docs/project/DECISIONS.md), [roadmap](docs/project/ROADMAP.md) y [progreso](docs/project/PROGRESS.md)
+- [Despliegue en Vercel](docs/deployment/VERCEL.md)
 
 ## Limitaciones
 
@@ -59,3 +60,7 @@ npm run build && npm run e2e
 - Los ciclos ordenan lo que ocurre, pero no predicen tiempos físicos.
 - No hay pipeline, cachés, periféricos ni interrupciones.
 - La forma y el tamaño de las piezas son conceptuales. No se simula electricidad.
+
+## Licencia
+
+[MIT](LICENSE)

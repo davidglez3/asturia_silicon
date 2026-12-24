@@ -3,6 +3,7 @@ name = "silicon-core"
 description = "Deterministic simulation core for AsturIA Silicon"
 version.workspace = true
 edition.workspace = true
+license.workspace = true
 publish.workspace = true
 
 [lints]

@@ -50,3 +50,20 @@ jobs:
       - run: npm run build
       # The runner image includes Google Chrome.
       - run: npm run e2e
+
+  # Same system and scripts as the deployment.
+  vercel-build:
+    runs-on: ubuntu-24.04
+    container: public.ecr.aws/amazonlinux/amazonlinux:2023
+    timeout-minutes: 15
+    steps:
+      - run: dnf install -y gcc git gzip tar
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+      - run: bash scripts/vercel-install.sh
+      - run: bash scripts/vercel-build.sh
+      - run: test -s apps/web/dist/index.html && ls apps/web/dist/assets/*.wasm

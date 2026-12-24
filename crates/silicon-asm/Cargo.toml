@@ -3,6 +3,7 @@ name = "silicon-asm"
 description = "Assembler for AsturIA Silicon ISA v1"
 version.workspace = true
 edition.workspace = true
+license.workspace = true
 publish.workspace = true
 
 [dependencies]

@@ -28,8 +28,8 @@
 - Repositorio público: `github.com/davidglez3/asturia_silicon`, con guion bajo. La carpeta local conserva el guion.
 - GitHub Actions comprueba Rust y la web en cada push y pull request. No despliega.
 - `npm audit` avisa de `tar`, que solo usa el instalador de `wasm-pack` para descargar su versión oficial. No llega a la web. No debe forzarse `tar` 8: rompe esa instalación.
+- Licencia MIT y configuración de Vercel preparadas. Aún no hay ningún despliegue.
 
-## Decisiones pendientes del usuario
-1. Elegir la licencia del repositorio, que ya es público.
-2. Resolver el dominio `asturi.es`. Bloquea la publicación en `sim.asturi.es`.
-3. Autorizar el despliegue en Vercel.
+## Pendiente del usuario
+1. Importar el repositorio en Vercel (`docs/deployment/VERCEL.md`).
+2. Resolver el dominio `asturi.es` y crear `sim.asturi.es`.
