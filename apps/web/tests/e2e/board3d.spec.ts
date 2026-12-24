@@ -6,6 +6,8 @@ const frames = async (page: Page) => Number(await canvas(page).getAttribute('dat
 
 /** Waits until the view stops drawing. */
 async function idle(page: Page) {
+  // The details of the board are added while it can already be used.
+  await expect(canvas(page)).toHaveAttribute('data-built', /board|all/);
   let before = -1;
   await expect
     .poll(async () => {
@@ -16,6 +18,13 @@ async function idle(page: Page) {
     }, { intervals: [200] })
     .toBe(true);
   return before;
+}
+
+/** The camera has arrived and the image is finished. */
+async function settled(page: Page) {
+  await expect(canvas(page)).toHaveAttribute('data-refined', 'false');
+  await expect(canvas(page)).toHaveAttribute('data-refined', 'true', { timeout: 15_000 });
+  await idle(page);
 }
 
 let problems: string[];
@@ -37,8 +46,35 @@ async function open(page: Page) {
 /** Driver notes about slow test readbacks are not problems of the page. */
 const relevant = () => problems.filter((text) => !/GPU stall|GL Driver Message/.test(text));
 
+/** Share of the pixels that are clearly different, and the largest difference
+ * between two values, of 255. */
+const compare = (page: Page, a: Buffer, b: Buffer) =>
+  page.evaluate(
+    async (images) => {
+      const [p, q] = await Promise.all(
+        images.map(async (image) => {
+          const bitmap = await createImageBitmap(new Blob([Uint8Array.from(atob(image), (c) => c.charCodeAt(0))]));
+          const context = new OffscreenCanvas(bitmap.width, bitmap.height).getContext('2d')!;
+          context.drawImage(bitmap, 0, 0);
+          return context.getImageData(0, 0, bitmap.width, bitmap.height).data;
+        }),
+      );
+      let [count, largest] = [0, 0];
+      for (let i = 0; i < p!.length; i++) {
+        const change = Math.abs(p![i]! - q![i]!);
+        largest = Math.max(largest, change);
+        if (i % 4 === 0 && change > 24) count++;
+      }
+      return { share: count / (p!.length / 4), largest };
+    },
+    [a.toString('base64'), b.toString('base64')],
+  );
+const different = async (page: Page, a: Buffer, b: Buffer) => (await compare(page, a, b)).share;
+
 test('draws only when something changes', async ({ page }) => {
   await open(page);
+  // Under load, compiling the details can take longer than two looks.
+  await expect(canvas(page)).toHaveAttribute('data-refined', 'true', { timeout: 15_000 });
   const before = await idle(page);
   await page.waitForTimeout(500);
   expect(await frames(page)).toBe(before);
@@ -51,15 +87,16 @@ test('draws only when something changes', async ({ page }) => {
 test('selects with a click but not when dragging', async ({ page }) => {
   await open(page);
   await idle(page);
-  const label = page.locator('.labels3d span', { hasText: 'RAM' });
+  const label = page.locator('.labels3d').getByText('RAM', { exact: true });
   const box = (await label.boundingBox())!;
   const [x, y] = [box.x + box.width / 2, box.y + box.height + 40];
   await page.mouse.move(x, y);
   await page.mouse.down();
   await page.mouse.move(x + 60, y, { steps: 4 });
   await page.mouse.up();
-  await expect(page.getByRole('heading', { name: 'CPU', exact: true })).toBeVisible();
-  await button(page, 'Sistema').click();
+  // Nothing at all is selected, so the inspector stays closed.
+  await expect(page.getByRole('complementary', { name: 'Hardware' })).toBeHidden();
+  await button(page, 'Encuadrar todo').click();
   await idle(page);
   await page.mouse.click(x, y);
   await expect(page.getByRole('heading', { name: 'RAM', exact: true })).toBeVisible();
@@ -69,21 +106,243 @@ test('zooms into the CPU and back', async ({ page }) => {
   await open(page);
   const registers = page.locator('.labels3d span', { hasText: 'Registros' });
   await expect(registers).toBeHidden();
-  await button(page, 'Interior de la CPU').click();
-  await expect(registers).toBeVisible();
-  await expect(button(page, 'Interior de la CPU')).toHaveAttribute('aria-pressed', 'true');
-  for (let i = 0; i < 3; i++) {
+  // The silicon is an illustration: it has none of the simulated parts.
+  const layer = page.locator('.labels3d span', { hasText: 'Metal 1' });
+  await button(page, 'Chip').click();
+  await expect(layer).toBeVisible();
+  await expect(registers).toBeHidden();
+  for (let i = 0; i < 4; i++) {
     await button(page, 'Alejar').click();
     await idle(page);
   }
-  await expect(registers).toBeHidden();
-  await expect(button(page, 'Sistema')).toHaveAttribute('aria-pressed', 'true');
+  await expect(layer).toBeHidden();
+  await expect(button(page, 'Placa')).toHaveAttribute('aria-pressed', 'true');
 
+  await button(page, 'Arquitectura').click();
+  await expect(registers).toBeVisible();
+  await expect(layer).toBeHidden();
+  await expect(button(page, 'Arquitectura')).toHaveAttribute('aria-pressed', 'true');
+
+  await button(page, 'Hardware').click();
   await page.getByRole('navigation').getByRole('button', { name: 'ALU' }).click();
   await button(page, 'Aislar selección').click();
   await expect(page.locator('.labels3d span:visible')).toHaveText(['ALU']);
   await button(page, 'Etiquetas').click();
   await expect(page.locator('.labels3d span:visible')).toHaveCount(0);
+});
+
+test('shows the scale that is marked, also after interrupting a change', async ({ page }) => {
+  await open(page);
+  await idle(page);
+  const shown = (name: string) => page.locator('.labels3d span', { hasText: name });
+  const marked = (name: string) => expect(button(page, name)).toHaveAttribute('aria-pressed', 'true');
+  // A turn while the camera flies.
+  await button(page, 'Arquitectura').click();
+  await page.waitForTimeout(150);
+  await button(page, 'Girar a la derecha').click();
+  await expect(shown('Registros')).toBeVisible();
+  await marked('Arquitectura');
+  // Second thoughts while the image is dark: the last one wins.
+  await button(page, 'Placa').click();
+  await page.waitForTimeout(60);
+  await button(page, 'Arquitectura').click();
+  await page.waitForTimeout(1500);
+  await expect(shown('Registros')).toBeVisible();
+  await marked('Arquitectura');
+  await button(page, 'Placa').click();
+  await expect(shown('Registros')).toBeHidden();
+  await marked('Placa');
+  // Reached by moving the camera, and kept after going through the diagram.
+  for (let i = 0; i < 12 && (await button(page, 'Chip').getAttribute('aria-pressed')) !== 'true'; i++) {
+    await button(page, 'Centrar selección').click();
+    await settled(page);
+    // Centring alone never opens it.
+    await marked('Placa');
+    await button(page, 'Acercar').click();
+    await settled(page);
+  }
+  await marked('Chip');
+  await button(page, 'Esquema').click();
+  await button(page, '3D').click();
+  await expect(shown('Metal 1')).toBeVisible();
+  await marked('Chip');
+});
+
+test('isolates each part in the view where it exists', async ({ page }) => {
+  await open(page);
+  await button(page, 'Hardware').click();
+  const choose = (name: string) => page.getByRole('navigation').getByRole('button', { name, exact: true }).click();
+  const names = page.locator('.labels3d span:visible');
+  await button(page, 'Chip').click();
+  await expect(names.filter({ hasText: 'Metal 1' })).toBeVisible();
+  await choose('RAM');
+  await button(page, 'Aislar selección').click();
+  await expect(names).toHaveText(['RAM']);
+  await expect(button(page, 'Placa')).toHaveAttribute('aria-pressed', 'true');
+  await choose('ALU');
+  await expect(names).toHaveText(['ALU']);
+  await expect(button(page, 'Arquitectura')).toHaveAttribute('aria-pressed', 'true');
+});
+
+test('isolating on the way to another view decides where to go', async ({ page }) => {
+  await open(page);
+  await button(page, 'Hardware').click();
+  await idle(page);
+  await button(page, 'Chip').click();
+  // The camera is still flying: the view has not changed yet.
+  await page.getByRole('navigation').getByRole('button', { name: 'RAM', exact: true }).click();
+  await button(page, 'Aislar selección').click();
+  await expect(button(page, 'Placa')).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.locator('.labels3d span:visible')).toHaveText(['RAM']);
+});
+
+test('the functional view is kept when 3D is opened again', async ({ page }) => {
+  await open(page);
+  await button(page, 'Arquitectura').click();
+  await expect(page.locator('.labels3d span:visible').filter({ hasText: 'ALU' })).toBeVisible();
+  for (let i = 0; i < 3; i++) {
+    await button(page, 'Esquema').click();
+    await button(page, '3D').click();
+    // Longer than a change of scale takes.
+    await page.waitForTimeout(700);
+    await expect(button(page, 'Arquitectura')).toHaveAttribute('aria-pressed', 'true');
+  }
+});
+
+test('turning to the diagram and back keeps the camera and the names', async ({ page }) => {
+  await open(page);
+  await expect(canvas(page)).toHaveAttribute('data-built', 'all', { timeout: 15_000 });
+  await button(page, 'Etiquetas').click();
+  for (let i = 0; i < 3; i++) await button(page, 'Girar a la derecha').click();
+  await settled(page);
+  const before = await canvas(page).screenshot();
+  await button(page, 'Esquema').click();
+  await button(page, '3D').click();
+  await expect(button(page, 'Etiquetas')).toHaveAttribute('aria-pressed', 'false');
+  await expect(canvas(page)).toHaveAttribute('data-built', 'all', { timeout: 15_000 });
+  await expect(canvas(page)).toHaveAttribute('data-refined', 'true', { timeout: 15_000 });
+  expect(await different(page, before, await canvas(page).screenshot())).toBeLessThan(0.01);
+});
+
+test('a scale asked for from the diagram is the one that is shown', async ({ page }) => {
+  await open(page);
+  await expect(canvas(page)).toHaveAttribute('data-built', 'all', { timeout: 15_000 });
+  await button(page, 'Aislar selección').click();
+  await button(page, 'Esquema').click();
+  await button(page, 'Arquitectura').click();
+  await expect(canvas(page)).toHaveAttribute('data-refined', 'true', { timeout: 15_000 });
+  await expect(button(page, 'Arquitectura')).toHaveAttribute('aria-pressed', 'true');
+  await expect(button(page, 'Aislar selección')).toHaveAttribute('aria-pressed', 'false');
+});
+
+test('the light does not tremble while the machine runs', async ({ page }) => {
+  await open(page);
+  await expect(canvas(page)).toHaveAttribute('data-built', 'all', { timeout: 15_000 });
+  await expect(canvas(page)).toHaveAttribute('data-refined', 'true', { timeout: 15_000 });
+  await idle(page);
+  await button(page, 'Etiquetas').click();
+  const start = await frames(page);
+  await button(page, 'Ejecutar').click();
+  // The still image fades into the first ones: counted, since a busy computer draws fewer.
+  await expect.poll(() => frames(page)).toBeGreaterThan(start + 30);
+  const { x, y, width, height } = (await page.locator('.canvas3d').boundingBox())!;
+  // Shadow of the board on the table, where nothing depends on the data.
+  const clip = { x: x + width * 0.5, y: y + height * 0.8, width: width * 0.3, height: height * 0.15 };
+  const images: Buffer[] = [];
+  for (let i = 0; i < 5; i++) {
+    images.push(await page.screenshot({ clip }));
+    await page.waitForTimeout(90);
+  }
+  // One level is the rounding of the image that fades out.
+  for (const image of images.slice(1)) expect((await compare(page, images[0]!, image)).largest).toBeLessThanOrEqual(1);
+});
+
+test('the rows of registers are never named wrongly', async ({ page }) => {
+  for (const size of [{ width: 820, height: 1180 }, { width: 1366, height: 768 }]) {
+    await page.setViewportSize(size);
+    await open(page);
+    await button(page, 'Arquitectura').click();
+    await idle(page);
+    const tops = await page.locator('.labels3d .row:visible').evaluateAll((rows) => rows.map((row) => row.getBoundingClientRect().top));
+    expect([0, 8]).toContain(tops.length);
+    const steps = tops.slice(1).map((top, i) => top - tops[i]!);
+    // Perspective changes the step little by little; a moved row, suddenly.
+    for (const [i, step] of steps.slice(1).entries()) expect(Math.abs(step - steps[i]!)).toBeLessThanOrEqual(2);
+  }
+});
+
+test('quick turns add up', async ({ page }) => {
+  await open(page);
+  await idle(page);
+  await button(page, 'Etiquetas').click();
+  await page.waitForTimeout(500);
+  await idle(page);
+  const canvas = page.locator('.canvas3d');
+  const before = await canvas.screenshot();
+  // Sixteen steps are a whole turn.
+  for (let i = 0; i < 16; i++) await button(page, 'Girar a la derecha').click();
+  await page.waitForTimeout(1200);
+  await idle(page);
+  const after = await canvas.screenshot();
+  expect(await different(page, before, after)).toBeLessThan(0.01);
+  await canvas.locator('canvas').focus();
+  await page.keyboard.press('ArrowLeft');
+  await page.waitForTimeout(1200);
+  await idle(page);
+  expect(await different(page, before, await canvas.screenshot())).toBeGreaterThan(0.05);
+});
+
+test('a narrow screen has the key and the values', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await open(page);
+  const key = page.getByRole('list', { name: 'Partes y valores' });
+  await button(page, 'Chip').click();
+  await expect(key.getByText('Metal 1', { exact: true })).toBeVisible();
+  await button(page, 'Arquitectura').click();
+  await button(page, 'Instrucción').click();
+  await expect(key.getByText('PC 0x00000004')).toBeVisible();
+  await expect(key.getByText('R1 7')).toBeVisible();
+  await expect(button(page, 'Etiquetas')).toBeVisible();
+  // No control is under another one.
+  for (const width of [360, 390, 640, 820]) {
+    await page.setViewportSize({ width, height: 844 });
+    const hidden = await page.locator('.viewport button:visible').evaluateAll((buttons) =>
+      buttons.flatMap((element) => {
+        element.scrollIntoView({ block: 'center' });
+        const { x, y, width: w, height: h } = element.getBoundingClientRect();
+        const top = document.elementFromPoint(x + w / 2, y + h / 2);
+        return !element.contains(top) ? [element.textContent] : [];
+      }),
+    );
+    expect(hidden, `${width} px`).toEqual([]);
+  }
+});
+
+test('the machine menu closes when the scene is touched', async ({ page }) => {
+  await open(page);
+  await page.locator('.settings summary').click();
+  await expect(page.getByLabel('Procesador')).toBeVisible();
+  const box = (await canvas(page).boundingBox())!;
+  await page.mouse.click(box.x + 20, box.y + box.height / 2);
+  await expect(page.getByLabel('Procesador')).toBeHidden();
+});
+
+test('the blocks say what the engine says', async ({ page }) => {
+  await open(page);
+  await button(page, 'Arquitectura').click();
+  const label = (name: string) => page.locator('.labels3d span', { hasText: new RegExp(`^${name}`) });
+  await button(page, 'Instrucción').click();
+  await expect(label('PC')).toHaveText('PC0x00000004');
+  await expect(label('IR')).toHaveText('IR0x0C810007');
+  await expect(label('Flags')).toHaveText('FlagsZ0 N0 C0 V0');
+});
+
+test('refines the image and then stops', async ({ page }) => {
+  await open(page);
+  await expect(canvas(page)).toHaveAttribute('data-refined', 'true', { timeout: 25_000 });
+  await button(page, 'Girar a la derecha').click();
+  await expect(canvas(page)).toHaveAttribute('data-refined', 'false');
+  await expect(canvas(page)).toHaveAttribute('data-refined', 'true', { timeout: 25_000 });
 });
 
 test('can be opened many times without leaking contexts', async ({ page }) => {
@@ -125,13 +384,15 @@ test('falls back if the graphics context is lost', async ({ page }) => {
 test('respects reduced motion', async ({ page }) => {
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await open(page);
-  const before = await idle(page);
+  const changes = async () => Number(await canvas(page).getAttribute('data-changes'));
+  await idle(page);
+  const before = await changes();
   await button(page, 'Microfase').click();
   await idle(page);
-  await button(page, 'Interior de la CPU').click();
+  await button(page, 'Arquitectura').click();
   await idle(page);
-  // One or two drawings per action, not an animation.
-  expect((await frames(page)) - before).toBeLessThanOrEqual(6);
+  // One or two different images per action, not an animation.
+  expect((await changes()) - before).toBeLessThanOrEqual(6);
 });
 
 test('explains a failed download and recovers', async ({ page }) => {

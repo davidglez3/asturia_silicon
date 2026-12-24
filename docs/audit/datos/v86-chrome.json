@@ -1,0 +1,175 @@
+{
+  "sizes": {
+    "v86 JS (worker)": {
+      "bytes": 359048,
+      "gzip": 91879
+    },
+    "v86.wasm": {
+      "bytes": 1994187,
+      "gzip": 381092
+    },
+    "seabios.bin": {
+      "bytes": 131072,
+      "gzip": 67327
+    },
+    "vgabios.bin": {
+      "bytes": 36352,
+      "gzip": 16345
+    },
+    "vmlinuz": {
+      "bytes": 8704512,
+      "gzip": 8599434
+    },
+    "initramfs.gz": {
+      "bytes": 3664047,
+      "gzip": 3657146
+    }
+  },
+  "chrome": "158.0.8127.108",
+  "samples": {
+    "128 boot ms": {
+      "median": 4467,
+      "min": 4444,
+      "max": 4684,
+      "n": 3
+    },
+    "128 main long tasks": {
+      "median": 0,
+      "min": 0,
+      "max": 0,
+      "n": 3
+    },
+    "128 longest task ms": {
+      "median": 0,
+      "min": 0,
+      "max": 0,
+      "n": 3
+    },
+    "128 renderer before MiB": {
+      "median": 75,
+      "min": 75,
+      "max": 76,
+      "n": 3
+    },
+    "128 renderer booted MiB": {
+      "median": 413,
+      "min": 409,
+      "max": 429,
+      "n": 3
+    },
+    "128 save ms": {
+      "median": 43,
+      "min": 41,
+      "max": 43,
+      "n": 3
+    },
+    "128 state bytes": {
+      "median": 57896408,
+      "min": 57241048,
+      "max": 57900504,
+      "n": 3
+    },
+    "128 restore ms": {
+      "median": 74,
+      "min": 69,
+      "max": 77,
+      "n": 3
+    },
+    "256 boot ms": {
+      "median": 4500,
+      "min": 4406,
+      "max": 4647,
+      "n": 3
+    },
+    "256 main long tasks": {
+      "median": 0,
+      "min": 0,
+      "max": 0,
+      "n": 3
+    },
+    "256 longest task ms": {
+      "median": 0,
+      "min": 0,
+      "max": 0,
+      "n": 3
+    },
+    "256 renderer before MiB": {
+      "median": 75,
+      "min": 75,
+      "max": 81,
+      "n": 3
+    },
+    "256 renderer booted MiB": {
+      "median": 542,
+      "min": 538,
+      "max": 551,
+      "n": 3
+    },
+    "256 save ms": {
+      "median": 64,
+      "min": 62,
+      "max": 66,
+      "n": 3
+    },
+    "256 state bytes": {
+      "median": 62139864,
+      "min": 58166744,
+      "max": 62201304,
+      "n": 3
+    },
+    "256 restore ms": {
+      "median": 60,
+      "min": 58,
+      "max": 69,
+      "n": 3
+    },
+    "512 boot ms": {
+      "median": 4574,
+      "min": 4496,
+      "max": 4663,
+      "n": 3
+    },
+    "512 main long tasks": {
+      "median": 0,
+      "min": 0,
+      "max": 0,
+      "n": 3
+    },
+    "512 longest task ms": {
+      "median": 0,
+      "min": 0,
+      "max": 0,
+      "n": 3
+    },
+    "512 renderer before MiB": {
+      "median": 77,
+      "min": 74,
+      "max": 80,
+      "n": 3
+    },
+    "512 renderer booted MiB": {
+      "median": 795,
+      "min": 794,
+      "max": 798,
+      "n": 3
+    },
+    "512 save ms": {
+      "median": 114,
+      "min": 111,
+      "max": 114,
+      "n": 3
+    },
+    "512 state bytes": {
+      "median": 62451164,
+      "min": 58740188,
+      "max": 62578140,
+      "n": 3
+    },
+    "512 restore ms": {
+      "median": 69,
+      "min": 65,
+      "max": 70,
+      "n": 3
+    }
+  }
+}

@@ -1,0 +1,21 @@
+{
+  "name": "poc-v86",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "assets": "node scripts/assets.mjs",
+    "serve": "vite preview --port 4730 --strictPort",
+    "build": "tsc --noEmit && vite build",
+    "test": "playwright test",
+    "measure": "node scripts/measure.mjs"
+  },
+  "dependencies": {
+    "v86": "0.5.494"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.66.1",
+    "@types/node": "26.6.12",
+    "typescript": "7.1.2",
+    "vite": "8.4.6"
+  }
+}

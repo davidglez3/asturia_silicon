@@ -1,4 +1,5 @@
-import { lazy, Suspense, useEffect, useState } from 'react';
+import { useEffect, useState } from 'react';
+import { OnDemand } from '../components/Boundary';
 import { Controls } from '../components/Controls';
 import { CachePanel } from '../components/CachePanel';
 import { DevicesPanel } from '../components/DevicesPanel';
@@ -11,10 +12,11 @@ import { ProgramPanel } from '../components/ProgramPanel';
 import { RegistersPanel } from '../components/RegistersPanel';
 import { TopBar, type Scale } from '../components/TopBar';
 import { Viewport } from '../components/Viewport';
+import type { Detail } from '../rendering/model';
 import { useSession, type Session } from '../simulator/session';
 
-const LogicLab = lazy(() => import('../lab/LogicLab'));
-const CmosLab = lazy(() => import('../lab/CmosLab'));
+const logicLab = () => import('../lab/LogicLab');
+const cmosLab = () => import('../lab/CmosLab');
 
 function useShortcuts(session: Session, enabled: boolean) {
   useEffect(() => {
@@ -39,12 +41,24 @@ function useShortcuts(session: Session, enabled: boolean) {
   }, [session, enabled]);
 }
 
+/** The scales are not joined by a real zoom, so each jump says what changes. */
+const JUMPS: Record<Scale, string> = {
+  system: 'Placa base: 24,4 cm de lado.',
+  die: 'Chip: unos 2 cm, doce veces más pequeño que la placa.',
+  cpu: 'Otra representación: esquema funcional, sin escala.',
+  logic: 'Otra representación: símbolos lógicos, sin escala.',
+  cmos: 'Transistores: más de cien mil veces menores que el chip.',
+};
+
 export function App({ session }: { session: Session }) {
-  const [scale, setScale] = useState<Scale>('computer');
-  useShortcuts(session, scale === 'computer');
+  const [scale, setScale] = useState<Scale>('system');
+  /** Last scale of the computer that was asked for: a new object each time. */
+  const [jump, setJump] = useState<{ detail: Detail }>({ detail: 'system' });
+  const lab = scale === 'logic' || scale === 'cmos';
+  useShortcuts(session, !lab);
   const [help, setHelp] = useState(false);
   const [program, setProgram] = useState(true);
-  const [inspector, setInspector] = useState(true);
+  const [inspector, setInspector] = useState(false);
   const phase = useSession(session, (state) => state.phase);
   const error = useSession(session, (state) => state.error);
   const cache = useSession(session, (state) => state.config.cache);
@@ -59,7 +73,8 @@ export function App({ session }: { session: Session }) {
         scale={scale}
         onScale={(next) => {
           // Nobody would see the computer advance.
-          if (next !== 'computer') void session.pause();
+          if (next === 'logic' || next === 'cmos') void session.pause();
+          else setJump({ detail: next });
           setScale(next);
         }}
         program={program}
@@ -68,6 +83,13 @@ export function App({ session }: { session: Session }) {
         onInspector={() => setInspector(!inspector)}
         onHelp={() => setHelp(true)}
       />
+      <div aria-live="polite">
+        {scale !== 'system' && (
+          <p key={scale} className="jump">
+            {JUMPS[scale]}
+          </p>
+        )}
+      </div>
       {phase === 'crashed' ? (
         <div className="banner" role="alert">
           <p>
@@ -82,11 +104,9 @@ export function App({ session }: { session: Session }) {
           </div>
         )
       )}
-      {scale !== 'computer' ? (
+      {lab ? (
         <main id="ejecucion" tabIndex={-1} className="lab-main">
-          <Suspense fallback={<p>Cargando…</p>}>
-            {scale === 'logic' ? <LogicLab session={session} /> : <CmosLab session={session} />}
-          </Suspense>
+          <OnDemand key={scale} load={scale === 'logic' ? logicLab : cmosLab} props={{ session }} />
         </main>
       ) : (
       <main
@@ -97,8 +117,10 @@ export function App({ session }: { session: Session }) {
       >
         {program && <ProgramPanel session={session} />}
         <div className="stage">
-          <Controls session={session} />
-          <Viewport session={session} />
+          <div className="scene">
+            <Controls session={session} />
+            <Viewport session={session} jump={jump} detail={scale} onDetail={setScale} onInspect={() => setInspector(true)} />
+          </div>
           <div className="data">
             <RegistersPanel session={session} />
             <MemoryPanel session={session} />

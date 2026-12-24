@@ -1,0 +1,14 @@
+body { margin: 0; font: 14px system-ui, sans-serif; }
+header { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding: 8px; }
+h1 { font-size: 16px; margin: 0; }
+#delay { width: 6em; }
+#status { margin: 0; padding: 4px 8px; min-height: 1.4em; background: #eee; }
+main { display: grid; grid-template-columns: 260px 1fr; height: calc(100vh - 100px); }
+nav { overflow: auto; border-right: 1px solid #ccc; padding: 8px; }
+ul { list-style: none; margin: 0 0 12px; padding: 0; }
+li button { border: 0; background: none; font: inherit; text-align: left; width: 100%; cursor: pointer; }
+[aria-current='true'] { background: #cfe0ff; font-weight: 600; }
+section { display: flex; flex-direction: column; min-width: 0; }
+#tabs { display: flex; flex-wrap: wrap; gap: 2px; }
+#editor { flex: 1; overflow: auto; }
+.cm-editor { height: 100%; }

@@ -1,5 +1,14 @@
 # Mediciones
 
+La línea base vigente, con método reproducible, está en `docs/audit/BASELINE_RENDIMIENTO.md`. Lo que sigue es histórico: cambian el tamaño de ventana, el modo de Chrome y la forma de contar, así que **no es comparable** con ella cifra a cifra.
+
+## Por qué el pipeline fue más lento en la iteración 2
+
+- **Síntoma:** con 3D, el pipeline pasó de 3,5 a 2,9 millones de ciclos por segundo.
+- **Descartado:** el motor. El WASM y el worker eran idénticos.
+- **Causa:** la escena refinaba la imagen sin descanso mientras el programa corría y ocupaba por completo el hilo principal, que comparte procesador con el worker. Confirmado mediante prueba: con 30 imágenes por segundo la velocidad volvió (medianas de una misma tanda: 2,75 antes, 3,10 después, 3,12 en la versión original).
+- **Ahora:** mientras la máquina corre, la escena dibuja como mucho 30 imágenes por segundo, con luz y cámara fijas, y solo refina al parar.
+
 ## Fases 1 a 11 completas, 2026-12-24
 
 Mismo equipo, método y programa que en la medición anterior, con los periféricos conectados.

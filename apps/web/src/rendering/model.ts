@@ -95,8 +95,9 @@ export function pulses({ recent, aggregated }: Snapshot, after: number): Pulse[]
     });
 }
 
-/** Level of detail: the whole system, or the inside of the CPU. */
-export type Detail = 'system' | 'cpu';
+/** What is shown: the board, the silicon of the processor as it looks, or how
+ * the CPU works. */
+export type Detail = 'system' | 'die' | 'cpu';
 
 export const isInsideCpu = (id: ComponentId) => id.startsWith('cpu.');
 

@@ -2,7 +2,10 @@ import { InstancedMesh, LineSegments, Material, Mesh, type BufferGeometry } from
 import { Color } from 'three';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Board, LAYOUT } from '../../src/rendering/board';
+import { FOOTPRINTS } from '../../src/rendering/hardware';
+import { apart, BOARD, layOut, random } from '../../src/rendering/pcb';
 import { CELL_COUNT, cells, pulses, type CellsId } from '../../src/rendering/model';
+import { pathsOf } from '../../src/simulator/activity';
 import { COMPONENT_IDS } from '../../src/simulator/components';
 import { Session } from '../../src/simulator/session';
 import { LocalWorker } from './local-worker';
@@ -53,6 +56,22 @@ describe('cells', () => {
     expect(new Set(state['bus.address'])).toEqual(new Set(['0']));
     expect(new Set(state['bus.data'])).toEqual(new Set(['Z']));
     expect(state['bus.control']).toEqual(['1', '0']);
+  });
+});
+
+describe('the motherboard', () => {
+  it('has the size of a micro-ATX and no part over another', () => {
+    expect(BOARD).toBe(24.4);
+    const clashes: string[] = [];
+    FOOTPRINTS.forEach((a, i) => {
+      for (const b of FOOTPRINTS.slice(i + 1)) {
+        const [dx, dz] = [(a.w + b.w) / 2 - Math.abs(a.x - b.x), (a.d + b.d) / 2 - Math.abs(a.z - b.z)];
+        // Only the power stages are under a heat sink.
+        const under = (a.over && b.name === '' && b.w < 0.7) || (b.over && a.name === '' && a.w < 0.7);
+        if (Math.min(dx, dz) > 0.001 && !under) clashes.push([a, b].map((p) => `${p.name || 'pieza'} (${p.x}, ${p.z})`).join(' y ') + ` ${Math.min(dx, dz).toFixed(2)} cm`);
+      }
+    });
+    expect(clashes).toEqual([]);
   });
 });
 
@@ -158,13 +177,44 @@ describe('Board', () => {
     board.setDetail('cpu');
     // There is no cache until a machine has it.
     expect(visible()).toEqual(COMPONENT_IDS.filter((id) => id !== 'cpu.cache'));
+    // The silicon, alone and without any block of the functional view.
+    board.setDetail('die');
+    expect(visible()).toEqual(['cpu']);
+    expect(board.isFunctional).toBe(false);
+    // Isolating a part never mixes the physical and the functional view.
+    for (const id of ['ram', 'cpu.alu'] as const) {
+      board.setIsolated(id);
+      expect(visible()).toEqual(['cpu']);
+      expect(board.isFunctional).toBe(false);
+    }
     board.setDetail('system');
-    board.setIsolated('cpu.alu');
+    expect(visible()).toEqual(['cpu']);
+    board.setDetail('cpu');
     expect(visible()).toEqual(['cpu', 'cpu.alu']);
+    board.setDetail('system');
     board.setIsolated('bus');
     expect(visible()).toEqual(['bus', 'bus.address', 'bus.data', 'bus.control']);
     board.setIsolated(null);
     expect(visible()).toHaveLength(8);
+    board.dispose();
+  });
+
+  it('lights the connections that the engine reports', async () => {
+    const board = new Board();
+    board.setDetail('cpu');
+    const { group } = (board as unknown as { plan: { group: { children: Mesh[] } } }).plan;
+    const lit = () => group.children.some(({ material, userData }) => userData.colour && (material as unknown as { emissive: Color }).emissive.getHex() !== 0);
+    let count = 0;
+    for (let i = 0; i < 15; i++) {
+      await session.step('phase');
+      board.update(snapshot());
+      const expected = pathsOf(snapshot()).size > 0;
+      expect(lit()).toBe(expected);
+      count += +expected;
+    }
+    expect(count).toBeGreaterThan(2);
+    board.clear();
+    expect(lit()).toBe(false);
     board.dispose();
   });
 
@@ -224,4 +274,26 @@ describe('Board', () => {
     expect(board.isVisible('cpu.flags')).toBe(true);
     board.dispose();
   });
+});
+
+it('no line of copper of the board touches another one', () => {
+  const next = random(3);
+  const pads = Array.from({ length: 500 }, (_, i) => ({ x: -11 + (i % 25) * 0.9 + next() * 0.3, z: -11 + Math.floor(i / 25) * 1.1 + next() * 0.3, w: 0.06, d: 0.09 }));
+  const work = layOut({ pads, keepOut: [{ x: 4, z: -3, w: 3, d: 4 }], texts: [] }, random(11));
+  let step = work.next();
+  while (!step.done) step = work.next();
+  const { traces } = step.value;
+  expect(traces.length).toBeGreaterThan(500);
+  let touching = 0;
+  traces.forEach((one, i) => {
+    for (const other of traces.slice(i + 1)) {
+      const room = (one.width + other.width) / 2;
+      for (let a = 1; a < one.path.length; a++) {
+        for (let b = 1; b < other.path.length; b++) {
+          if (apart(one.path[a - 1]!, one.path[a]!, other.path[b - 1]!, other.path[b]!) < room) touching++;
+        }
+      }
+    }
+  });
+  expect(touching).toBe(0);
 });

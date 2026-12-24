@@ -1,0 +1,10 @@
+equipment                          {"cpu":"AMD Ryzen 7 5800H with Radeon Graphics","ramGiB":15.4,"windows":"10.0.26300","chrome":"158.0.8127.108","gpu":"ANGLE (AMD, AMD Radeon(TM) Graphics (0x00001638) Direct3D11 vs_5_0 ps_5_0, D3D11)"}
+gzip KB: first visit, with 3D      500
+gzip KB: on demand (laboratories)  17.3
+gzip KB: WASM                      109.2
+ms, new profile: ready             {"mean":203,"median":203,"p95":209,"min":200,"max":209,"n":9}
+ms, new profile: editor            {"mean":160,"median":160,"p95":166,"min":157,"max":166,"n":9}
+ms, new profile: board             {"mean":559,"median":559,"p95":575,"min":543,"max":575,"n":9}
+ms, new profile: details           {"mean":1460,"median":1456,"p95":1539,"min":1372,"max":1539,"n":9}
+ms, new profile: all               {"mean":1845,"median":1841,"p95":1983,"min":1745,"max":1983,"n":9}
+ms, new profile: long              {"mean":92,"median":90,"p95":105,"min":89,"max":105,"n":9}

@@ -44,6 +44,40 @@ test('stores a bit with transistors', async ({ page }) => {
   await expect(page.getByText(/Carga tomada de la alimentación/)).toBeVisible();
 });
 
+test('shows the structure of the inverter in 3D and its diagram', async ({ page }) => {
+  await button(page, 'Transistores').click();
+  const view = page.getByTestId('cell3d');
+  await expect(view.locator('canvas')).toBeVisible();
+  await expect(view.getByText('NMOS · corte')).toBeAttached();
+  await button(page, 'A = 0').click();
+  await page.getByRole('slider', { name: 'Instante' }).focus();
+  await page.keyboard.press('End');
+  await expect(view.getByText('NMOS · conduce')).toBeAttached();
+  await expect(view.getByText('PMOS · corte')).toBeAttached();
+  await expect(view.getByText(/^Y\s+0,00 V$/)).toBeAttached();
+  // It has really been drawn, and at rest nothing else is.
+  await expect(view).toHaveAttribute('data-refined', 'true');
+  expect(Number(await view.getAttribute('data-frames'))).toBeGreaterThan(0);
+  await page.waitForTimeout(900);
+  const frames = await view.getAttribute('data-frames');
+  await page.waitForTimeout(400);
+  expect(await view.getAttribute('data-frames')).toBe(frames);
+
+  // Only an illustration: it says so, and there are no values near it.
+  await button(page, 'FinFET (ilustración)').click();
+  await expect(page.getByText('Ilustración, sin simulación.')).toBeVisible();
+  await expect(view).toHaveAttribute('data-refined', 'true');
+  await expect(view.getByText('Aleta de silicio')).toBeAttached();
+  await expect(button(page, 'A = 1')).toHaveCount(0);
+  await expect(page.getByRole('status')).toHaveCount(0);
+  await expect(view.getByText(/ V$| µA$/)).toHaveCount(0);
+  await expect(page.getByRole('slider', { name: 'Instante' })).toHaveCount(0);
+
+  await button(page, 'Esquema').click();
+  await expect(page.locator('.schematic')).toBeVisible();
+  await expect(view).toHaveCount(0);
+});
+
 test('does not lose changes made in a hurry', async ({ page }) => {
   await button(page, 'Puertas').click();
   await expect(button(page, 'A = 0')).toBeVisible();
@@ -89,7 +123,7 @@ test('the computer keeps its state', async ({ page }) => {
   await button(page, 'Puertas').click();
   await expect(page.getByLabel('Procesador')).toHaveCount(0);
   await page.keyboard.press('F9');
-  await button(page, 'Ordenador').click();
+  await button(page, 'Placa').click();
   await expect(page.getByTestId('cycles')).toHaveText('1');
   await expect(page.locator('.canvas3d canvas')).toBeVisible();
 });
@@ -110,3 +144,21 @@ for (const [name, width, height] of [['desktop', 1440, 900], ['phone', 390, 844]
     });
   }
 }
+
+test('a laboratory that cannot be downloaded leaves the rest working', async ({ page }) => {
+  await page.route(/LogicLab/, (route) => route.abort());
+  await button(page, 'Puertas').click();
+  await expect(page.getByRole('alert')).toContainText('No se ha podido descargar esta parte');
+  await expect(button(page, 'Reintentar')).toBeVisible();
+  await button(page, 'Placa').click();
+  await expect(page.locator('.canvas3d canvas')).toBeVisible();
+  expect(problems.splice(0).length).toBeGreaterThan(0);
+});
+
+test('without its 3D view, the transistors are shown as a diagram', async ({ page }) => {
+  await page.route(/Cell3D/, (route) => route.abort());
+  await button(page, 'Transistores').click();
+  await expect(page.getByRole('alert')).toContainText('No se ha podido descargar la vista 3D');
+  await expect(page.getByRole('region', { name: 'Esquema de la celda' })).toBeVisible();
+  expect(problems.splice(0).length).toBeGreaterThan(0);
+});

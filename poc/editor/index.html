@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="es">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Prueba de concepto: editor y archivos</title>
+  </head>
+  <body>
+    <header>
+      <h1>Proyecto</h1>
+      <button id="new-file">Nuevo archivo</button>
+      <button id="new-dir">Nueva carpeta</button>
+      <button id="rename">Renombrar</button>
+      <button id="remove">Borrar</button>
+      <button id="save">Guardar</button>
+      <button id="undo">Deshacer</button>
+      <button id="redo">Rehacer</button>
+      <label><input type="checkbox" id="autosave" checked /> Autoguardado</label>
+      <label>tras <input type="number" id="delay" value="800" min="100" step="100" /> ms</label>
+      <button id="export">Exportar</button>
+      <label>Importar <input type="file" id="import" accept=".astur-silicon" /></label>
+    </header>
+    <p id="status" role="status"></p>
+    <main>
+      <nav aria-label="Archivos">
+        <ul id="tree"></ul>
+        <form id="search" role="search">
+          <label>Buscar en el proyecto <input type="search" id="query" /></label>
+          <button>Buscar</button>
+        </form>
+        <ul id="results" aria-label="Resultados"></ul>
+      </nav>
+      <section aria-label="Editor">
+        <div id="tabs"></div>
+        <div id="editor"></div>
+      </section>
+    </main>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

@@ -1,0 +1,8 @@
+node_modules/
+images/
+dist/
+public/vm/
+test-results/
+playwright-report/
+results/
+.browsers/

@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { describeEvent } from '../../src/simulator/format';
 import { EXAMPLES } from '../../src/simulator/examples';
-import { componentsOf, wiresOf } from '../../src/simulator/activity';
+import { componentsOf, pathsOf, wiresOf } from '../../src/simulator/activity';
 import { Session, type Storage } from '../../src/simulator/session';
 import { LocalWorker } from './local-worker';
 
@@ -145,6 +145,38 @@ describe('Session', () => {
     expect(session.getState().snapshot!.last).toEqual({ cycle: 10, stage: 'Execute', phase: 'Latch' });
   });
 
+  it.each(['multicycle', 'pipeline'] as const)('says where data goes: %s', async (cpu) => {
+    await start();
+    session.setSource('MOV R1, #64\nMOV R2, #5\nSTORE R2, [R1 + #0]\nLOAD R3, [R1 + #0]\nHALT');
+    for (const cache of [false, true]) {
+      await session.setConfig({ ...session.getState().config, cpu, cache });
+      await session.load();
+      const written: Record<string, string[]> = {};
+      const seen = new Set<string>();
+      const latched = new Set<string>();
+      for (let i = 0; i < 200 && !session.getState().snapshot!.recent.some(({ kind }) => kind === 'halted'); i++) {
+        await session.step('phase');
+        const snapshot = session.getState().snapshot!;
+        const paths = pathsOf(snapshot);
+        for (const path of paths) seen.add(path);
+        for (const event of snapshot.recent) {
+          // What reaches the latch, until the register is written.
+          for (const path of paths) if (path.endsWith('-latch')) latched.add(path);
+          if (event.kind !== 'register') continue;
+          expect(paths).toContain('latch-registers');
+          written[event.name] = [...latched].sort();
+          if (cpu === 'multicycle') latched.clear();
+        }
+        expect(pathsOf({ ...snapshot, aggregated: true }).size).toBe(0);
+      }
+      const loaded = [cache ? 'cache-latch' : 'data-latch', 'load-latch'];
+      expect(written).toEqual({ R1: ['alu-latch'], R2: ['alu-latch'], R3: ['alu-latch', ...loaded] });
+      expect(seen).toContain('latch-address');
+      // In the pipeline R2 has not been written yet: its value is forwarded.
+      expect(seen.has('registers-data')).toBe(cpu === 'multicycle');
+    }
+  });
+
   it.each(UNTIMED)('gets the same result in the pipeline: %s', async (id) => {
     await start();
     session.setSpeed('max');
@@ -232,6 +264,45 @@ describe('Session', () => {
     }
   });
 
+  it('shows forwarded operands coming from the latch, not from the registers', async () => {
+    await start();
+    session.setSource('MOV R1, #1\nADD R2, R1, R1\nHALT');
+    await session.setConfig({ ...session.getState().config, cpu: 'pipeline' });
+    const forwards = () => session.getState().snapshot!.pipeline!.cycles.some(({ forwarded }) => forwarded.length > 0);
+    for (let i = 0; i < 12 && !forwards(); i++) await session.step('cycle');
+    expect(forwards()).toBe(true);
+    const paths = pathsOf(session.getState().snapshot!);
+    expect(paths).toContain('latch-alu');
+    expect(paths).not.toContain('registers-alu');
+  });
+
+  it.each([
+    // Only the base is forwarded, which is all that the ALU uses.
+    ['MOV R2, #5\nNOP\nNOP\nNOP\nMOV R1, #64\nSTORE R2, [R1 + #0]\nHALT', { alu: ['latch-alu'], data: ['registers-data'] }],
+    // Only the word to write.
+    ['MOV R2, #5\nSTORE R2, [R0 + #64]\nHALT', { alu: ['registers-alu'], data: [] }],
+    ['MOV R1, #64\nMOV R2, #5\nSTORE R2, [R1 + #0]\nHALT', { alu: ['latch-alu'], data: [] }],
+    ['MOV R1, #64\nMOV R2, #5\nNOP\nNOP\nNOP\nSTORE R2, [R1 + #0]\nHALT', { alu: ['registers-alu'], data: ['registers-data'] }],
+  ])('a store takes each value from where the engine does: %#', async (source, expected) => {
+    await start();
+    session.setSource(source);
+    for (const cache of [false, true]) {
+      await session.setConfig({ ...session.getState().config, cpu: 'pipeline', cache });
+      await session.load();
+      const used = { alu: new Set<string>(), data: new Set<string>() };
+      for (let i = 0; i < 200 && !session.getState().snapshot!.recent.some(({ kind }) => kind === 'halted'); i++) {
+        await session.step('phase');
+        const snapshot = session.getState().snapshot!;
+        const paths = pathsOf(snapshot);
+        if (snapshot.executing?.startsWith('STORE') && snapshot.recent.some(({ kind }) => kind === 'result')) {
+          for (const path of ['registers-alu', 'latch-alu'] as const) if (paths.has(path)) used.alu.add(path);
+        }
+        if (paths.has('registers-data')) used.data.add('registers-data');
+      }
+      expect({ alu: [...used.alu], data: [...used.data] }).toEqual(expected);
+    }
+  });
+
   it('describes the caches', async () => {
     await start();
     session.setSource('LOAD R1, [R0 + #64]\nHALT');
@@ -300,6 +371,21 @@ describe('Session', () => {
     await session.run();
     await until('halted');
     expect(machine().registers[3]).toBe(12);
+  });
+
+  it('opens the same example again just after it has been loaded', async () => {
+    await start();
+    let again: Promise<void> | null = null;
+    // The first load is still sending the breakpoints.
+    const stop = session.subscribe(() => {
+      if (session.getState().dirty || again) return;
+      again = session.openExample('04-bucle');
+    });
+    await session.openExample('04-bucle');
+    stop();
+    await again;
+    expect(again).not.toBeNull();
+    expect(session.getState().dirty).toBe(false);
   });
 
   it('marks the program as pending if it changes while loading', async () => {

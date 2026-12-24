@@ -1,6 +1,7 @@
 import { fileURLToPath } from 'node:url';
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type Page } from '@playwright/test';
+import { configure } from './configure';
 
 const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true });
 const elf = fileURLToPath(
@@ -29,7 +30,7 @@ async function run(page: Page, example: string) {
 test('runs RISC-V programs on both processors', async ({ page }) => {
   await run(page, 'rv-04-funcion');
   await expect(page.getByTestId('r10')).toHaveText('0x00000037');
-  await page.getByLabel('Procesador').selectOption('pipeline');
+  await configure(page, 'Procesador', 'pipeline');
   await run(page, 'rv-06-consola');
   await expect(page.getByTestId('console')).toHaveText('Hola, RISC-V');
 });

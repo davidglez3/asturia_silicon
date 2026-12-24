@@ -1,6 +1,9 @@
-import { Component, lazy, Suspense, useCallback, useEffect, useState, type ReactNode } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
+import type { Detail } from '../rendering/model';
+import type { Kept } from './Board3D';
 import { describeEvent } from '../simulator/format';
 import { useSession, type Session } from '../simulator/session';
+import { Boundary } from './Boundary';
 import { Diagram } from './Diagram';
 import { PipelineView } from './PipelineView';
 
@@ -33,21 +36,17 @@ function Narration({ session }: { session: Session }) {
   );
 }
 
-/** Falls back to the diagram if the 3D view fails or cannot be downloaded. */
-class Boundary extends Component<{ children: ReactNode; onError(): void }, { failed: boolean }> {
-  override state = { failed: false };
-  static getDerivedStateFromError() {
-    return { failed: true };
-  }
-  override componentDidCatch() {
-    this.props.onError();
-  }
-  override render() {
-    return this.state.failed ? null : this.props.children;
-  }
+interface Props {
+  session: Session;
+  /** Scale that the user has asked for. */
+  jump: { detail: Detail };
+  detail: Detail;
+  onDetail(detail: Detail): void;
+  /** Something has been selected in the scene. */
+  onInspect(): void;
 }
 
-export function Viewport({ session }: { session: Session }) {
+export function Viewport({ session, jump, detail, onDetail, onInspect }: Props) {
   const pipelined = useSession(session, (state) => state.config.cpu !== 'multicycle');
   const [machineMode, setMode] = useState<'2d' | '3d'>('3d');
   /** Shown by default as soon as that processor is chosen. */
@@ -57,7 +56,18 @@ export function Viewport({ session }: { session: Session }) {
   }, [pipelined]);
   const mode = pipelined && stages ? 'pipeline' : machineMode;
   const [Board3D, setBoard3D] = useState(loadBoard);
+  const kept = useRef<Kept>({ labels: true, isolated: false, place: null, jump: null });
   const [notice, setNotice] = useState<string | null>(null);
+
+  // Asking for a scale of the computer shows it, whatever was on screen.
+  const [seen, setSeen] = useState(jump);
+  if (seen !== jump) {
+    setSeen(jump);
+    if (notice) setBoard3D(loadBoard);
+    setNotice(null);
+    if (pipelined) setStages(false);
+    setMode('3d');
+  }
 
   const fallBack = useCallback((reason: string) => {
     setMode('2d');
@@ -71,8 +81,8 @@ export function Viewport({ session }: { session: Session }) {
   };
 
   return (
-    <section className="viewport" aria-label="Vista de la máquina">
-      <div className="group" role="group" aria-label="Tipo de vista">
+    <section className="viewport" data-mode={mode} aria-label="Vista de la máquina">
+      <div className="group views" role="group" aria-label="Tipo de vista">
         {pipelined && (
           <button aria-pressed={mode === 'pipeline'} onClick={() => setStages(true)}>
             Etapas
@@ -93,11 +103,11 @@ export function Viewport({ session }: { session: Session }) {
       {mode === 'pipeline' ? (
         <PipelineView session={session} />
       ) : mode === '2d' ? (
-        <Diagram session={session} />
+        <Diagram session={session} onInspect={onInspect} />
       ) : (
         <Boundary onError={() => fallBack('No se ha podido cargar la vista 3D.')}>
           <Suspense fallback={<p className="canvas3d">Cargando la vista 3D…</p>}>
-            <Board3D session={session} onUnavailable={fallBack} />
+            <Board3D session={session} jump={jump} detail={detail} onDetail={onDetail} onInspect={onInspect} onUnavailable={fallBack} kept={kept} />
           </Suspense>
         </Boundary>
       )}

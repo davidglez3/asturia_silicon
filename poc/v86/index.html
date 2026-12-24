@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="es">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <link rel="icon" href="data:," />
+    <link rel="stylesheet" href="/src/style.css" />
+    <title>Máquina virtual x86 · prueba de concepto</title>
+  </head>
+  <body>
+    <main>
+      <h1>Máquina x86 emulada (v86)</h1>
+      <p>
+        Es un PC x86 de 32 bits emulado que ejecuta un Linux real (núcleo y herramientas de Alpine).
+        <strong>No es el motor educativo RISC-V de AsturIA Silicon</strong>: son sistemas distintos y lo que ocurre aquí
+        no procede de aquel. La red está desactivada y no accede a tus archivos.
+      </p>
+      <div class="controls">
+        <label>RAM <select id="ram"></select></label>
+        <button id="start">Encender</button>
+        <button id="pause">Pausar</button>
+        <button id="resume">Reanudar</button>
+        <button id="reset">Reiniciar</button>
+        <button id="off">Apagar</button>
+        <button id="save">Guardar estado</button>
+        <button id="restore">Restaurar estado</button>
+      </div>
+      <p>
+        Estado: <strong id="state" role="status"></strong> · Instrucciones ejecutadas (contador de 32 bits):
+        <span id="instructions"></span>
+      </p>
+      <p>Sin conexión: <span id="offline">comprobando…</span></p>
+      <p id="message" role="status"></p>
+      <pre id="terminal" tabindex="0" aria-label="Terminal serie de la máquina emulada"></pre>
+      <p>
+        Haz clic en la terminal y escribe. El estado guardado vive solo en esta pestaña. Licencias:
+        <a href="/vm/LICENSE.v86">v86</a>, <a href="/vm/COPYING.LESSER">SeaBIOS y VGABIOS</a>.
+      </p>
+    </main>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

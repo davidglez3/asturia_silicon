@@ -1,12 +1,12 @@
 :root {
   color-scheme: dark;
-  --ground: #0d1412;
-  --panel: #131c19;
-  --raised: #1b2723;
-  --line: #2b3a35;
-  --edge: #60756d;
-  --text: #e6ece8;
-  --dim: #9db0a8;
+  --ground: #12161a;
+  --panel: #171c21;
+  --raised: #222a31;
+  --line: #2b343c;
+  --edge: #65727e;
+  --text: #e9edf0;
+  --dim: #a2afba;
   --copper: #e0995f;
   --address: #e8c268;
   --data: #6cc9d6;
@@ -144,13 +144,17 @@ input {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 8px 20px;
-  padding: 8px 14px;
+  gap: 6px 28px;
+  padding: 6px 14px;
   border-bottom: 1px solid var(--line);
+  background: var(--panel);
+}
+
+.topbar-actions {
+  margin-left: auto;
 }
 
 .topbar h1 {
-  margin-right: auto;
   font-size: 17px;
   font-weight: 600;
 }
@@ -219,15 +223,15 @@ input {
 }
 
 .layout[data-program='true'] {
-  grid-template-columns: 350px minmax(0, 1fr);
+  grid-template-columns: 310px minmax(0, 1fr);
 }
 
 .layout[data-inspector='true'] {
-  grid-template-columns: minmax(0, 1fr) 300px;
+  grid-template-columns: minmax(0, 1fr) 280px;
 }
 
 .layout[data-program='true'][data-inspector='true'] {
-  grid-template-columns: 350px minmax(0, 1fr) 300px;
+  grid-template-columns: 310px minmax(0, 1fr) 280px;
 }
 
 .program,
@@ -271,24 +275,34 @@ input {
   margin-bottom: 8px;
 }
 
-/* Execution */
+/* Scene and execution */
 
+.scene {
+  display: flex;
+  flex: 0 0 auto;
+  flex-direction: column;
+  height: calc(100% - 46px);
+  min-height: 460px;
+}
+
+/* First for the keyboard, but drawn under the scene. */
 .controls {
-  position: sticky;
-  top: 0;
-  z-index: 2;
-  padding: 10px 14px;
-  border-bottom: 1px solid var(--line);
-  background: var(--ground);
+  display: flex;
+  flex-wrap: wrap;
+  order: 1;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px 24px;
+  padding: 9px 14px;
+  border-block: 1px solid var(--line);
+  background: var(--panel);
 }
 
 .status {
   display: flex;
   flex-wrap: wrap;
   align-items: baseline;
-  justify-content: space-between;
-  gap: 2px 24px;
-  margin-top: 8px;
+  gap: 2px 22px;
 }
 
 .status p {
@@ -298,7 +312,7 @@ input {
 .status dl {
   display: flex;
   flex-wrap: wrap;
-  gap: 2px 20px;
+  gap: 2px 18px;
 }
 
 .status dl div {
@@ -397,7 +411,7 @@ input {
 
 .editor .cm-editor .cm-selectionBackground,
 .editor .cm-editor.cm-focused > .cm-scroller > .cm-selectionLayer .cm-selectionBackground {
-  background: #31524a;
+  background: #33485a;
 }
 
 .breakpoint {
@@ -462,7 +476,187 @@ input {
 /* Views */
 
 .viewport {
+  position: relative;
+  flex: 1;
+  min-height: 0;
   padding: 12px 14px;
+  overflow-y: auto;
+}
+
+.viewport[data-mode='3d'] {
+  display: flex;
+  flex-direction: column;
+  padding: 0;
+  overflow: hidden;
+}
+
+.viewport[data-mode='3d'] .views {
+  position: absolute;
+  top: 10px;
+  left: 10px;
+  z-index: 2;
+}
+
+.viewport[data-mode='3d'] .notice {
+  margin: 52px 14px 0;
+}
+
+.viewport[data-mode='3d'] .narration {
+  min-height: 0;
+  margin: 0;
+  padding: 6px 14px;
+  border-top: 1px solid var(--line);
+}
+
+.board3d,
+.cell3d {
+  position: relative;
+}
+
+.board3d {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.board3d .canvas3d,
+.viewport > .canvas3d {
+  flex: 1;
+  min-height: 0;
+  height: 100%;
+  margin: 0;
+  border: 0;
+  border-radius: 0;
+}
+
+.board3d .camera,
+.cell3d .camera {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  justify-content: flex-end;
+  gap: 6px;
+}
+
+.viewport[data-mode='3d'] button,
+.cell3d .camera button {
+  background: rgb(28 34 40 / 86%);
+}
+
+.about {
+  max-width: 440px;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  background: rgb(20 25 29 / 90%);
+  color: var(--dim);
+  font-size: 13px;
+}
+
+.about summary {
+  padding: 5px 10px;
+  color: var(--text);
+  cursor: pointer;
+}
+
+.about p,
+.about ul {
+  margin: 0 10px 8px;
+}
+
+.about strong,
+.illustration strong {
+  color: var(--text);
+}
+
+.board3d .about,
+.cell3d .about {
+  position: absolute;
+  bottom: 10px;
+  left: 10px;
+}
+
+.cell3d {
+  margin-block: 12px;
+}
+
+.cell3d .canvas3d {
+  height: max(380px, 100dvh - 330px);
+}
+
+.illustration {
+  margin-top: 8px;
+  padding: 8px 12px;
+  border-left: 3px solid var(--address);
+  background: var(--panel);
+  color: var(--dim);
+}
+
+/* Scales */
+
+.scales {
+  display: flex;
+  gap: 2px;
+}
+
+.scales button {
+  display: grid;
+  padding: 3px 14px;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  border-radius: 3px 3px 0 0;
+  background: none;
+  color: var(--dim);
+  line-height: 1.25;
+}
+
+.scales small {
+  color: var(--dim);
+  font-size: 11.5px;
+}
+
+.scales button:hover,
+.scales button[aria-pressed='true'] {
+  background: var(--raised);
+  color: var(--text);
+}
+
+.scales button[aria-pressed='true'] {
+  border-bottom-color: var(--copper);
+}
+
+.settings {
+  position: relative;
+}
+
+.settings summary {
+  padding: 5px 10px;
+  border: 1px solid var(--edge);
+  border-radius: 4px;
+  background: var(--raised);
+  cursor: pointer;
+}
+
+.settings summary span {
+  color: var(--dim);
+}
+
+.settings > div {
+  position: absolute;
+  top: calc(100% + 6px);
+  right: 0;
+  z-index: 5;
+  display: grid;
+  gap: 10px;
+  width: 290px;
+  padding: 14px;
+  border: 1px solid var(--edge);
+  border-radius: 4px;
+  background: var(--panel);
+}
+
+.settings label {
+  justify-content: space-between;
 }
 
 .narration {
@@ -788,6 +982,20 @@ dialog li {
     overflow: visible;
   }
 
+  .scene {
+    height: auto;
+  }
+
+  .viewport[data-mode='3d'] {
+    height: min(68dvh, 760px);
+  }
+
+  .controls {
+    position: sticky;
+    bottom: 0;
+    z-index: 3;
+  }
+
   .program,
   .side {
     border: 0;
@@ -807,6 +1015,125 @@ dialog li {
 }
 
 @media (width < 640px) {
+  .topbar {
+    gap: 6px 10px;
+  }
+
+  .scales {
+    order: 1;
+    width: 100%;
+  }
+
+  .scales button {
+    flex: 1 1 auto;
+    padding: 3px 4px;
+    font-size: 12.5px;
+  }
+
+  .scales small,
+  .settings summary span,
+  .status dl div:nth-child(2) {
+    display: none;
+  }
+
+  .settings > div {
+    right: auto;
+    left: -80px;
+  }
+
+  /* The scene has its own height; its key and controls follow below. */
+  .viewport[data-mode='3d'] {
+    flex: none;
+    height: auto;
+  }
+
+  .board3d .canvas3d,
+  .viewport > .canvas3d {
+    flex: none;
+    height: 40dvh;
+  }
+
+  .viewport[data-mode='3d'] .views button,
+  .board3d .camera button,
+  .cell3d .camera button {
+    padding: 2px 8px;
+  }
+
+  /* Under the scene, which is too small to be covered. */
+  .board3d .camera {
+    position: static;
+    flex-wrap: wrap;
+    justify-content: flex-start;
+    padding: 6px 10px;
+    background: var(--panel);
+  }
+
+  .board3d .camera button,
+  .cell3d .camera button {
+    min-width: 36px;
+    min-height: 42px;
+    padding-inline: 5px;
+  }
+
+  .callouts {
+    font-size: 12.5px;
+    line-height: 1.4;
+  }
+
+  .board3d .about {
+    position: static;
+    max-width: none;
+    border-width: 1px 0 0;
+    border-radius: 0;
+    overflow: auto;
+  }
+
+  .controls {
+    padding: 8px 10px;
+  }
+
+  .labels3d span {
+    font-size: 11.5px;
+  }
+
+  .app .jump {
+    top: auto;
+    bottom: 14px;
+    width: max-content;
+    max-width: calc(100vw - 28px);
+  }
+
+  .topbar {
+    padding-inline: 10px;
+  }
+
+  .topbar-actions {
+    gap: 5px;
+  }
+
+  .cell3d .canvas3d {
+    height: 48dvh;
+  }
+
+  .cell3d .about {
+    position: static;
+    margin-top: 8px;
+  }
+
+  .topbar button,
+  .topbar summary {
+    padding: 4px 8px;
+    font-size: 13px;
+  }
+
+  .topbar h1 {
+    font-size: 14px;
+  }
+
+  .topbar h1 span {
+    display: none;
+  }
+
   .topbar label {
     font-size: 13px;
   }
@@ -859,17 +1186,45 @@ dialog li {
 }
 
 .labels3d {
-  position: absolute !important;
+  position: absolute;
   inset: 0;
+  overflow: hidden;
   pointer-events: none;
 }
 
+.canvas3d canvas,
+.labels3d {
+  transition: opacity 0.2s;
+}
+
+.labels3d svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+.labels3d .leader {
+  fill: none;
+  stroke: rgb(236 240 242 / 62%);
+  stroke-width: 1;
+}
+
+.labels3d .dot {
+  fill: #f2f5f6;
+}
+
 .labels3d span {
-  padding: 1px 6px;
+  position: absolute;
+  top: 0;
+  left: 0;
+  padding: 1px 7px;
   border-radius: 3px;
-  background: rgb(13 20 18 / 85%);
-  color: var(--text);
-  font-size: 13px;
+  background: rgb(17 21 25 / 78%);
+  color: #f1f4f5;
+  font-size: 12.5px;
+  line-height: 20px;
+  white-space: nowrap;
 }
 
 .legend {
@@ -885,7 +1240,7 @@ dialog li {
   display: inline-block;
   width: 8px;
   margin-right: 6px;
-  background: #33584e;
+  background: #24484f;
   content: '';
 }
 
@@ -1143,7 +1498,7 @@ dialog li {
 
 .lab {
   display: grid;
-  grid-template-columns: 340px minmax(0, 1fr);
+  grid-template-columns: 300px minmax(0, 1fr);
   height: 100%;
 }
 
@@ -1375,4 +1730,136 @@ dialog li {
     border: 0;
     border-bottom: 1px solid var(--line);
   }
+}
+
+.labels3d b {
+  margin-left: 7px;
+  color: var(--data);
+  font-family: var(--mono);
+  font-weight: 500;
+}
+
+.labels3d.compact b,
+.labels3d.compact .row {
+  display: none;
+}
+
+.labels3d .row {
+  padding: 0;
+  border: 0;
+  background: none;
+  font-size: 11.5px;
+}
+
+.callouts li {
+  padding-left: 4px;
+  break-inside: avoid;
+}
+
+.callouts .unnumbered {
+  list-style: none;
+}
+
+.callouts b {
+  color: var(--data);
+  font-family: var(--mono);
+  font-weight: 500;
+}
+
+.board3d .callouts {
+  margin: 0;
+  padding-block: 6px;
+  overflow: auto;
+  background: var(--panel);
+}
+
+.board3d .callouts:not(:empty) ~ .about {
+  position: static;
+  max-width: none;
+  border-width: 1px 0 0;
+  border-radius: 0;
+}
+
+.callouts:empty {
+  display: none;
+}
+
+.callouts {
+  margin: 8px 0;
+  padding-left: 26px;
+  columns: 4 150px;
+  list-style: decimal;
+  font-size: 13px;
+}
+
+/* Narrow: numbers on the drawing and their names below. */
+.labels3d.compact span[data-number]:not(.title, .live) {
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  overflow: hidden;
+  border-radius: 10px;
+  font-size: 0;
+  text-align: center;
+}
+
+.labels3d.compact span[data-number]:not(.title, .live)::before {
+  content: attr(data-number);
+  font-size: 11.5px;
+}
+
+/* Change of scale */
+
+.jump {
+  position: fixed;
+  bottom: 14px;
+  left: 50%;
+  z-index: 4;
+  padding: 7px 16px;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  background: rgb(20 25 29 / 92%);
+  pointer-events: none;
+  translate: -50%;
+  animation: jump 4s forwards;
+}
+
+@keyframes jump {
+  0%,
+  100% {
+    opacity: 0;
+    visibility: hidden;
+  }
+
+  8%,
+  85% {
+    opacity: 1;
+    visibility: visible;
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .lab-main .canvas3d {
+    animation: arrive 0.45s ease-out;
+  }
+}
+
+@keyframes arrive {
+  from {
+    opacity: 0;
+  }
+}
+
+.labels3d .live {
+  color: var(--data);
+  font-family: var(--mono);
+}
+
+.labels3d .title {
+  padding: 3px 9px;
+  font-weight: 600;
+}
+
+.labels3d .title[data-on='true'] {
+  color: var(--copper);
 }

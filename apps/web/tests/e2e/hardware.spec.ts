@@ -1,5 +1,6 @@
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type Page } from '@playwright/test';
+import { configure } from './configure';
 
 const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true });
 
@@ -43,11 +44,11 @@ test('types into the console', async ({ page }) => {
 });
 
 test('a cache saves cycles with a slow memory', async ({ page }) => {
-  await page.getByLabel('Espera').selectOption('8');
+  await configure(page, 'Espera', '8');
   await run(page, '14-cache');
   const cycles = async () => Number((await page.getByTestId('cycles').textContent())!.replace(/\D/g, ''));
   const slow = await cycles();
-  await page.getByRole('combobox', { name: 'Caché' }).selectOption('si');
+  await configure(page, 'Caché', 'si');
   await run(page, '14-cache');
   expect(await cycles()).toBeLessThan(slow / 2);
   await expect(page.locator('.panel.cache caption').first()).toHaveText(/aciertos.*9\d %/);
@@ -58,7 +59,7 @@ test('a cache saves cycles with a slow memory', async ({ page }) => {
 for (const [name, width, height] of [['desktop', 1440, 900], ['laptop', 1280, 720], ['phone', 390, 844]] as const) {
   test(`fits and is accessible with every device: ${name}`, async ({ page }) => {
     await page.setViewportSize({ width, height });
-    await page.getByRole('combobox', { name: 'Caché' }).selectOption('si');
+    await configure(page, 'Caché', 'si');
     await run(page, '14-cache');
     await button(page, 'Esquema').click();
     const wide = await page.evaluate(() =>

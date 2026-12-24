@@ -1,5 +1,6 @@
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type Page } from '@playwright/test';
+import { configure } from './configure';
 
 const status = (page: Page) => page.getByRole('region', { name: 'Ejecución' }).getByRole('status');
 const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true });
@@ -139,7 +140,7 @@ test('editing while running does not move breakpoints of the loaded program', as
 
 test('shows the stages of the pipeline', async ({ page }) => {
   await page.getByLabel('Abrir un ejemplo').selectOption('07-lectura');
-  await page.getByLabel('Procesador').selectOption('pipeline');
+  await configure(page, 'Procesador', 'pipeline');
   await expect(button(page, 'Etapas')).toHaveAttribute('aria-pressed', 'true');
   for (let i = 0; i < 7; i++) await page.keyboard.press('Shift+F9');
   await expect(page.getByTestId('cycles')).toHaveText('7');
@@ -162,17 +163,17 @@ test('shows the stages of the pipeline', async ({ page }) => {
   await expect(page.getByTestId('r3')).toHaveText('0x0000002A');
   await expect(page.getByTestId('cycles')).toHaveText('43');
 
-  await page.getByLabel('Procesador').selectOption('pipeline-stalls');
+  await configure(page, 'Procesador', 'pipeline-stalls');
   await button(page, 'Ejecutar').click();
   await expect(page.getByTestId('cycles')).toHaveText('53');
 
-  await page.getByLabel('Procesador').selectOption('multicycle');
+  await configure(page, 'Procesador', 'multicycle');
   await expect(button(page, 'Etapas')).toHaveCount(0);
   await expect(page.locator('.viewport .diagram')).toBeVisible();
   await button(page, 'Ejecutar').click();
   await expect(page.getByTestId('cycles')).toHaveText('99');
   await button(page, 'Esquema').click();
-  await page.getByLabel('Procesador').selectOption('pipeline');
+  await configure(page, 'Procesador', 'pipeline');
   await expect(button(page, 'Etapas')).toHaveAttribute('aria-pressed', 'true');
 });
 
@@ -209,6 +210,7 @@ test('inspects memory and components', async ({ page }) => {
   await button(page, 'Ir').click();
   await expect(page.getByText('Escribe una dirección entre 0x0 y 0xFFFF.')).toBeVisible();
 
+  await button(page, 'Hardware').click();
   await page.getByRole('navigation').getByRole('button', { name: 'RAM', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'RAM', exact: true })).toBeVisible();
   await expect(page.locator('.history')).toContainText('Memoria 0x00000110: 0x00000000 → 0x00000010');
@@ -237,7 +239,7 @@ for (const [name, width, height] of [['desktop', 1440, 900], ['laptop', 1280, 72
   for (const view of ['3D', 'Esquema', 'Etapas']) {
   test(`fits and is accessible: ${name}, ${view}`, async ({ page }) => {
     await page.setViewportSize({ width, height });
-    if (view === 'Etapas') await page.getByLabel('Procesador').selectOption('pipeline');
+    if (view === 'Etapas') await configure(page, 'Procesador', 'pipeline');
     await button(page, view).click();
     if (view === '3D') await expect(page.locator('.canvas3d canvas')).toBeVisible();
     await button(page, 'Microfase').click();

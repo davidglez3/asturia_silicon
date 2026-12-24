@@ -1,6 +1,6 @@
 # Progreso
 
-**Fase actual:** 8, hardware avanzado. La fase 6 solo espera al despliegue, que el usuario ha aplazado.
+**Fase actual:** rediseño visual, con la dirección artística pendiente de validar por el usuario. Las once fases del simulador están completas; el despliegue sigue aplazado.
 
 ## 2026-12-24
 - Hecho: auditoría, 14 agentes, configuración local, propuesta de arquitectura, borrador de ISA, decisiones y roadmap.
@@ -58,6 +58,20 @@
 - Seis ejemplos nuevos. La web guarda un programa por arquitectura.
 - No se ha ejecutado la batería oficial `riscv-tests`, que necesita CSR.
 - Revisión independiente (junto con la fase 8): apta con correcciones, 0 hallazgos críticos. Los 12 (6 medios y 6 bajos) están corregidos o documentados; los de comportamiento, con pruebas.
+
+### Rediseño visual: fases A y B
+- Auditoría, referencias, moodboard, arquitectura gráfica y plan en `docs/visual/`. Ocho agentes nuevos.
+- Primera iteración de los prototipos, rechazada por el usuario. Segunda iteración: placa, chip, arquitectura, MOSFET planar, FinFET e interfaz. Falta su validación.
+- El motor no ha cambiado. Pruebas web: 156 unitarias y 65 de navegador, todas superadas.
+- Revisión independiente: gráfica apta con correcciones y técnica no apta. Lo corregido y lo pendiente está en `docs/visual/ROADMAP_VISUAL.md`. Sin segunda revisión.
+- Tercera iteración: placa micro-ATX con pistas, serigrafía y piezas revisadas frente a fotos de placas reales.
+
+### Cierre del primer entregable integral
+- Pruebas de concepto de Linux en v86, editor con archivos y ordenador completo en 3D (`docs/POC_RESULTADOS.md`). Ninguna está en la aplicación.
+- Dos auditorías independientes, con una segunda pasada tras corregir. Hallazgos y resultado final en `docs/audit/INFORME_ENTREGABLE_1.md`.
+- Línea base de rendimiento con datos en bruto (`docs/audit/BASELINE_RENDIMIENTO.md`).
+- Sin commit ni despliegue: esperan autorización.
+- Corregido un error anterior: reabrir un ejemplo mientras se cargaba podía dejarlo como modificado. Tiene prueba.
 
 ## Pendiente del usuario
 1. Importar el repositorio en Vercel (`docs/deployment/VERCEL.md`).

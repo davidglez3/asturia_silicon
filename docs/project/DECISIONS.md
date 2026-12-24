@@ -1,6 +1,6 @@
 # Decisiones
 
-Todas están **aceptadas** por el usuario (2026-12-24).
+ADR-001 a ADR-011 están **aceptadas** por el usuario (2026-12-24). ADR-012 a ADR-018 están **propuestas**: acompañan a [[ARQUITECTURA_INTEGRAL]]. Se han contrastado con las pruebas de concepto ([[POC_RESULTADOS]]) y esperan la aceptación del usuario.
 
 ## ADR-001 — Aislamiento y despliegue independiente
 - **Alternativas:** `sim.asturi.es` independiente; `asturi.es/silicon`; integración en el portfolio.
@@ -63,3 +63,47 @@ Todas están **aceptadas** por el usuario (2026-12-24).
 - **Alternativas:** otro par de procesadores; traducir RV32I a la ISA v1; un `trait` genérico.
 - **Justificación:** una sola implementación de etapas, riesgos, cachés e interrupciones, probada con las dos arquitecturas. Traducir ocultaría lo que se quiere enseñar.
 - **Consecuencias:** el bus gana cuatro líneas de habilitación de bytes, que solo se activan en RV32I. Las huellas de estado de la ISA v1 no cambian. `mret` se admite sin CSR para volver de una interrupción (`RV32I.md`).
+
+## ADR-012 — El motor educativo y la máquina virtual son dos motores
+- **Alternativas:** ampliar `silicon-core` hasta arrancar Linux; sustituirlo por un emulador.
+- **Decisión:** dos motores en workers distintos, sin estado compartido.
+- **Justificación:** el motor avanza por microfases y sus fallos son terminales. Linux necesita privilegios, traducción de direcciones, traps recuperables y mucha más velocidad (`AUDITORIA_INTEGRAL.md`, sección 11). Unirlos empeoraría los dos.
+- **Consecuencias:** la relación entre un programa de Linux y el hardware dibujado se explica, no se simula, y la interfaz debe decirlo.
+
+## ADR-013 — v86 primero; RISC-V con Linux, después
+- **Alternativas:** mini-rv32ima, semu, qemu-wasm, container2wasm.
+- **Decisión:** v86 tras una interfaz `VirtualMachine`. Un emulador RISC-V sería otra implementación de la misma interfaz.
+- **Justificación:** licencia BSD-2, madurez, pantalla, teclado y disco. RISC-V encaja mejor con lo que se enseña, pero exige más trabajo propio.
+- **Comprobado:** `poc/v86` arranca Linux en Chrome y Firefox, también con el servidor apagado.
+- **Consecuencias:** x86 de 32 bits; sin Windows moderno. Publicar una imagen obliga a publicar sus fuentes (`LICENCIAS.md`).
+
+## ADR-014 — Evento v2 con instrucción, origen y destino
+- **Alternativas:** seguir deduciéndolos en TypeScript; un segundo canal de eventos educativos.
+- **Decisión:** ampliar el evento actual y subir el protocolo a la versión 5, con las constantes de TypeScript generadas desde Rust.
+- **Justificación:** hoy la página deduce cables a partir del texto desensamblado. Esa deducción ya ha producido un dato falso: conexiones equivocadas en un `STORE` con forwarding, corregidas el 2026-12-24. Explicaciones y animaciones necesitan datos del motor.
+- **Consecuencias:** cambia el tamaño del evento y hay que medir su coste. Las huellas de estado no cambian.
+
+## ADR-015 — Geometría por código; GLB solo por excepción
+- **Alternativas:** modelos de Blender, bibliotecas CAD, KiCad.
+- **Decisión:** mantener la geometría generada. Un GLB entra solo si una pieza no se puede generar con calidad, con Meshopt y licencia registrada.
+- **Justificación:** medido con el ordenador completo: 5,4 KB gzip de código frente a 232 KB de GLB comprimido más unos 66 KB de cargadores, y sin ganar tiempo de carga.
+- **Consecuencias:** cada pieza cuesta trabajo de modelado en código; a cambio es paramétrica y no arrastra licencias.
+
+## ADR-016 — CodeMirror 6, IndexedDB y proyectos `.astur-silicon`
+- **Alternativas:** Monaco; OPFS; ZenFS o LightningFS.
+- **Decisión:** conservar CodeMirror, guardar en IndexedDB y exportar un ZIP con manifiesto, leído y escrito con `fflate`.
+- **Justificación:** 110 KB frente a 813 KB de descarga y 70 ms frente a 299 ms hasta poder escribir, medidos en `poc/editor`. Monaco no admite móviles y atrapa el tabulador. IndexedDB da transacciones; ZenFS es LGPL.
+- **Comprobado:** varios archivos, recarga, exportación y edición de RISC-V, C y Rust, en Chrome y Firefox.
+- **Consecuencias:** una dependencia nueva (`fflate`, MIT). OPFS se revisará para discos virtuales.
+
+## ADR-017 — Las explicaciones son datos validados contra los eventos
+- **Alternativas:** textos dentro de los componentes; texto generado por un modelo de lenguaje.
+- **Decisión:** plantillas en `content/`, comprobadas al compilar.
+- **Justificación:** es lo que impide explicar algo que el motor no hizo.
+- **Consecuencias:** depende de ADR-014; no se empieza antes.
+
+## ADR-018 — No se reorganiza el repositorio
+- **Alternativas:** crear las carpetas de la especificación; un paquete por subsistema.
+- **Decisión:** los subsistemas entran en la estructura actual, con reglas de dependencia. `tests/unit/architecture.test.ts` comprueba las que tienen código hoy: escena, motor e interfaz.
+- **Justificación:** la especificación pide no mover archivos sin necesidad, y la separación importante ya existe.
+- **Consecuencias:** si un subsistema gana un segundo consumidor, se extraerá entonces.

@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="es">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <link rel="icon" href="data:," />
+    <title>Prueba de concepto: ordenador completo</title>
+    <link rel="stylesheet" href="/src/style.css" />
+  </head>
+  <body>
+    <main>
+      <div id="view" class="canvas3d" data-testid="view"></div>
+      <aside>
+        <h1>Ordenador completo</h1>
+        <p class="note">Prueba de concepto. Modelo ilustrativo: solo la placa procede de la aplicación y aquí no hay ninguna simulación.</p>
+        <label>Separar piezas <input id="explode" type="range" min="0" max="100" value="0" /></label>
+        <div role="group" aria-label="Vistas" id="views"></div>
+        <div role="group" aria-label="Visibilidad"><button id="glass" aria-pressed="true">Panel de vidrio</button><button id="isolate" aria-pressed="false">Aislar pieza</button></div>
+        <ul id="list" aria-label="Piezas"></ul>
+        <section id="info" aria-live="polite"></section>
+      </aside>
+    </main>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

@@ -5,7 +5,8 @@ Simulador educativo de arquitectura de computadores: núcleo determinista en Rus
 ## Normas
 - `docs/project/ISOLATION.md` prevalece sobre `docs/project/SPEC.md`. Solo se trabaja dentro de `C:\Proyectos\asturia-silicon`.
 - El flujo UNED del `CLAUDE.md` global (PDF, `md_limpio`, `resumidor-uned`) no se aplica aquí.
-- Usa solo agentes `silicon-*`.
+- Usa solo los agentes de `.claude/agents/` que figuran como vigentes en `docs/project/AGENT_REGISTRY.md`.
+- `docs/project/SPEC_INTEGRAL.md` define el alcance actual y su orden por bloques; amplía `SPEC.md` y no anula `ISOLATION.md`.
 - Sin autorización expresa: ni commits, ni push, ni despliegues, ni DNS, ni cambios en herramientas globales (incluye `rustup target add`).
 - No avances de fase sin aprobación. Estado actual: `docs/project/PROGRESS.md`.
 

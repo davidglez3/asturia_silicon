@@ -73,7 +73,7 @@ La página envía comandos y el worker responde con estados compactos. El format
 
 ## Presentación
 
-- **3D:** geometría procedimental estilizada, renderizado bajo demanda, sin sombras ni postprocesado por defecto y carga diferida.
+- **3D:** geometría procedimental estilizada, renderizado bajo demanda, con sombras acumuladas y carga diferida.
 - **2D:** esquema accesible disponible desde el MVP; también es la alternativa cuando no hay WebGL2.
 - **Velocidad:** a baja velocidad se anima cada evento; a alta, se muestra actividad agregada, identificada como tal.
 

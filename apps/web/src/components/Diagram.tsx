@@ -1,20 +1,28 @@
 import type { ReactNode } from 'react';
-import { wiresOf, type Wire } from '../simulator/activity';
+import { forwardedIn, wiresOf, type Wire } from '../simulator/activity';
 import type { ComponentId } from '../simulator/components';
 import { level, registerName } from '../simulator/decode';
 import { count, hex, lines, word } from '../simulator/format';
 import { useSession, type Session } from '../simulator/session';
 
-interface PartProps {
+interface Props {
   session: Session;
+  /** A component has been selected. */
+  onInspect(): void;
+}
+
+interface PartProps extends Props {
   id: ComponentId;
   children: ReactNode;
 }
 
-function Part({ session, id, children }: PartProps) {
+function Part({ session, onInspect, id, children }: PartProps) {
   const selected = useSession(session, (state) => state.selected === id);
   const active = useSession(session, (state) => state.snapshot?.active.has(id) ?? false);
-  const select = () => session.select(id);
+  const select = () => {
+    session.select(id);
+    onInspect();
+  };
   return (
     <g
       className="part"
@@ -59,7 +67,7 @@ const WIRES: Record<Wire, string> = {
 };
 
 /** 2D diagram: an accessible alternative to the 3D scene, with the same data. */
-export function Diagram({ session }: { session: Session }) {
+export function Diagram({ session, onInspect }: Props) {
   const snapshot = useSession(session, (state) => state.snapshot);
   const base = useSession(session, (state) => state.base);
   const machine = snapshot?.machine;
@@ -74,7 +82,7 @@ export function Diagram({ session }: { session: Session }) {
   );
   const used = new Set(
     snapshot && !snapshot.aggregated
-      ? snapshot.recent.flatMap((event) => wiresOf(event, snapshot.executing, caches !== null))
+      ? snapshot.recent.flatMap((event) => wiresOf(event, snapshot.executing, caches !== null, forwardedIn(snapshot)))
       : [],
   );
   const bus = machine?.bus;
@@ -90,7 +98,7 @@ export function Diagram({ session }: { session: Session }) {
   return (
     <div className="diagram">
       <svg viewBox="0 0 900 450" role="group" aria-label="Esquema de la máquina">
-        <Part session={session} id="cpu">
+        <Part {...{ session, onInspect }} id="cpu">
           <Box x={15} y={15} w={455} h={350} title="CPU" />
         </Part>
         <g className="wires" aria-hidden="true">
@@ -98,20 +106,20 @@ export function Diagram({ session }: { session: Session }) {
             <path key={wire} d={WIRES[wire]} data-wire={wire} data-active={used.has(wire)} />
           ))}
         </g>
-        <Part session={session} id="cpu.pc">
+        <Part {...{ session, onInspect }} id="cpu.pc">
           <Box x={30} y={48} w={150} h={64} title="PC" />
           <text x={40} y={96}>{show(machine?.pc)}</text>
         </Part>
-        <Part session={session} id="cpu.ir">
+        <Part {...{ session, onInspect }} id="cpu.ir">
           <Box x={30} y={136} w={150} h={64} title="IR" />
           <text x={40} y={184}>{show(machine?.instructionRegister)}</text>
         </Part>
-        <Part session={session} id="cpu.control">
+        <Part {...{ session, onInspect }} id="cpu.control">
           <Box x={30} y={236} w={150} h={100} title="Control" />
           <text x={40} y={282}>{snapshot?.pipeline ? '5 etapas a la vez' : (last?.stage ?? '—')}</text>
           <text className="dim" x={40} y={306}>{last?.phase ?? ''}</text>
         </Part>
-        <Part session={session} id="cpu.regs">
+        <Part {...{ session, onInspect }} id="cpu.regs">
           <Box x={205} y={48} w={135} h={288} title={isRiscV ? `x${firstRegister} a x${firstRegister + 7}` : 'Registros'} />
           {machine?.registers.slice(firstRegister, firstRegister + 8).map((value, index) => (
             <text key={index} x={215} y={96 + index * 30}>
@@ -121,12 +129,12 @@ export function Diagram({ session }: { session: Session }) {
             </text>
           ))}
         </Part>
-        <Part session={session} id="cpu.alu">
+        <Part {...{ session, onInspect }} id="cpu.alu">
           <path d="M360 48 L460 78 V140 L360 170 V122 L374 109 L360 96 Z" />
           <text className="part-title" x={392} y={114}>ALU</text>
         </Part>
         {!isRiscV && (
-        <Part session={session} id="cpu.flags">
+        <Part {...{ session, onInspect }} id="cpu.flags">
           <Box x={360} y={206} w={100} h={64} title="Flags" />
           <text x={370} y={254}>
             {flags ? `${+flags.z}${+flags.n}${+flags.c}${+flags.v}` : '—'}
@@ -135,7 +143,7 @@ export function Diagram({ session }: { session: Session }) {
         </Part>
         )}
         {caches && (
-          <Part session={session} id="cpu.cache">
+          <Part {...{ session, onInspect }} id="cpu.cache">
             <Box x={350} y={280} w={110} h={56} title="Caché" />
             <text x={360} y={326}>
               <tspan className="dim">✓ </tspan>
@@ -143,17 +151,17 @@ export function Diagram({ session }: { session: Session }) {
             </text>
           </Part>
         )}
-        <Part session={session} id="bus.address">
+        <Part {...{ session, onInspect }} id="bus.address">
           <rect className="bus address" x={470} y={62} width={230} height={40} />
           <text x={482} y={54}>Direcciones</text>
           <text className="on-bus" x={482} y={88}>{bus ? lines(bus.address) : '—'}</text>
         </Part>
-        <Part session={session} id="bus.data">
+        <Part {...{ session, onInspect }} id="bus.data">
           <rect className="bus data" x={470} y={176} width={230} height={40} />
           <text x={482} y={168}>Datos</text>
           <text className="on-bus" x={482} y={202}>{bus ? lines(bus.data) : '—'}</text>
         </Part>
-        <Part session={session} id="bus.control">
+        <Part {...{ session, onInspect }} id="bus.control">
           <rect className="bus control" x={470} y={290} width={230} height={40} />
           <text x={482} y={282}>Control</text>
           <text className="on-bus" x={482} y={316}>
@@ -161,14 +169,14 @@ export function Diagram({ session }: { session: Session }) {
             {isRiscV && bus && `  BE=${lines(bus.byteEnables, 4).slice(0, 4).trim()}`}
           </text>
         </Part>
-        <Part session={session} id="ram">
+        <Part {...{ session, onInspect }} id="ram">
           <Box x={700} y={15} w={185} h={350} title="RAM" />
           <RamPreview session={session} />
         </Part>
         <g className="wires" aria-hidden="true">
           <path d="M585 330 V380" />
         </g>
-        <Part session={session} id="devices">
+        <Part {...{ session, onInspect }} id="devices">
           <Box x={485} y={380} w={400} h={60} title="Periféricos" />
           <text x={495} y={428}>
             <tspan className="dim">consola </tspan>
@@ -177,7 +185,7 @@ export function Diagram({ session }: { session: Session }) {
             {!devices ? '—' : devices.interrupts.returnTo !== null ? 'atendiendo' : devices.interrupts.pending.length > 0 ? 'pendiente' : 'no'}
           </text>
         </Part>
-        <Part session={session} id="clock">
+        <Part {...{ session, onInspect }} id="clock">
           <Box x={15} y={380} w={455} h={40} title="Reloj" />
           <text x={90} y={400}>
             {last ? `ciclo ${last.cycle} · ${last.phase}` : '—'}

@@ -219,6 +219,8 @@ export class Session {
         lineOf.set(address, line);
         if (!addressOf.has(line)) addressOf.set(line, address);
       }
+      // From here on, opening the same program again needs another load.
+      this.inFlight = null;
       this.set({ diagnostics, lineOf, addressOf, dirty: false, error: null });
       await this.sendBreakpoints();
       return isCurrent();

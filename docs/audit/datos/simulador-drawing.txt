@@ -1,0 +1,18 @@
+equipment                          {"cpu":"AMD Ryzen 7 5800H with Radeon Graphics","ramGiB":15.4,"windows":"10.0.26300","chrome":"158.0.8127.108","gpu":"ANGLE (AMD, AMD Radeon(TM) Graphics (0x00001638) Direct3D11 vs_5_0 ps_5_0, D3D11)"}
+camera: images per second          102.6
+camera: ms between images          {"mean":9.7,"median":9.9,"p95":11.4,"min":6.5,"max":13.7,"n":357}
+camera: ms, script                 {"mean":2.54,"median":2.5,"p95":2.9,"min":2,"max":3.6,"n":358}
+camera, waiting: images per second 60.7
+camera, waiting: ms between images {"mean":16.5,"median":16.7,"p95":17.3,"min":13.1,"max":20.6,"n":212}
+camera, waiting: ms, script        {"mean":1.48,"median":1.4,"p95":1.8,"min":1.1,"max":2.6,"n":213}
+camera, waiting: ms, script and card {"mean":10.85,"median":10.8,"p95":11.5,"min":9.8,"max":13,"n":213}
+running: images per second         30.8
+running: ms between images         {"mean":32.4,"median":32.3,"p95":34.7,"min":30,"max":37.9,"n":107}
+running: ms, script                {"mean":1.36,"median":1.3,"p95":2,"min":1.1,"max":2.7,"n":108}
+running, waiting: images per second 30.6
+running, waiting: ms between images {"mean":32.7,"median":32.8,"p95":34.5,"min":30.1,"max":35.6,"n":91}
+running, waiting: ms, script       {"mean":1.35,"median":1.3,"p95":1.7,"min":1.1,"max":3.1,"n":92}
+running, waiting: ms, script and card {"mean":11.09,"median":11.1,"p95":11.6,"min":10.5,"max":12.9,"n":92}
+MB: JavaScript, main thread        "13.4"
+MB: WASM memory                    1.19
+images drawn in 2 s of pause       0
