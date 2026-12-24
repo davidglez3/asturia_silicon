@@ -25,10 +25,11 @@
 - Probar en móviles reales, Firefox, Safari y con lectores de pantalla.
 
 ### Fase 6: en curso
-- Repositorio privado: `github.com/davidglez3/asturia_silicon`, con guion bajo. La carpeta local conserva el guion.
+- Repositorio público: `github.com/davidglez3/asturia_silicon`, con guion bajo. La carpeta local conserva el guion.
 - GitHub Actions comprueba Rust y la web en cada push y pull request. No despliega.
+- `npm audit` avisa de `tar`, que solo usa el instalador de `wasm-pack` para descargar su versión oficial. No llega a la web. No debe forzarse `tar` 8: rompe esa instalación.
 
 ## Decisiones pendientes del usuario
-1. Decidir si el repositorio será público y con qué licencia.
+1. Elegir la licencia del repositorio, que ya es público.
 2. Resolver el dominio `asturi.es`. Bloquea la publicación en `sim.asturi.es`.
 3. Autorizar el despliegue en Vercel.
