@@ -41,10 +41,10 @@ export function describeFault({ kind, detail }: Fault): string {
       return `el PC (${hex(detail)}) está fuera de la memoria`;
     case 'IllegalInstruction':
       return detail === 0
-        ? 'se ha intentado ejecutar memoria vacía; ¿falta un HALT?'
+        ? 'se ha intentado ejecutar memoria vacía; ¿falta detener el programa?'
         : `${hex(detail)} no es una instrucción válida`;
     case 'DataMisaligned':
-      return `la dirección ${hex(detail)} no es múltiplo de 4`;
+      return `la dirección ${hex(detail)} no es múltiplo del tamaño del dato`;
     case 'DataOutOfRange':
       return `la dirección ${hex(detail)} está fuera de la memoria`;
   }
@@ -96,7 +96,7 @@ export function describeEvent(event: SimulatorEvent): string {
     case 'result':
       return `Resultado de Execute: ${hex(event.result)}`;
     case 'register':
-      return `R${event.register}: ${hex(event.old)} → ${hex(event.new)}`;
+      return `${event.name}: ${hex(event.old)} → ${hex(event.new)}`;
     case 'flags':
       return `Flags: ${flagText(event.new)}`;
     case 'memory':
@@ -104,7 +104,7 @@ export function describeEvent(event: SimulatorEvent): string {
     case 'pc':
       return `PC: ${hex(event.old)} → ${hex(event.new)}`;
     case 'halted':
-      return 'HALT: la máquina se detiene';
+      return 'Fin del programa: la máquina se detiene';
     case 'faulted':
       return `Fallo: ${describeFault(event.fault)}`;
     case 'flagsComputed':

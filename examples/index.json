@@ -295,5 +295,128 @@
       },
       "stateHash": "232d537a135d83fb"
     }
+  },
+  {
+    "id": "rv-01-suma",
+    "isa": "rv32i",
+    "title": "Suma en RISC-V",
+    "objective": "Hacer la primera suma con RV32I.",
+    "result": "a2 vale 12.",
+    "explanation": "El resultado se escribe en a2 en Writeback, como en AsturIA v1, pero la suma no cambia ningún flag: RISC-V no tiene.",
+    "components": [
+      "cpu.regs",
+      "cpu.alu"
+    ],
+    "breakpointLines": [],
+    "expected": {
+      "registers": {
+        "x12": 12
+      },
+      "stateHash": "055bf696d4c8fc47"
+    }
+  },
+  {
+    "id": "rv-02-bytes",
+    "isa": "rv32i",
+    "title": "Longitud de una cadena",
+    "objective": "Leer la memoria byte a byte.",
+    "result": "a0 vale 8.",
+    "explanation": "lbu lee un solo byte. El bus sigue transportando la palabra entera, y las cuatro líneas BE indican qué byte interviene.",
+    "components": [
+      "bus.control",
+      "ram",
+      "cpu.regs"
+    ],
+    "breakpointLines": [],
+    "expected": {
+      "registers": {
+        "x10": 8
+      },
+      "stateHash": "c02d4a0209fb1111"
+    }
+  },
+  {
+    "id": "rv-03-maximo",
+    "isa": "rv32i",
+    "title": "Máximo con signo",
+    "objective": "Comparar sin flags.",
+    "result": "a0 vale 31 y a1, 0xFFFFFFF7: el mayor con signo y el mayor sin signo.",
+    "explanation": "blt y bltu comparan dos registros y saltan en la misma instrucción. El mismo dato da resultados distintos según se interprete con o sin signo.",
+    "components": [
+      "cpu.alu",
+      "cpu.regs"
+    ],
+    "breakpointLines": [],
+    "expected": {
+      "registers": {
+        "x10": 31,
+        "x11": 4294967287
+      },
+      "stateHash": "79aad91dac5fdf35"
+    }
+  },
+  {
+    "id": "rv-04-funcion",
+    "isa": "rv32i",
+    "title": "Función recursiva",
+    "objective": "Usar la pila y el convenio de llamadas.",
+    "result": "a0 vale 55, el décimo número de Fibonacci.",
+    "explanation": "Cada llamada guarda en la pila ra, la dirección de retorno, y los registros s que utiliza. Observa cómo sp baja y vuelve a subir.",
+    "components": [
+      "cpu.regs",
+      "ram",
+      "cpu.pc"
+    ],
+    "breakpointLines": [],
+    "expected": {
+      "registers": {
+        "x10": 55
+      },
+      "stateHash": "f714a29da0364518"
+    }
+  },
+  {
+    "id": "rv-05-ordenar",
+    "isa": "rv32i",
+    "title": "Ordenar una lista",
+    "objective": "Ordenar datos de 16 bits en la memoria.",
+    "result": "La lista queda ordenada: −300, −1, 2, 8, 150 y 1000.",
+    "explanation": "Ordenación por burbuja. lh lee 16 bits y extiende el signo; sh escribe solo esos dos bytes de la palabra.",
+    "components": [
+      "ram",
+      "bus.data",
+      "cpu.alu"
+    ],
+    "breakpointLines": [],
+    "expected": {
+      "memory": {
+        "80": 4294966996,
+        "84": 524290,
+        "88": 65536150
+      },
+      "stateHash": "08b9f90b3fadcb76"
+    }
+  },
+  {
+    "id": "rv-06-consola",
+    "isa": "rv32i",
+    "title": "Consola en RISC-V",
+    "objective": "Escribir un texto en la consola serie.",
+    "result": "La consola muestra «Hola, RISC-V».",
+    "explanation": "Los periféricos están al final de la memoria, así que se llega a ellos con una dirección negativa desde zero. El programa espera a que la consola quede libre antes de enviar cada carácter.",
+    "components": [
+      "devices",
+      "bus.data"
+    ],
+    "breakpointLines": [],
+    "devices": true,
+    "timing": true,
+    "expected": {
+      "registers": {
+        "x10": 0
+      },
+      "console": "Hola, RISC-V",
+      "stateHash": "fc24f6a8d7311bb8"
+    }
   }
 ]

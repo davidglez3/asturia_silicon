@@ -77,7 +77,7 @@ test('shows errors in the program and recovers', async ({ page }) => {
   await page.keyboard.type('MOV R1, #1\nLOAD R2, [R1]\nHALT');
   await page.keyboard.press('F10');
   await page.keyboard.press('F10');
-  await expect(status(page)).toHaveText('Fallo: la dirección 0x00000001 no es múltiplo de 4');
+  await expect(status(page)).toHaveText('Fallo: la dirección 0x00000001 no es múltiplo del tamaño del dato');
 });
 
 test('is usable with the keyboard only', async ({ page }) => {

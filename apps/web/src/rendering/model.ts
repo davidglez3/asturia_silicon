@@ -8,6 +8,7 @@ export type BusId = 'bus.address' | 'bus.data' | 'bus.control';
 /** Groups of cells: each one shows a bit, a line or a memory word. */
 export type CellsId = BusId | 'cpu.pc' | 'cpu.ir' | 'cpu.regs' | 'cpu.flags' | 'cpu.control' | 'cpu.cache' | 'clock' | 'ram' | 'devices';
 
+/** The registers of RV32I need more; they are added when they appear. */
 export const CELL_COUNT: Record<CellsId, number> = {
   'bus.address': 32,
   'bus.data': 32,
@@ -42,6 +43,7 @@ export function cells({ machine, memory, last, pipeline, caches, devices }: Snap
     'bus.control': [level(bus.control, 0), level(bus.control, 1)],
     'cpu.pc': bits(machine.pc),
     'cpu.ir': bits(machine.instructionRegister),
+    // 8 or 32 rows.
     'cpu.regs': machine.registers.flatMap(bits),
     'cpu.flags': [flags.z, flags.n, flags.c, flags.v].map((flag) => (flag ? '1' : '0')),
     // In the pipeline several stages hold an instruction at the same time.

@@ -265,3 +265,19 @@ pila:
 ";
     assert_eq!(run(source).registers()[10], 10);
 }
+
+#[test]
+fn an_executable_can_be_listed_and_assembled_again() {
+    let program = elf::load(ELF).unwrap();
+    let text = elf::listing(&program).unwrap();
+    assert!(text.contains("_start:") && text.contains(".zero"));
+    let again = assemble(&text);
+    assert_eq!(again.words, program.words);
+    assert_eq!(again.entry, program.entry);
+
+    let outside = Program {
+        entry: 1 << 20,
+        ..program
+    };
+    assert!(elf::listing(&outside).is_err());
+}

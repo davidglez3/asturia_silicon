@@ -41,14 +41,14 @@ const state = () => decodeState(last().state);
 function load(source: string) {
   const assembly = engine.execute({ type: 'assemble', source }) as Assembly;
   expect(assembly.diagnostics).toEqual([]);
-  engine.execute({ type: 'load', words: assembly.words });
+  engine.execute({ type: 'load', words: assembly.words, entry: 0 });
 }
 
 beforeEach(() => {
   clock = new FakeClock();
   messages = [];
   engine = new Engine(wasm, (message) => messages.push(message), clock);
-  engine.execute({ type: 'initialize', config: { ramSize: 65536, waitStates: 0, cpu: 'multicycle', cache: false } });
+  engine.execute({ type: 'initialize', config: { isa: 'v1', ramSize: 65536, waitStates: 0, cpu: 'multicycle', cache: false } });
 });
 
 describe('Engine', () => {
@@ -185,7 +185,7 @@ describe('Engine', () => {
 
   it('reports errors without losing the machine', () => {
     load('MOV R1, #3\nHALT');
-    const config = { ramSize: 65536, waitStates: 0, cpu: 'multicycle', cache: false } as const;
+    const config = { isa: 'v1', ramSize: 65536, waitStates: 0, cpu: 'multicycle', cache: false } as const;
     expect(() => engine.execute({ type: 'initialize', config: { ...config, ramSize: 7 } })).toThrow();
     expect(() => engine.execute({ type: 'initialize', config: { ...config, waitStates: 256 } })).toThrow();
     expect(() => engine.execute({ type: 'setSpeed', speed: 0 })).toThrow();

@@ -4,7 +4,7 @@
 pub mod encode;
 pub mod lab;
 
-use silicon_core::cpu::isa::Instruction;
+use silicon_asm::elf;
 use silicon_core::cpu::operation::Isa;
 use silicon_core::machine::Stage;
 use silicon_core::{Computer, Config, Machine, Pipeline};
@@ -13,15 +13,32 @@ use wasm_bindgen::prelude::*;
 /// Version of the numeric formats and of this interface.
 #[wasm_bindgen(js_name = protocolVersion)]
 pub fn protocol_version() -> u32 {
-    3
+    4
+}
+
+/// Instruction sets: 0 is ISA v1 and 1 is RV32I.
+fn isa(number: u8) -> Result<Isa, JsError> {
+    match number {
+        0 => Ok(Isa::V1),
+        1 => Ok(Isa::Rv32i),
+        _ => Err(JsError::new("arquitectura desconocida")),
+    }
 }
 
 /// Assembly text of a word, if it is a valid instruction.
 #[wasm_bindgen]
-pub fn disassemble(word: u32) -> Option<String> {
-    Instruction::decode(word)
-        .ok()
-        .map(|instruction| instruction.to_string())
+pub fn disassemble(set: u8, word: u32) -> Result<Option<String>, JsError> {
+    Ok(isa(set)?
+        .decode(word)
+        .map(|operation| operation.to_string()))
+}
+
+/// Assembly text of an ELF executable for RV32I.
+#[wasm_bindgen(js_name = listExecutable)]
+pub fn list_executable(file: &[u8]) -> Result<String, JsError> {
+    elf::load(file)
+        .and_then(|program| elf::listing(&program))
+        .map_err(JsError::new)
 }
 
 /// Error in the source text.
@@ -48,6 +65,12 @@ impl Assembly {
             .as_ref()
             .map(|program| program.words.clone())
             .unwrap_or_default()
+    }
+
+    /// Address of the first instruction.
+    #[wasm_bindgen(getter)]
+    pub fn entry(&self) -> u32 {
+        self.0.as_ref().map_or(0, |program| program.entry)
     }
 
     /// Pairs of address and source line.
@@ -79,10 +102,10 @@ impl Assembly {
     }
 }
 
-/// Assembles source text.
+/// Assembles source text for an instruction set.
 #[wasm_bindgen]
-pub fn assemble(source: &str) -> Assembly {
-    Assembly(silicon_asm::assemble(source))
+pub fn assemble(set: u8, source: &str) -> Result<Assembly, JsError> {
+    Ok(Assembly(silicon_asm::assemble_for(isa(set)?, source)))
 }
 
 /// Processor models.
@@ -118,6 +141,7 @@ impl Simulator {
     /// processor, 1 for the pipeline and 2 for the pipeline without forwarding.
     #[wasm_bindgen(constructor)]
     pub fn new(
+        set: u8,
         ram_size: u32,
         wait_states: u8,
         trace_capacity: usize,
@@ -126,7 +150,7 @@ impl Simulator {
         devices: bool,
     ) -> Result<Self, JsError> {
         let config = Config {
-            isa: Isa::V1,
+            isa: isa(set)?,
             ram_size,
             wait_states,
             cache,
@@ -140,10 +164,11 @@ impl Simulator {
         }))
     }
 
-    /// Replaces the program and resets.
+    /// Replaces the program and resets. `entry` is the address of its first
+    /// instruction.
     #[wasm_bindgen(js_name = loadProgram)]
-    pub fn load_program(&mut self, words: &[u32]) -> Result<(), JsError> {
-        Ok(self.get_mut().load_program(words)?)
+    pub fn load_program(&mut self, words: &[u32], entry: u32) -> Result<(), JsError> {
+        Ok(self.get_mut().load_image(words, entry)?)
     }
 
     /// Returns to the initial state.

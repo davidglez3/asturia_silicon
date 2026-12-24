@@ -1,5 +1,6 @@
 import {
   CPU_MODELS,
+  ISAS,
   type Assembly,
   type Command,
   type LabReply,
@@ -40,6 +41,8 @@ export interface Clock {
 /** Runs the machine in bounded bursts and publishes its state. */
 export class Engine {
   private machine: Wasm.Simulator | null = null;
+  /** Number of the instruction set. */
+  private isa = 0;
   private window: MemoryWindow = { address: 0, length: 256 };
   private speed: Speed = 2;
   private running = false;
@@ -61,6 +64,8 @@ export class Engine {
     switch (command.type) {
       case 'initialize': {
         const { ramSize, waitStates, cpu, cache } = command.config;
+        const isa = ISAS.indexOf(command.config.isa);
+        if (isa < 0) throw new RangeError('Arquitectura desconocida');
         if (!Number.isInteger(waitStates) || waitStates < 0 || waitStates > 255) {
           throw new RangeError('Los wait states deben estar entre 0 y 255');
         }
@@ -69,9 +74,10 @@ export class Engine {
         }
         const model = CPU_MODELS.indexOf(cpu);
         if (model < 0) throw new RangeError('Procesador desconocido');
-        const machine = new this.wasm.Simulator(ramSize, waitStates, EVENT_LIMIT, model, cache, true);
+        const machine = new this.wasm.Simulator(isa, ramSize, waitStates, EVENT_LIMIT, model, cache, true);
         this.machine?.free();
         this.machine = machine;
+        this.isa = isa;
         this.halt('paused');
         break;
       }
@@ -93,8 +99,10 @@ export class Engine {
       }
       case 'assemble':
         return this.assemble(command.source);
+      case 'listExecutable':
+        return { listing: this.wasm.listExecutable(command.file) };
       case 'load':
-        this.required().loadProgram(command.words);
+        this.required().loadProgram(command.words, command.entry);
         this.halt('paused');
         break;
       case 'reset':
@@ -159,13 +167,13 @@ export class Engine {
   }
 
   private assemble(source: string): Assembly {
-    const assembly = this.wasm.assemble(source);
+    const assembly = this.wasm.assemble(this.isa, source);
     const diagnostics = assembly.diagnostics.map((item) => {
       const { line, column, message } = item;
       item.free();
       return { line, column, message };
     });
-    const result = { words: assembly.words, lines: assembly.lines, diagnostics };
+    const result = { entry: assembly.entry, words: assembly.words, lines: assembly.lines, diagnostics };
     assembly.free();
     return result;
   }
@@ -239,7 +247,7 @@ export class Engine {
       events: machine.events(EVENT_LIMIT),
       memory: { address, bytes: machine.readMemory(address, length) },
       instruction: state[DECODED_WORD]
-        ? (this.wasm.disassemble(state[INSTRUCTION_WORD]!) ?? null)
+        ? (this.wasm.disassemble(this.isa, state[INSTRUCTION_WORD]!) ?? null)
         : null,
       pipeline: this.pipeline(machine),
       hardware: {
@@ -261,7 +269,7 @@ export class Engine {
       for (let at = start + CYCLE_HEADER; at < start + CYCLE_WORDS; at += STAGE_WORDS) {
         const word = cycles[at + 2]!;
         if (texts.has(word)) continue;
-        const text = this.wasm.disassemble(word);
+        const text = this.wasm.disassemble(this.isa, word);
         if (text) texts.set(word, text);
       }
     }

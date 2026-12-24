@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react';
 import { wiresOf, type Wire } from '../simulator/activity';
 import type { ComponentId } from '../simulator/components';
-import { level } from '../simulator/decode';
+import { level, registerName } from '../simulator/decode';
 import { count, hex, lines, word } from '../simulator/format';
 import { useSession, type Session } from '../simulator/session';
 
@@ -67,8 +67,10 @@ export function Diagram({ session }: { session: Session }) {
   const caches = snapshot?.caches ?? null;
   const devices = snapshot?.devices;
   // With a cache, what is read goes through it.
-  const wires = (Object.keys(WIRES) as Wire[]).filter((wire) =>
-    caches ? wire !== 'data-ir' : !wire.includes('cache'),
+  const wires = (Object.keys(WIRES) as Wire[]).filter(
+    (wire) =>
+      (caches ? wire !== 'data-ir' : !wire.includes('cache')) &&
+      (wire !== 'alu-flags' || machine?.isa !== 'rv32i'),
   );
   const used = new Set(
     snapshot && !snapshot.aggregated
@@ -79,6 +81,10 @@ export function Diagram({ session }: { session: Session }) {
   const show = (value: number | undefined) => (value === undefined ? '—' : hex(value));
   const control = bus && [level(bus.control, 0), level(bus.control, 1)];
   const flags = machine?.flags;
+  const isRiscV = machine?.isa === 'rv32i';
+  // Eight at a time: in RV32I, the group of the last one written.
+  const written = isRiscV ? (snapshot?.events.findLast((event) => event.kind === 'register')?.register ?? 10) : 0;
+  const firstRegister = written - (written % 8);
   const small = base === 'bin' ? 'dec' : base;
 
   return (
@@ -106,11 +112,12 @@ export function Diagram({ session }: { session: Session }) {
           <text className="dim" x={40} y={306}>{last?.phase ?? ''}</text>
         </Part>
         <Part session={session} id="cpu.regs">
-          <Box x={205} y={48} w={135} h={288} title="Registros" />
-          {machine?.registers.map((value, index) => (
+          <Box x={205} y={48} w={135} h={288} title={isRiscV ? `x${firstRegister} a x${firstRegister + 7}` : 'Registros'} />
+          {machine?.registers.slice(firstRegister, firstRegister + 8).map((value, index) => (
             <text key={index} x={215} y={96 + index * 30}>
-              <tspan className="dim">R{index} </tspan>
-              {word(value, small)}
+              <tspan className="dim">{registerName(machine.isa, firstRegister + index)} </tspan>
+              {/* Longer names leave no room for the prefix. */}
+              {isRiscV && small === 'hex' ? hex(value).slice(2) : word(value, small)}
             </text>
           ))}
         </Part>
@@ -118,6 +125,7 @@ export function Diagram({ session }: { session: Session }) {
           <path d="M360 48 L460 78 V140 L360 170 V122 L374 109 L360 96 Z" />
           <text className="part-title" x={392} y={114}>ALU</text>
         </Part>
+        {!isRiscV && (
         <Part session={session} id="cpu.flags">
           <Box x={360} y={206} w={100} h={64} title="Flags" />
           <text x={370} y={254}>
@@ -125,6 +133,7 @@ export function Diagram({ session }: { session: Session }) {
             <tspan className="dim"> ZNCV</tspan>
           </text>
         </Part>
+        )}
         {caches && (
           <Part session={session} id="cpu.cache">
             <Box x={350} y={280} w={110} h={56} title="Caché" />
@@ -149,6 +158,7 @@ export function Diagram({ session }: { session: Session }) {
           <text x={482} y={282}>Control</text>
           <text className="on-bus" x={482} y={316}>
             {control ? `RD=${control[0]}  WR=${control[1]}` : '—'}
+            {isRiscV && bus && `  BE=${lines(bus.byteEnables, 4).slice(0, 4).trim()}`}
           </text>
         </Part>
         <Part session={session} id="ram">

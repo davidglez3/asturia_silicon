@@ -59,6 +59,12 @@ export class SimulatorClient {
     return result;
   }
 
+  async listExecutable(file: Uint8Array): Promise<string> {
+    const result = await this.send({ type: 'listExecutable', file });
+    if (!result || !('listing' in result)) throw new Error('Respuesta inesperada del simulador');
+    return result.listing;
+  }
+
   dispose(): void {
     this.failure ??= 'El simulador está cerrado';
     this.rejectAll(this.failure);

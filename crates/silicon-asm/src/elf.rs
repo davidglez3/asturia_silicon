@@ -1,5 +1,9 @@
 //! Reading of ELF32 executables for RISC-V, as produced by GCC, Clang or rustc.
 
+use std::collections::BTreeSet;
+use std::fmt::Write;
+
+use silicon_core::cpu::rv32::Instruction;
 use silicon_core::machine::MAX_RAM_SIZE;
 
 use crate::Program;
@@ -96,4 +100,60 @@ pub fn load(file: &[u8]) -> Result<Program, &'static str> {
         words,
         lines: Vec::new(),
     })
+}
+
+/// Assembly text that assembles back to the same program. The error is an
+/// explanation for the user.
+pub fn listing(program: &Program) -> Result<String, &'static str> {
+    let Program { entry, words, .. } = program;
+    let end = 4 * words.len() as u32;
+    if !entry.is_multiple_of(4) || *entry >= end {
+        return Err("el punto de entrada del ELF está fuera del programa");
+    }
+    let target = |address: u32, word: u32| {
+        let offset = match Instruction::decode(word)? {
+            Instruction::Jal { offset, .. } | Instruction::Branch { offset, .. } => offset,
+            _ => return None,
+        };
+        let target = address.wrapping_add_signed(offset);
+        (target.is_multiple_of(4) && target < end).then_some(target)
+    };
+    let mut lines = (0u32..).step_by(4).zip(words.iter().copied()).peekable();
+    let labels: BTreeSet<u32> = lines
+        .clone()
+        .filter_map(|(address, word)| target(address, word))
+        .collect();
+    let is_labelled = |address: u32| address == *entry || labels.contains(&address);
+    let mut text = String::new();
+    while let Some((address, word)) = lines.next() {
+        if labels.contains(&address) {
+            let _ = writeln!(text, "L_{address:05x}:");
+        }
+        if address == *entry {
+            text.push_str("_start:\n");
+        }
+        text.push_str("        ");
+        if word == 0 {
+            let mut bytes = 4;
+            while lines
+                .next_if(|(address, word)| *word == 0 && !is_labelled(*address))
+                .is_some()
+            {
+                bytes += 4;
+            }
+            let _ = writeln!(text, ".zero {bytes}");
+            continue;
+        }
+        let _ = match (Instruction::decode(word), target(address, word)) {
+            (Some(instruction), Some(target)) => {
+                let shown = instruction.to_string();
+                // The offset is always the last operand.
+                let operands = shown.rsplit_once(' ').map_or("", |(before, _)| before);
+                writeln!(text, "{operands} L_{target:05x}")
+            }
+            (Some(instruction), None) => writeln!(text, "{instruction}"),
+            (None, _) => writeln!(text, ".word {word:#010x}"),
+        };
+    }
+    Ok(text)
 }

@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { describeEvent } from '../../src/simulator/format';
 import { EXAMPLES } from '../../src/simulator/examples';
@@ -19,6 +20,12 @@ async function start(storage: Storage | null = null) {
   expect(session.getState().phase).toBe('ready');
 }
 
+/** Opens an example of any architecture. */
+async function open(id: string) {
+  await session.setIsa(EXAMPLES.find((example) => example.id === id)!.isa);
+  await session.openExample(id);
+}
+
 const machine = () => session.getState().snapshot!.machine;
 const until = (stop: string) =>
   vi.waitFor(() => expect(session.getState()).toMatchObject({ running: false, stop }));
@@ -26,7 +33,7 @@ const until = (stop: string) =>
 afterEach(() => session.dispose());
 
 /** Programs that wait for a device execute another number of instructions. */
-const UNTIMED = EXAMPLES.map(({ id }) => id).filter((id) => !/^1[12]/.test(id));
+const UNTIMED = EXAMPLES.map(({ id }) => id).filter((id) => !/^1[12]|consola/.test(id));
 
 describe('Session', () => {
   it('loads the first example on start', async () => {
@@ -38,7 +45,7 @@ describe('Session', () => {
   it.each(EXAMPLES.map((example) => example.id))('runs example %s', async (id) => {
     await start();
     session.setSpeed('max');
-    await session.openExample(id);
+    await open(id);
     const stops = session.getState().breakpointLines.length * 5;
     for (let i = 0; i < stops; i++) {
       await session.run();
@@ -110,7 +117,7 @@ describe('Session', () => {
   it('keeps showing memory after reducing the RAM', async () => {
     await start();
     session.showMemory(60000);
-    await session.setConfig({ ramSize: 4096, waitStates: 0, cpu: 'multicycle', cache: false });
+    await session.setConfig({ isa: 'v1', ramSize: 4096, waitStates: 0, cpu: 'multicycle', cache: false });
     expect(session.getState().memoryAddress).toBe(4096 - 256);
     expect(session.getState().snapshot!.memory).toMatchObject({ address: 4096 - 256 });
     expect(session.getState().snapshot!.memory.bytes).toHaveLength(256);
@@ -141,7 +148,7 @@ describe('Session', () => {
   it.each(UNTIMED)('gets the same result in the pipeline: %s', async (id) => {
     await start();
     session.setSpeed('max');
-    await session.openExample(id);
+    await open(id);
     session.setBreakpointLines([]);
     await session.run();
     await until('halted');
@@ -307,7 +314,7 @@ describe('Session', () => {
   it('applies the configuration and keeps the program and breakpoints', async () => {
     await start();
     await session.openExample('10-breakpoint');
-    await session.setConfig({ ramSize: 4096, waitStates: 2, cpu: 'multicycle', cache: false });
+    await session.setConfig({ isa: 'v1', ramSize: 4096, waitStates: 2, cpu: 'multicycle', cache: false });
     expect(session.getState()).toMatchObject({ dirty: false, error: null });
     session.setSpeed('max');
     await session.run();
@@ -318,7 +325,7 @@ describe('Session', () => {
 
   it('reports a program that does not fit', async () => {
     await start();
-    await session.setConfig({ ramSize: 4096, waitStates: 0, cpu: 'multicycle', cache: false });
+    await session.setConfig({ isa: 'v1', ramSize: 4096, waitStates: 0, cpu: 'multicycle', cache: false });
     session.setSource('.org 4096\nHALT');
     expect(await session.load()).toBe(false);
     expect(session.getState().error).toMatch(/no cabe/);
@@ -387,5 +394,53 @@ describe('Session', () => {
     await start({ getItem: broken, setItem: broken });
     session.setSource('HALT');
     expect(session.getState().source).toBe('HALT');
+  });
+
+  it('keeps one program for each architecture', async () => {
+    const saved = new Map<string, string>();
+    const storage = {
+      getItem: (key: string) => saved.get(key) ?? null,
+      setItem: (key: string, value: string) => void saved.set(key, value),
+    };
+    await start(storage);
+    session.setSource('MOV R1, #9\nHALT');
+    session.select('cpu.flags');
+    await session.setIsa('rv32i');
+    expect(session.getState()).toMatchObject({ exampleId: 'rv-01-suma', dirty: false, selected: 'cpu' });
+    // An example of the other one cannot be opened.
+    await session.openExample('01-suma');
+    expect(session.getState().exampleId).toBe('rv-01-suma');
+    session.setSource('nop\n_start: li a0, 3\nebreak');
+    await session.step('instruction');
+    const { snapshot, lineOf } = session.getState();
+    expect(snapshot!.machine.registers[10]).toBe(3);
+    expect(snapshot!.instruction ?? 'none').toBe('none');
+    expect(lineOf.get(snapshot!.machine.current)).toBe(3);
+    await session.setIsa('v1');
+    expect(session.getState().source).toBe('MOV R1, #9\nHALT');
+    await session.setIsa('rv32i');
+    const later = new Session(() => new LocalWorker(), storage);
+    expect(later.getState()).toMatchObject({ source: 'nop\n_start: li a0, 3\nebreak' });
+    expect(later.getState().config.isa).toBe('rv32i');
+  });
+
+  it('opens executables and texts, and explains what it cannot open', async () => {
+    await start();
+    const elf = readFileSync(
+      new URL('../../../../crates/silicon-asm/tests/fixtures/rv32.elf', import.meta.url),
+    );
+    await session.openFile(new Uint8Array(elf));
+    let state = session.getState();
+    expect(state).toMatchObject({ dirty: false, diagnostics: [], error: null, exampleId: null });
+    expect(state.config.isa).toBe('rv32i');
+    expect(state.snapshot!.machine.pc).toBe(20);
+    await session.openFile(new TextEncoder().encode('li a0, 1\r\nebreak'));
+    expect(session.getState().source).toBe('li a0, 1\nebreak');
+    await session.openFile(new Uint8Array(elf.subarray(0, 60)));
+    state = session.getState();
+    expect(state.error).toMatch(/incompleto/);
+    expect(state.source).toBe('li a0, 1\nebreak');
+    await session.openFile(new Uint8Array([1, 0, 2]));
+    expect(session.getState().error).toMatch(/ni un ELF/);
   });
 });

@@ -51,6 +51,14 @@
 - Aplazado: DMA y otros buses (ADR-010).
 - Sin revisión independiente todavía.
 
+### Fase 11: RV32I
+- Juego RV32I completo en los dos procesadores, con caché, periféricos e interrupciones.
+- Ensamblador con sintaxis de GNU que produce los mismos bytes que LLVM en el programa de prueba, y lectura de ejecutables ELF.
+- Coincide con un intérprete independiente en 4.000 programas aleatorios.
+- Seis ejemplos nuevos. La web guarda un programa por arquitectura.
+- No se ha ejecutado la batería oficial `riscv-tests`, que necesita CSR.
+- Sin revisión independiente todavía.
+
 ## Pendiente del usuario
 1. Importar el repositorio en Vercel (`docs/deployment/VERCEL.md`).
 2. Resolver el dominio `asturi.es` y crear `sim.asturi.es`.

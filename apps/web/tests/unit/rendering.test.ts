@@ -205,4 +205,23 @@ describe('Board', () => {
     for (const listener of resources.values()) expect(listener).toHaveBeenCalledTimes(1);
     expect(board.scene.children).toHaveLength(0);
   });
+
+  it('shows 32 registers and no flags in RV32I', async () => {
+    await session.setIsa('rv32i');
+    await load('li t6, -1\nebreak');
+    await session.step('instruction');
+    const board = new Board();
+    board.setDetail('cpu');
+    board.update(snapshot());
+    const registers = board.parts.get('cpu.regs')!;
+    expect(registers.cells!.count).toBe(1024);
+    expect(registers.group.children.filter((child) => child instanceof InstancedMesh)).toHaveLength(1);
+    expect(board.isVisible('cpu.flags')).toBe(false);
+    expect(cells(snapshot())['cpu.regs'].slice(31 * 32)).toEqual(Array(32).fill('1'));
+    await session.setIsa('v1');
+    board.update(snapshot());
+    expect(board.parts.get('cpu.regs')!.cells!.count).toBe(256);
+    expect(board.isVisible('cpu.flags')).toBe(true);
+    board.dispose();
+  });
 });

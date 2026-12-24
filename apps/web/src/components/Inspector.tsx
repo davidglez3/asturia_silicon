@@ -1,5 +1,5 @@
 import { componentsOf, concerns, involved } from '../simulator/activity';
-import { COMPONENTS, PIPELINE_DESCRIPTIONS, RIGOR_TEXT, type ComponentId } from '../simulator/components';
+import { COMPONENTS, PIPELINE_DESCRIPTIONS, RIGOR_TEXT, RV32I_INFO, type ComponentId } from '../simulator/components';
 import { value, type Lines } from '../simulator/decode';
 import { bin, count, dec, describeEvent, hex, lines } from '../simulator/format';
 import { useSession, type Session, type Snapshot } from '../simulator/session';
@@ -19,7 +19,7 @@ function busReading(group: Lines, idle: string): Reading {
 
 function read(id: ComponentId, { machine, memory, last, recent, aggregated, pipeline, caches, devices }: Snapshot): Reading {
   const { bus, flags } = machine;
-  const status = { running: 'Operativa', halted: 'Detenida por HALT', faulted: 'Detenida por un fallo' };
+  const status = { running: 'Operativa', halted: 'Detenida: el programa ha terminado', faulted: 'Detenida por un fallo' };
   switch (id) {
     case 'clock':
       return { state: last ? `Ciclo ${count(last.cycle)}, microfase ${last.phase}` : 'Sin empezar' };
@@ -44,7 +44,7 @@ function read(id: ComponentId, { machine, memory, last, recent, aggregated, pipe
       }
       return { state: last ? `Etapa ${last.stage}` : 'Sin empezar' };
     case 'cpu.regs':
-      return { state: 'Ocho registros; consulta el panel Registros' };
+      return { state: `${machine.registers.length} registros; consulta el panel Registros` };
     case 'cpu.alu':
       if (aggregated) return { state: 'En uso' };
       return {
@@ -63,7 +63,11 @@ function read(id: ComponentId, { machine, memory, last, recent, aggregated, pipe
     case 'bus.data':
       return busReading(bus.data, 'Libre: todas las líneas en Z');
     case 'bus.control':
-      return { state: `RD, WR: ${lines({ low: reverse(bus.control.low), high: reverse(bus.control.high) }, 2)}` };
+      return {
+        state:
+          `RD, WR: ${lines({ low: reverse(bus.control.low), high: reverse(bus.control.high) }, 2)}` +
+          (machine.isa === 'rv32i' ? `; BE: ${lines(bus.byteEnables, 4)}` : ''),
+      };
     case 'cpu.cache': {
       if (!caches) return { state: 'No instalada: actívala en la barra superior' };
       const hits = caches.code.hits + caches.data.hits;
@@ -91,7 +95,8 @@ const reverse = (bits: number) => ((bits & 1) << 1) | ((bits >>> 1) & 1);
 export function Inspector({ session }: { session: Session }) {
   const id = useSession(session, (state) => state.selected);
   const snapshot = useSession(session, (state) => state.snapshot);
-  const info = COMPONENTS[id];
+  const isa = useSession(session, (state) => state.config.isa);
+  const info = { ...COMPONENTS[id], ...(isa === 'rv32i' && RV32I_INFO[id]) };
   const reading = snapshot && read(id, snapshot);
   const history = snapshot?.events.filter((event) => concerns(event, id)) ?? [];
   const last = history.at(-1);

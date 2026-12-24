@@ -10,6 +10,7 @@ export const readExample = (name: string) => readFileSync(new URL(name, examples
 
 export interface ExampleIndex {
   id: string;
+  isa?: 'rv32i';
   devices?: boolean;
   expected: { stateHash: string };
 }

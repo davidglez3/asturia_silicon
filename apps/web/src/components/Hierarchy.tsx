@@ -1,12 +1,12 @@
-import { COMPONENT_IDS, COMPONENTS, type ComponentId } from '../simulator/components';
+import { COMPONENT_IDS, COMPONENTS, isInstalled, type ComponentId } from '../simulator/components';
 import { useSession, type Session } from '../simulator/session';
 
 function Item({ session, id }: { session: Session; id: ComponentId }) {
   const selected = useSession(session, (state) => state.selected === id);
   const active = useSession(session, (state) => state.snapshot?.active.has(id) ?? false);
-  const cached = useSession(session, (state) => state.config.cache);
+  const { isa, cache } = useSession(session, (state) => state.config);
   const children = COMPONENT_IDS.filter(
-    (child) => COMPONENTS[child].parent === id && (cached || child !== 'cpu.cache'),
+    (child) => COMPONENTS[child].parent === id && isInstalled(child, isa, cache),
   );
   return (
     <li>

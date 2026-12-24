@@ -12,7 +12,7 @@ import {
 import { useEffect, useRef } from 'react';
 import type { Session, SessionState } from '../simulator/session';
 import { breakpointLines, breakpoints } from './breakpoints';
-import { assembly, highlighting } from './language';
+import { highlighting, languages } from './language';
 
 const setCurrentLine = StateEffect.define<number | null>();
 
@@ -46,7 +46,7 @@ export function Editor({ session }: { session: Session }) {
 
   // The editor owns the text while it is mounted; `documentId` remounts it.
   useEffect(() => {
-    const { source, breakpointLines: initial } = session.getState();
+    const { source, breakpointLines: initial, config } = session.getState();
     const view = new EditorView({
       parent: host.current!,
       state: EditorState.create({
@@ -56,7 +56,7 @@ export function Editor({ session }: { session: Session }) {
           lineNumbers(),
           history(),
           drawSelection(),
-          assembly,
+          languages[config.isa],
           highlighting,
           currentLine,
           // Tab is not captured, so that the keyboard can leave the editor.

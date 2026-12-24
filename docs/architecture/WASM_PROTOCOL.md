@@ -1,4 +1,4 @@
-# Protocolo WASM v2
+# Protocolo WASM v4
 
 Implementado en `crates/silicon-wasm/src/encode.rs`, `apps/web/src/workers/` y `apps/web/src/simulator/decode.ts`. Cambiar un formato exige subir la versión, que se comprueba al arrancar.
 
@@ -8,9 +8,10 @@ Cada petición lleva `version`, `id` y un comando; recibe un `reply` o un `error
 
 | Comando | Efecto |
 |---|---|
-| `initialize {ramSize, waitStates, cpu, cache}` | Crea la máquina, vacía y sin breakpoints |
-| `assemble {source}` | Devuelve palabras, líneas y diagnósticos. No toca la máquina |
-| `load {words}` | Sustituye el programa y reinicia |
+| `initialize {isa, ramSize, waitStates, cpu, cache}` | Crea la máquina, vacía y sin breakpoints |
+| `assemble {source}` | Devuelve punto de entrada, palabras, líneas y diagnósticos, según la arquitectura de la máquina. No la modifica |
+| `listExecutable {file}` | Convierte un ELF de RV32I en texto ensamblador |
+| `load {words, entry}` | Sustituye el programa y reinicia |
 | `reset`, `run`, `pause` | Control de ejecución |
 | `step {unit}` | Avanza una microfase, un ciclo o una instrucción |
 | `setSpeed {speed}` | Ciclos por segundo, o `max` |
@@ -24,21 +25,24 @@ El worker envía por iniciativa propia `ready` y `state`. Un `error` sin `id` es
 
 Hasta 10 ciclos por segundo se publica cada microfase. Por encima, se agrupan ciclos en cada actualización.
 
-## Estado: 38 palabras `u32`
+## Estado: 65 palabras `u32`
 
 | Índice | Contenido |
 |---|---|
-| 0–7 | R0–R7 |
+| 0–7 | R0–R7, o x0–x7 |
 | 8 | PC |
 | 9 | Flags: Z=8, N=4, C=2, V=1 |
 | 10, 11 | Situación y detalle: 0 en marcha, 1 detenida, 2–6 fallo en el orden de la ISA |
 | 12, 13 | Etapa (sin significado en el pipeline) y microfase siguientes, en el orden de la ISA |
 | 14, 15 | Registro de instrucción; 1 si ya está decodificado |
 | 16–17, 18–19 | Ciclos e instrucciones completadas, parte baja y alta |
-| 20–27 | Máscaras `low` y `high` de dirección, control, datos de la CPU y datos de la RAM |
+| 20–27 | Máscaras `low` y `high` de dirección, control, datos de la CPU y datos de la RAM o de un periférico |
 | 28 | Procesador: 0 multiciclo, 1 pipeline |
 | 29 | Dirección de la instrucción más antigua sin terminar |
 | 30–37 | Pipeline, en pares: ciclos esperando datos, ciclos esperando a la RAM, ciclos con el bus ocupado, instrucciones descartadas |
+| 38–39 | Máscaras de las cuatro líneas de habilitación de bytes; sin activar en la ISA v1 |
+| 40 | Número de registros: 8 o 32 |
+| 41–64 | x8–x31, o ceros |
 
 En las máscaras, un bit en ninguna es `Z` y en ambas es `X`. Control: línea 0, lectura; línea 1, escritura.
 
@@ -51,14 +55,14 @@ En las máscaras, un bit en ninguna es `Z` y en ambas es `X`. Control: línea 0,
 | 0 etapa iniciada | etapa |
 | 1 bus liberado | — |
 | 2 lectura, 3 escritura solicitada | dirección |
-| 4 datos activados | driver (0 CPU, 1 RAM), dato |
+| 4 datos activados | driver (0 CPU, 1 RAM, 2 periférico), dato |
 | 5 leída, 6 decodificada | palabra |
 | 7 resultado de la ALU | valor |
 | 8 registro | número, anterior, nuevo |
 | 9 flags | 0, anteriores, nuevos |
 | 10 memoria | dirección, anterior, nuevo |
 | 11 PC | 0, anterior, nuevo |
-| 12 `HALT` | — |
+| 12 fin del programa | — |
 | 13 fallo | código, detalle |
 | 14 etapa detenida | causa: 0 dato, 1 RAM, 2 bus |
 | 15 instrucciones descartadas | cantidad |

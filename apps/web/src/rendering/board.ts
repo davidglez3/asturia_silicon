@@ -20,7 +20,8 @@ import {
   type Material,
   type Object3D,
 } from 'three';
-import type { ComponentId } from '../simulator/components';
+import { isInstalled, type ComponentId } from '../simulator/components';
+import type { Isa } from '../workers/protocol';
 import type { Level } from '../simulator/decode';
 import type { Snapshot } from '../simulator/session';
 import {
@@ -92,7 +93,7 @@ export const LAYOUT: Record<Exclude<ComponentId, 'bus'>, BoxSpec> = {
   clock: { x: -3.7, z: 4.1, w: 2.4, d: 0.9, h: 0.25, y: FLOOR },
 };
 
-/** Columns and rows of each group of cells. */
+/** Columns and rows of each group of cells. In RV32I there are more registers. */
 const GRID: Record<CellsId, [columns: number, rows: number]> = {
   'bus.address': [1, 32],
   'bus.data': [1, 32],
@@ -140,6 +141,7 @@ export class Board {
   private detail: Detail = 'system';
   private isolated: ComponentId | null = null;
   private cached = false;
+  private isa: Isa = 'v1';
 
   constructor() {
     this.scene.background = new Color(0x0d1412);
@@ -194,8 +196,10 @@ export class Board {
 
   update(snapshot: Snapshot): void {
     const state = cells(snapshot);
-    if (this.cached !== (snapshot.caches !== null)) {
-      this.cached = !this.cached;
+    const cached = snapshot.caches !== null;
+    if (this.cached !== cached || this.isa !== snapshot.machine.isa) {
+      this.cached = cached;
+      this.isa = snapshot.machine.isa;
       this.updateVisibility();
     }
     for (const id of Object.keys(state) as CellsId[]) this.showCells(id, state[id]);
@@ -274,7 +278,7 @@ export class Board {
     const inside = this.detail === 'cpu' || (this.isolated !== null && isInsideCpu(this.isolated));
     for (const [id, { group }] of this.parts) {
       const allowed = this.isolated === null || shownWhenIsolated(id, this.isolated);
-      const installed = id !== 'cpu.cache' || this.cached;
+      const installed = isInstalled(id, this.isa, this.cached);
       group.visible = allowed && installed && (inside || !isInsideCpu(id));
     }
     this.lid.visible = !inside && this.isVisible('cpu');
@@ -295,11 +299,7 @@ export class Board {
 
     let instanced: InstancedMesh | null = null;
     if (id in CELL_COUNT) {
-      const cellsId = id as CellsId;
-      instanced = new InstancedMesh(this.unit, new MeshBasicMaterial(), CELL_COUNT[cellsId]);
-      instanced.userData.component = id;
-      // Instances move within the body, which is always in the same place.
-      instanced.frustumCulled = false;
+      instanced = this.createCells(id, CELL_COUNT[id as CellsId]);
       group.add(instanced);
     }
     this.parts.set(id, { group, body, outline: group.children[1] as LineSegments, cells: instanced });
@@ -307,6 +307,28 @@ export class Board {
     if (instanced) {
       this.showCells(id as CellsId, Array<Level>(instanced.count).fill('Z'));
     }
+  }
+
+  private createCells(id: ComponentId, count: number): InstancedMesh {
+    const mesh = new InstancedMesh(this.unit, new MeshBasicMaterial(), count);
+    mesh.userData.component = id;
+    // Instances move within the body, which is always in the same place.
+    mesh.frustumCulled = false;
+    return mesh;
+  }
+
+  /** The cells of a part, replaced if there are not as many as needed. */
+  private cellsOf(id: CellsId, count: number): InstancedMesh {
+    const part = this.parts.get(id)!;
+    const current = part.cells!;
+    if (current.count === count) return current;
+    const mesh = this.createCells(id, count);
+    part.group.remove(current);
+    (current.material as Material).dispose();
+    current.dispose();
+    part.group.add(mesh);
+    part.cells = mesh;
+    return mesh;
   }
 
   private outline(body: Mesh, id: ComponentId): LineSegments {
@@ -358,9 +380,10 @@ export class Board {
     const key = state.join('');
     if (this.shown.get(id) === key) return;
     this.shown.set(id, key);
-    const mesh = this.parts.get(id)!.cells!;
+    const mesh = this.cellsOf(id, state.length);
     const { x, z, w, d, h, y = 0 } = LAYOUT[id];
-    const [columns, rows] = GRID[id];
+    const [columns] = GRID[id];
+    const rows = state.length / columns;
     const isBus = id.startsWith('bus.');
     const [cellW, cellD] = [(w * (isBus ? 1 : 0.86)) / columns, (d * 0.86) / rows];
     const height = isBus ? 0.12 : 0.16;

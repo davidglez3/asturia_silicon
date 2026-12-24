@@ -2,6 +2,7 @@ import { useSyncExternalStore } from 'react';
 import type {
   Command,
   Diagnostic,
+  Isa,
   LabKind,
   LabReply,
   MachineConfig,
@@ -85,7 +86,15 @@ export interface Storage {
   setItem(key: string, value: string): void;
 }
 
-const STORAGE_KEY = 'asturia-silicon:program';
+/** The program of each architecture, and the last one used. */
+const STORAGE_KEYS: Record<Isa, string> = {
+  v1: 'asturia-silicon:program',
+  rv32i: 'asturia-silicon:program-rv32i',
+};
+const ISA_KEY = 'asturia-silicon:isa';
+const MAX_FILE = 4 * 1024 * 1024;
+
+const firstExample = (isa: Isa) => EXAMPLES.find((example) => example.isa === isa)!;
 
 export class Session {
   private state: SessionState;
@@ -104,8 +113,9 @@ export class Session {
     private readonly createWorker: () => WorkerLike,
     private readonly storage: Storage | null = null,
   ) {
-    const example = EXAMPLES[0]!;
-    const saved = this.restore();
+    const isa: Isa = this.stored(ISA_KEY) === 'rv32i' ? 'rv32i' : 'v1';
+    const example = firstExample(isa);
+    const saved = this.stored(STORAGE_KEYS[isa]);
     this.state = {
       phase: 'loading',
       error: null,
@@ -121,7 +131,7 @@ export class Session {
       running: false,
       stop: null,
       speed: 2,
-      config: { ramSize: 65536, waitStates: 0, cpu: 'multicycle', cache: false },
+      config: { isa, ramSize: 65536, waitStates: 0, cpu: 'multicycle', cache: false },
       memoryAddress: 0,
       selected: 'cpu',
       base: 'hex',
@@ -191,13 +201,13 @@ export class Session {
     const isCurrent = () =>
       this.client === client && ticket === this.loads && source === this.state.source;
     try {
-      const { words, lines, diagnostics } = await client.assemble(source);
+      const { entry, words, lines, diagnostics } = await client.assemble(source);
       if (!isCurrent()) return false;
       if (diagnostics.length > 0) {
         this.set({ diagnostics, error: null });
         return false;
       }
-      await client.send({ type: 'load', words });
+      await client.send({ type: 'load', words, entry });
       if (!isCurrent()) return false;
       const lineOf = new Map<number, number>();
       const addressOf = new Map<number, number>();
@@ -256,14 +266,60 @@ export class Session {
     await this.load();
   }
 
+  /** Changes the instruction set, and the program with it. */
+  async setIsa(isa: Isa): Promise<void> {
+    const { config, documentId } = this.state;
+    if (isa === config.isa) return;
+    const example = firstExample(isa);
+    const saved = this.stored(STORAGE_KEYS[isa]);
+    this.set({
+      source: saved ?? example.source,
+      exampleId: saved === null ? example.id : null,
+      documentId: documentId + 1,
+      breakpointLines: [],
+      diagnostics: [],
+      // It may not exist in the other one.
+      selected: 'cpu',
+    });
+    this.store(ISA_KEY, isa);
+    await this.setConfig({ ...config, isa });
+  }
+
+  /** Opens a text, or an ELF executable, which is shown as assembly text. */
+  async openFile(file: Uint8Array): Promise<void> {
+    const { config, documentId } = this.state;
+    const isExecutable = file[0] === 0x7f && file[1] === 0x45 && file[2] === 0x4c && file[3] === 0x46;
+    let source: string;
+    try {
+      if (file.length > MAX_FILE) throw new Error('El archivo supera 4 MiB');
+      if (!isExecutable && file.includes(0)) throw new Error('El archivo no es de texto ni un ELF');
+      if (isExecutable && !this.client) throw new Error('El simulador no está disponible');
+      source = isExecutable
+        ? await this.client!.listExecutable(file)
+        : new TextDecoder().decode(file).replaceAll('\r\n', '\n');
+    } catch (error) {
+      this.report(error);
+      return;
+    }
+    const isa = isExecutable ? 'rv32i' : config.isa;
+    this.set({
+      source,
+      exampleId: null,
+      documentId: documentId + 1,
+      breakpointLines: [],
+      dirty: true,
+      diagnostics: [],
+    });
+    this.store(STORAGE_KEYS[isa], source);
+    this.store(ISA_KEY, isa);
+    if (isa === config.isa) await this.load();
+    else await this.setConfig({ ...config, isa });
+  }
+
   setSource(source: string): void {
     if (source === this.state.source) return;
     this.set({ source, dirty: true, diagnostics: [] });
-    try {
-      this.storage?.setItem(STORAGE_KEY, source);
-    } catch {
-      // Saving is optional: storage can be full or disabled.
-    }
+    this.store(STORAGE_KEYS[this.state.config.isa], source);
   }
 
   setBreakpointLines(breakpointLines: number[]): void {
@@ -273,7 +329,7 @@ export class Session {
 
   async openExample(id: string): Promise<void> {
     const example = EXAMPLES.find((item) => item.id === id);
-    if (!example) return;
+    if (!example || example.isa !== this.state.config.isa) return;
     this.set({
       source: example.source,
       exampleId: id,
@@ -349,7 +405,7 @@ export class Session {
 
   private receive(message: StateMessage): void {
     const machine = decodeState(message.state);
-    const events = decodeEvents(message.events);
+    const events = decodeEvents(message.events, machine.isa);
     const { speed } = this.state;
     const aggregated = message.running && (speed === 'max' || speed > MAX_PHASE_SPEED);
     const cycles = message.pipeline ? decodeCycles(message.pipeline.cycles) : [];
@@ -385,11 +441,19 @@ export class Session {
     });
   }
 
-  private restore(): string | null {
+  private stored(key: string): string | null {
     try {
-      return this.storage?.getItem(STORAGE_KEY) ?? null;
+      return this.storage?.getItem(key) ?? null;
     } catch {
       return null;
+    }
+  }
+
+  private store(key: string, value: string): void {
+    try {
+      this.storage?.setItem(key, value);
+    } catch {
+      // Saving is optional: storage can be full or disabled.
     }
   }
 

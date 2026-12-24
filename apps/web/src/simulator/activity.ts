@@ -110,7 +110,8 @@ export function wiresOf(event: SimulatorEvent, instruction: string | null, cache
       return ['ir-control'];
     case 'result':
       // A register after the destination, or MOVHI, which keeps half of its own.
-      return /,.*R\d|^MOVHI/.test(instruction ?? '') ? ['registers-alu'] : [];
+      // In RV32I, all but those that only use the PC or an immediate.
+      return /,.*R\d|^MOVHI|^(?!lui|auipc|jal\b)[a-z]/.test(instruction ?? '') ? ['registers-alu'] : [];
     case 'flags':
       return event.during === 'Execute' ? ['registers-alu', 'alu-flags'] : ['alu-flags'];
     case 'flagsComputed':

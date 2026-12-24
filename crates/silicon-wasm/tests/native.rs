@@ -1,11 +1,17 @@
 //! Checks of the numeric formats that do not need a browser.
 
-use silicon_wasm::encode::EVENT_WORDS;
-use silicon_wasm::{Simulator, assemble, disassemble};
+use silicon_wasm::encode::{EVENT_WORDS, STATE_WORDS};
+use silicon_wasm::{Assembly, Simulator, assemble, disassemble};
+
+fn asm(source: &str) -> Assembly {
+    assemble(0, source).ok().unwrap()
+}
 
 fn simulator(source: &str) -> Simulator {
-    let mut s = Simulator::new(1024, 0, 100, 0, false, false).ok().unwrap();
-    s.load_program(&assemble(source).words()).ok().unwrap();
+    let mut s = Simulator::new(0, 1024, 0, 100, 0, false, false)
+        .ok()
+        .unwrap();
+    s.load_program(&asm(source).words(), 0).ok().unwrap();
     s
 }
 
@@ -19,8 +25,8 @@ fn state_layout() {
     }
     s.step_phase();
     let state = s.state();
-    assert_eq!(state.len(), 38);
-    assert_eq!(state[28..], [0, 8, 0, 0, 0, 0, 0, 0, 0, 0]);
+    assert_eq!(state.len(), STATE_WORDS);
+    assert_eq!(state[28..38], [0, 8, 0, 0, 0, 0, 0, 0, 0, 0]);
     assert!(s.pipeline().is_empty());
     assert_eq!(state[7..10], [9, 8, 0b1010]); // R7, PC and Z+C.
     assert_eq!(state[10..14], [0, 0, 3, 1]); // Running; Memory, before Settle.
@@ -46,17 +52,19 @@ fn events_are_the_most_recent() {
 
 #[test]
 fn pipeline_layout() {
-    let mut s = Simulator::new(1024, 0, 100, 1, false, false).ok().unwrap();
-    let program = assemble("LOAD R1, [R0 + #64]\nADD R2, R1, R1\nHALT");
-    s.load_program(&program.words()).ok().unwrap();
+    let mut s = Simulator::new(0, 1024, 0, 100, 1, false, false)
+        .ok()
+        .unwrap();
+    let program = asm("LOAD R1, [R0 + #64]\nADD R2, R1, R1\nHALT");
+    s.load_program(&program.words(), 0).ok().unwrap();
     for _ in 0..5 {
         s.step_cycle();
     }
     let state = s.state();
-    assert_eq!(state.len(), 38);
+    assert_eq!(state.len(), STATE_WORDS);
     // The PC is ahead of the ADD, the next one to finish. One data stall, one
     // bus conflict and the fetch after HALT, not decoded yet.
-    assert_eq!(state[28..], [1, 4, 1, 0, 0, 0, 1, 0, 0, 0]);
+    assert_eq!(state[28..38], [1, 4, 1, 0, 0, 0, 1, 0, 0, 0]);
     let cycles = s.pipeline();
     assert_eq!(cycles.len(), 5 * 23);
     let last = &cycles[4 * 23..];
@@ -88,13 +96,16 @@ fn memory_reads_are_clipped() {
 
 #[test]
 fn assembly_reports_errors() {
-    let bad = assemble("NOP\nMOV R9, #1");
+    let bad = asm("NOP\nMOV R9, #1");
     assert!(bad.words().is_empty() && bad.lines().is_empty());
     let errors = bad.diagnostics();
     assert_eq!((errors.len(), errors[0].line, errors[0].column), (1, 2, 5));
-    assert_eq!(assemble("NOP").lines(), [0, 1]);
-    assert_eq!(disassemble(0x0C81_0005).as_deref(), Some("MOV R1, #5"));
-    assert_eq!(disassemble(0), None);
+    assert_eq!(asm("NOP").lines(), [0, 1]);
+    assert_eq!(
+        disassemble(0, 0x0C81_0005).ok().unwrap().as_deref(),
+        Some("MOV R1, #5")
+    );
+    assert_eq!(disassemble(0, 0).ok().unwrap(), None);
 }
 
 #[test]
@@ -120,12 +131,12 @@ fn lab_layout() {
 
 #[test]
 fn hardware_layout() {
-    let program = assemble(
+    let program = asm(
         "MOV R1, #65\nSTORE R1, [R0 - #256]\nSTORE R1, [R0 - #2044]\n\
          LOAD R2, [R0 + #64]\nLOAD R3, [R0 + #68]\nMOV R4, #7\nSTORE R4, [R0 - #240]\nHALT",
     );
-    let mut s = Simulator::new(1024, 0, 100, 0, true, true).ok().unwrap();
-    s.load_program(&program.words()).ok().unwrap();
+    let mut s = Simulator::new(0, 1024, 0, 100, 0, true, true).ok().unwrap();
+    s.load_program(&program.words(), 0).ok().unwrap();
     s.type_character(b'x');
     s.run(1000);
     let caches = s.caches();
@@ -144,6 +155,36 @@ fn hardware_layout() {
     assert_eq!(s.screen().len(), 256);
     assert_eq!(s.screen()[1], 65);
 
-    let s = Simulator::new(1024, 0, 100, 0, false, false).ok().unwrap();
+    let s = Simulator::new(0, 1024, 0, 100, 0, false, false)
+        .ok()
+        .unwrap();
     assert!(s.caches().is_empty() && s.devices().is_empty() && s.screen().is_empty());
+}
+
+#[test]
+fn rv32_layout() {
+    let program = assemble(1, "nop\n_start: li t6, -1\nsb t6, 65(zero)\nebreak")
+        .ok()
+        .unwrap();
+    assert_eq!(program.entry(), 4);
+    let mut s = Simulator::new(1, 1024, 0, 100, 0, false, false)
+        .ok()
+        .unwrap();
+    s.load_program(&program.words(), program.entry())
+        .ok()
+        .unwrap();
+    assert_eq!(s.state()[8], 4);
+    s.step_instruction();
+    for _ in 0..3 {
+        s.step_cycle();
+    }
+    s.step_phase();
+    let state = s.state();
+    assert_eq!(state.len(), STATE_WORDS);
+    // Only the second byte takes part, and only its lines are driven.
+    assert_eq!(state[38..41], [0b1101, 0b0010, 32]);
+    assert_eq!(state[24..26], [0, 0xFF00]);
+    assert_eq!(state[64], u32::MAX);
+    let text = disassemble(1, program.words()[1]).ok().unwrap();
+    assert_eq!(text.as_deref(), Some("addi t6, zero, -1"));
 }

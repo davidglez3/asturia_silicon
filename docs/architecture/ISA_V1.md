@@ -1,6 +1,6 @@
 # ISA v1
 
-Arquitectura educativa propia de 32 bits. No es RISC-V. Categoría: simulación lógica exacta respecto a este documento; el recuento de ciclos es un modelo temporal digital.
+Arquitectura educativa propia de 32 bits. No es RISC-V, que tiene su propio documento (`RV32I.md`). Categoría: simulación lógica exacta respecto a este documento; el recuento de ciclos es un modelo temporal digital.
 
 ## 1. Estado visible
 

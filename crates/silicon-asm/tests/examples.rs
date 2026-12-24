@@ -1,6 +1,7 @@
 //! Every published example must produce its documented result.
 
 use serde_json::Value;
+use silicon_core::cpu::operation::Isa;
 use silicon_core::{Computer, Config, Machine, Pipeline, Status, StopReason};
 
 #[test]
@@ -9,16 +10,26 @@ fn examples_produce_the_documented_result() {
     let read = |name: &str| std::fs::read_to_string(format!("{dir}{name}")).unwrap();
     let index: Value = serde_json::from_str(&read("index.json")).unwrap();
     let examples = index.as_array().unwrap();
-    assert_eq!(examples.len(), 14);
+    assert_eq!(examples.len(), 20);
 
     for example in examples {
         let id = example["id"].as_str().unwrap();
+        let isa = match example["isa"].as_str() {
+            Some("rv32i") => Isa::Rv32i,
+            _ => Isa::V1,
+        };
         let config = Config {
+            isa,
             devices: example["devices"].as_bool().unwrap_or(false),
             ..Config::default()
         };
-        let program = silicon_asm::assemble(&read(&format!("{id}.asm"))).unwrap();
-        let mut m = Machine::new(config, &program.words).unwrap();
+        let program = match isa {
+            Isa::V1 => silicon_asm::assemble(&read(&format!("{id}.asm"))),
+            Isa::Rv32i => silicon_asm::assemble_for(isa, &read(&format!("{id}.s"))),
+        }
+        .unwrap();
+        let mut m = Machine::new(config, &[]).unwrap();
+        m.load_image(&program.words, program.entry).unwrap();
 
         let lines = example["breakpointLines"].as_array().unwrap();
         for line in lines {
@@ -69,7 +80,8 @@ fn examples_produce_the_documented_result() {
         let timing = example["timing"].as_bool().unwrap_or(false);
         for (forwarding, cache) in [(true, false), (false, false), (true, true)] {
             let config = Config { cache, ..config };
-            let mut p = Pipeline::new(config, forwarding, &program.words).unwrap();
+            let mut p = Pipeline::new(config, forwarding, &[]).unwrap();
+            p.load_image(&program.words, program.entry).unwrap();
             assert_eq!(p.run(100_000), StopReason::Halted, "{id}");
             assert_eq!(p.status(), Status::Halted, "{id}");
             assert_eq!(p.registers(), m.registers(), "{id}");

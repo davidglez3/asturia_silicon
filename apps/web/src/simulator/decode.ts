@@ -1,5 +1,7 @@
 /** Decoding of the numeric formats produced by `crates/silicon-wasm/src/encode.rs`. */
 
+import type { Isa } from '../workers/protocol';
+
 export const STAGES = ['Fetch', 'Decode', 'Execute', 'Memory', 'Writeback'] as const;
 export const PHASES = ['Drive', 'Settle', 'Latch'] as const;
 export type Stage = (typeof STAGES)[number];
@@ -42,7 +44,16 @@ export interface PipelineTotals {
   flushed: number;
 }
 
+/** Names of the RISC-V registers in the standard calling convention. */
+const ABI_NAMES =
+  'zero ra sp gp tp t0 t1 t2 s0 s1 a0 a1 a2 a3 a4 a5 a6 a7 s2 s3 s4 s5 s6 s7 s8 s9 s10 s11 t3 t4 t5 t6'.split(' ');
+
+export const registerName = (isa: Isa, index: number): string =>
+  isa === 'v1' ? `R${index}` : ABI_NAMES[index]!;
+
 export interface MachineState {
+  isa: Isa;
+  /** 8, or 32 in RV32I. */
   registers: number[];
   /** Address of the next fetch. */
   pc: number;
@@ -58,7 +69,7 @@ export interface MachineState {
   decoded: boolean;
   cycles: number;
   retired: number;
-  bus: { address: Lines; control: Lines; cpuData: Lines; ramData: Lines; data: Lines };
+  bus: { address: Lines; control: Lines; byteEnables: Lines; cpuData: Lines; ramData: Lines; data: Lines };
   /** Only in the pipeline. */
   totals: PipelineTotals | null;
 }
@@ -71,7 +82,7 @@ const FAULTS: FaultKind[] = [
   'DataOutOfRange',
 ];
 
-export const STATE_WORDS = 38;
+export const STATE_WORDS = 65;
 export const EVENT_WORDS = 8;
 
 const wide = (low: number, high: number) => high * 2 ** 32 + low;
@@ -94,8 +105,10 @@ export function decodeState(words: Uint32Array): MachineState {
   const cpuData = lines(24);
   const ramData = lines(26);
   const pipelined = at(28) === 1;
+  const registerCount = at(40);
   return {
-    registers: Array.from(words.subarray(0, 8)),
+    isa: registerCount === 8 ? 'v1' : 'rv32i',
+    registers: [...words.subarray(0, 8), ...words.subarray(41, 33 + registerCount)],
     pc: at(8),
     current: at(29),
     flags: decodeFlags(at(9)),
@@ -110,6 +123,7 @@ export function decodeState(words: Uint32Array): MachineState {
     bus: {
       address: lines(20),
       control: lines(22),
+      byteEnables: lines(38),
       cpuData,
       ramData,
       data: {
@@ -163,7 +177,7 @@ export type EventBody =
   | { kind: 'fetched'; word: number }
   | { kind: 'decoded'; word: number }
   | { kind: 'result'; result: number }
-  | { kind: 'register'; register: number; old: number; new: number }
+  | { kind: 'register'; register: number; name: string; old: number; new: number }
   | { kind: 'flags'; old: Flags; new: Flags }
   | { kind: 'memory'; address: number; old: number; new: number }
   | { kind: 'pc'; old: number; new: number }
@@ -190,7 +204,7 @@ export type SimulatorEvent = {
   phase: Phase;
 } & EventBody;
 
-function decodeBody(kind: number, a: number, b: number, c: number): EventBody {
+function decodeBody(isa: Isa, kind: number, a: number, b: number, c: number): EventBody {
   switch (kind) {
     case 0:
       return { kind: 'stage', stage: STAGES[a]! };
@@ -209,7 +223,7 @@ function decodeBody(kind: number, a: number, b: number, c: number): EventBody {
     case 7:
       return { kind: 'result', result: a };
     case 8:
-      return { kind: 'register', register: a, old: b, new: c };
+      return { kind: 'register', register: a, name: registerName(isa, a), old: b, new: c };
     case 9:
       return { kind: 'flags', old: decodeFlags(b), new: decodeFlags(c) };
     case 10:
@@ -249,7 +263,7 @@ function decodeBody(kind: number, a: number, b: number, c: number): EventBody {
   }
 }
 
-export function decodeEvents(words: Uint32Array): SimulatorEvent[] {
+export function decodeEvents(words: Uint32Array, isa: Isa = 'v1'): SimulatorEvent[] {
   const events: SimulatorEvent[] = [];
   for (let i = 0; i < words.length; i += EVENT_WORDS) {
     const at = (offset: number) => words[i + offset]!;
@@ -259,7 +273,7 @@ export function decodeEvents(words: Uint32Array): SimulatorEvent[] {
       cycle: wide(at(2), at(3)),
       during: STAGES[(moment >>> 8) & 0xff]!,
       phase: PHASES[(moment >>> 16) & 0xff]!,
-      ...decodeBody(moment & 0xff, at(5), at(6), at(7)),
+      ...decodeBody(isa, moment & 0xff, at(5), at(6), at(7)),
     });
   }
   return events;

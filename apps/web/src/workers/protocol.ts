@@ -1,11 +1,16 @@
 /** Messages between the page and the worker. See docs/architecture/WASM_PROTOCOL.md. */
-export const PROTOCOL_VERSION = 3;
+export const PROTOCOL_VERSION = 4;
+
+/** Instruction set: the educational one, or RISC-V. */
+export const ISAS = ['v1', 'rv32i'] as const;
+export type Isa = (typeof ISAS)[number];
 
 /** One instruction at a time, or overlapped in five stages. */
 export const CPU_MODELS = ['multicycle', 'pipeline', 'pipeline-stalls'] as const;
 export type CpuModel = (typeof CPU_MODELS)[number];
 
 export interface MachineConfig {
+  isa: Isa;
   ramSize: number;
   waitStates: number;
   cpu: CpuModel;
@@ -26,7 +31,9 @@ export type Speed = number | 'max';
 export type Command =
   | { type: 'initialize'; config: MachineConfig }
   | { type: 'assemble'; source: string }
-  | { type: 'load'; words: Uint32Array }
+  | { type: 'load'; words: Uint32Array; entry: number }
+  /** Turns an ELF executable into assembly text. */
+  | { type: 'listExecutable'; file: Uint8Array }
   | { type: 'reset' }
   | { type: 'step'; unit: StepUnit }
   | { type: 'run' }
@@ -51,7 +58,7 @@ export interface LabReply {
   charge: number;
 }
 
-export type Result = Assembly | LabReply | null;
+export type Result = Assembly | Listing | LabReply | null;
 
 export interface Diagnostic {
   line: number;
@@ -59,7 +66,13 @@ export interface Diagnostic {
   message: string;
 }
 
+export interface Listing {
+  listing: string;
+}
+
 export interface Assembly {
+  /** Address of the first instruction. */
+  entry: number;
   words: Uint32Array;
   /** Pairs of address and source line. */
   lines: Uint32Array;

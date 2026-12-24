@@ -31,6 +31,9 @@ fn fault(fault: Fault) -> [u32; 2] {
     }
 }
 
+/// Words of an encoded state.
+pub const STATE_WORDS: usize = 65;
+
 /// Multicycle machine, without memory.
 pub fn state(m: &Machine) -> Vec<u32> {
     let mut out = common(
@@ -41,6 +44,7 @@ pub fn state(m: &Machine) -> Vec<u32> {
     );
     out.extend([0, m.pc()]);
     out.extend([0; 8]);
+    extended(m, &mut out);
     out
 }
 
@@ -57,7 +61,17 @@ pub fn pipeline_state(m: &Pipeline) -> Vec<u32> {
     ] {
         out.extend(split(total));
     }
+    extended(m, &mut out);
     out
+}
+
+/// What RV32I adds: byte enable lines, number of registers and those after the
+/// eighth.
+fn extended(m: &dyn Computer, out: &mut Vec<u32>) {
+    let (low, high) = m.bus().byte_enables().masks();
+    let registers = m.registers();
+    out.extend([low, high, registers.len() as u32]);
+    out.extend((8..32).map(|index| registers.get(index).copied().unwrap_or(0)));
 }
 
 /// A cycle of the pipeline: number (2 words), stage that forwarded each
@@ -92,7 +106,7 @@ fn stall(cause: StallCause) -> u32 {
 }
 
 fn common(m: &dyn Computer, stage: Stage, ir: u32, decoded: bool) -> Vec<u32> {
-    let mut out = m.registers().to_vec();
+    let mut out = m.registers()[..8].to_vec();
     out.push(m.pc());
     out.push(flags(m.flags()));
     out.extend(match m.status() {

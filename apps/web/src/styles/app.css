@@ -332,6 +332,21 @@ input {
   min-width: 0;
 }
 
+/* Architecture and file. */
+.source {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+
+.source label {
+  display: flex;
+  flex: 1;
+  gap: 8px;
+  align-items: center;
+}
+
 .editor {
   flex: 1 0 260px;
   min-height: 0;
@@ -568,10 +583,15 @@ input {
 .data {
   display: grid;
   flex: 1;
-  grid-template-columns: 230px minmax(480px, 1.4fr) minmax(240px, 1fr);
+  --registers: 230px;
+  grid-template-columns: var(--registers) minmax(480px, 1.4fr) minmax(240px, 1fr);
   gap: 1px;
   border-top: 1px solid var(--line);
   background: var(--line);
+}
+
+.data:has([data-wide='true']) {
+  --registers: 296px;
 }
 
 table {
@@ -745,7 +765,7 @@ dialog li {
 
 @container (width < 980px) {
   .data {
-    grid-template-columns: 230px minmax(0, 1fr);
+    grid-template-columns: var(--registers) minmax(0, 1fr);
   }
 
   .events {

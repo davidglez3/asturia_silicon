@@ -15,6 +15,18 @@ const INSTRUCTIONS: [string, string][] = [
   ['NOP, HALT', 'No hace nada; detiene la máquina'],
 ];
 
+const RISC_V: [string, string][] = [
+  ['li a0, 5; la a1, datos', 'Cargan una constante o una dirección'],
+  ['lw, lh, lb, lhu, lbu', 'Leen 4, 2 o 1 bytes: lw a0, 4(sp)'],
+  ['sw, sh, sb', 'Escriben 4, 2 o 1 bytes: sb a0, 0(a1)'],
+  ['add, sub, and, or, xor', 'Operan: add a0, a1, a2; addi a0, a1, 3'],
+  ['sll, srl, sra', 'Desplazan: slli a0, a0, 2'],
+  ['slt, sltu', 'Dan 1 si es menor, con y sin signo'],
+  ['beq, bne, blt, bge', 'Comparan dos registros y saltan: beq a0, a1, fin'],
+  ['call f, ret, j fin', 'Llaman a una función, vuelven y saltan'],
+  ['ebreak, ecall', 'Detienen la máquina'],
+];
+
 const SHORTCUTS: [string, string][] = [
   ['F8', 'Ejecutar o pausar'],
   ['F9', 'Avanzar una microfase'],
@@ -54,7 +66,7 @@ export function HelpDialog({ open, onClose }: { open: boolean; onClose(): void }
           </div>
         ))}
       </dl>
-      <h3>Instrucciones</h3>
+      <h3>Instrucciones de AsturIA v1</h3>
       <dl className="pairs">
         {INSTRUCTIONS.map(([syntax, meaning]) => (
           <div key={syntax}>
@@ -69,6 +81,22 @@ export function HelpDialog({ open, onClose }: { open: boolean; onClose(): void }
         Los comentarios empiezan por <code>;</code> y las etiquetas terminan en <code>:</code>. Las
         directivas <code>.org</code> y <code>.word</code> colocan datos en la memoria.
       </p>
+      <h3>Instrucciones de RISC-V</h3>
+      <p>
+        Se eligen en «Arquitectura». Es el juego RV32I completo, con la sintaxis de GNU: puedes pegar lo que
+        genera un compilador con <code>-march=rv32i</code> o abrir un ejecutable ELF. Los comentarios empiezan
+        por <code>#</code>. La pila no está preparada: el programa debe dar un valor a <code>sp</code>.
+      </p>
+      <dl className="pairs">
+        {RISC_V.map(([syntax, meaning]) => (
+          <div key={syntax}>
+            <dt>
+              <code>{syntax}</code>
+            </dt>
+            <dd>{meaning}</dd>
+          </div>
+        ))}
+      </dl>
       <h3>Procesadores</h3>
       <ul>
         <li>
@@ -87,8 +115,8 @@ export function HelpDialog({ open, onClose }: { open: boolean; onClose(): void }
       <h3>Caché y periféricos</h3>
       <p>
         La caché se activa en la barra superior. Compara los ciclos con y sin ella, sobre todo cuando la RAM
-        tiene espera. La consola, el temporizador y la pantalla se manejan con LOAD y STORE; los ejemplos 11,
-        12 y 13 muestran cómo.
+        tiene espera. La consola, el temporizador y la pantalla se manejan leyendo y escribiendo en memoria;
+        hay ejemplos para las dos arquitecturas.
       </p>
       <h3>Puertas y transistores</h3>
       <p>
@@ -99,7 +127,7 @@ export function HelpDialog({ open, onClose }: { open: boolean; onClose(): void }
       <ul>
         <li>
           <strong>Exacto:</strong> registros, flags, memoria, buses y resultados siguen al pie de la
-          letra una arquitectura educativa propia de 32 bits. No es la de un procesador comercial.
+          letra la arquitectura elegida: una educativa propia de 32 bits, o RV32I de RISC-V.
         </li>
         <li>
           <strong>Modelo temporal:</strong> los ciclos y las microfases ordenan lo que ocurre; no miden

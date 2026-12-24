@@ -1,6 +1,8 @@
 /** Catalogue of the simulated hardware. The identifiers are shared by the
  * inspector, the 2D diagram, the 3D scene and the examples. */
 
+import type { Isa } from '../workers/protocol';
+
 export const COMPONENT_IDS = [
   'clock',
   'cpu',
@@ -190,6 +192,37 @@ export const COMPONENTS: Record<ComponentId, ComponentInfo> = {
       'Consola serie, temporizador, controlador de interrupciones y pantalla. La CPU los maneja con LOAD y STORE en direcciones reservadas, como si fueran memoria.',
     inputs: 'Bus de direcciones, de datos y de control; teclado',
     outputs: 'Bus de datos, petición de interrupción',
+  },
+};
+
+/** RV32I has no flags; the cache is optional. */
+export const isInstalled = (id: ComponentId, isa: Isa, cache: boolean): boolean =>
+  id === 'cpu.flags' ? isa === 'v1' : id === 'cpu.cache' ? cache : true;
+
+/** What changes in RV32I. */
+export const RV32I_INFO: Partial<Record<ComponentId, Partial<ComponentInfo>>> = {
+  'cpu.regs': {
+    description:
+      'Treinta y dos registros de 32 bits, x0 a x31, con los nombres del convenio de llamadas. x0 (zero) siempre vale 0. Son el origen y destino de todas las operaciones.',
+  },
+  'cpu.control': { inputs: 'IR, comparación de la ALU, reloj' },
+  'cpu.alu': {
+    description:
+      'Unidad aritmético-lógica: suma, resta, desplaza, compara y opera bit a bit. También calcula las direcciones de memoria y de los saltos. En RISC-V no hay flags: los saltos comparan dos registros.',
+    outputs: 'Resultado, o si se cumple la condición de un salto',
+  },
+  'bus.control': {
+    type: 'Bus de 6 líneas',
+    description:
+      'Dos líneas indican si el acceso es de lectura (RD) o de escritura (WR). Otras cuatro (BE) indican qué bytes de la palabra intervienen, porque RV32I también maneja datos de 8 y 16 bits.',
+  },
+  ram: {
+    description:
+      'Guarda el programa y los datos. El bus transporta palabras de 4 bytes, con el byte menos significativo primero; en una escritura solo cambian los bytes señalados.',
+  },
+  devices: {
+    description:
+      'Consola serie, temporizador, controlador de interrupciones y pantalla. La CPU los maneja con lw y sw en direcciones reservadas, como si fueran memoria.',
   },
 };
 

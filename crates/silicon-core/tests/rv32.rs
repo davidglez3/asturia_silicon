@@ -461,3 +461,34 @@ fn interrupts_return_with_mret() {
         assert_eq!(machine.interrupted(), None);
     }
 }
+
+#[test]
+fn a_byte_store_changes_an_instruction_already_fetched() {
+    // The store turns `addi x2, x0, 1` into `addi x2, x0, 17`.
+    let program = [0x0010_0093, 0x0010_05A3, 0x0010_0113, 0x0010_0073];
+    for cache in [false, true] {
+        for forwarding in [false, true] {
+            let mut machine = Pipeline::new(config(0, cache), forwarding, &program).unwrap();
+            machine.run(100);
+            assert_eq!(machine.status(), Status::Halted);
+            assert_eq!(machine.registers()[2], 17);
+        }
+    }
+}
+
+#[test]
+fn a_cache_line_is_brought_by_whole_words() {
+    // lb x2, 1(x0); ebreak
+    let mut machine = Machine::new(config(0, true), &[0x0010_0103, 0x0010_0073]).unwrap();
+    let mut reads = 0;
+    while machine.status() == Status::Running {
+        machine.step_phase();
+        if machine.bus().control().masks().1 == 1 {
+            reads += 1;
+            assert_eq!(machine.bus().byte_enables().masks(), (0, 0xF));
+        }
+    }
+    // Two lines, one of each cache, and three microphases per word.
+    assert_eq!(reads, 2 * 4 * 3);
+    assert_eq!(machine.registers()[2], 1);
+}

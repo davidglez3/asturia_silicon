@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { decodeEvents, decodeState, level, value } from '../../src/simulator/decode';
 import { PROTOCOL_VERSION } from '../../src/workers/protocol';
@@ -5,11 +6,11 @@ import { exampleIndex, readExample, wasm } from './wasm';
 
 const RUN_ALL = 1_000_000;
 
-function load(source: string, waitStates = 0, devices = false) {
-  const assembly = wasm.assemble(source);
+function load(source: string, waitStates = 0, devices = false, isa = 0) {
+  const assembly = wasm.assemble(isa, source);
   expect(assembly.diagnostics).toHaveLength(0);
-  const machine = new wasm.Simulator(65536, waitStates, 256, 0, false, devices);
-  machine.loadProgram(assembly.words);
+  const machine = new wasm.Simulator(isa, 65536, waitStates, 256, 0, false, devices);
+  machine.loadProgram(assembly.words, assembly.entry);
   return machine;
 }
 
@@ -19,16 +20,19 @@ describe('WebAssembly module', () => {
   });
 
   // The Rust tests check the same hashes on the native build.
-  it.each(exampleIndex)('reaches the native state: $id', ({ id, devices, expected }) => {
-    const machine = load(readExample(`${id}.asm`), 0, devices);
+  it.each(exampleIndex)('reaches the native state: $id', ({ id, isa, devices, expected }) => {
+    const machine = isa
+      ? load(readExample(`${id}.s`), 0, devices, 1)
+      : load(readExample(`${id}.asm`), 0, devices);
     expect(machine.run(RUN_ALL)).toBe(2);
     expect(machine.stateHash()).toBe(expected.stateHash);
   });
 
   it('rejects invalid configurations and programs with an explanation', () => {
-    expect(() => new wasm.Simulator(6, 0, 0, 0, false, false)).toThrow(/RAM/);
-    const machine = new wasm.Simulator(8, 0, 0, 0, false, false);
-    expect(() => machine.loadProgram(new Uint32Array(3))).toThrow(/program/);
+    expect(() => new wasm.Simulator(0, 6, 0, 0, 0, false, false)).toThrow(/RAM/);
+    const machine = new wasm.Simulator(0, 8, 0, 0, 0, false, false);
+    expect(() => new wasm.Simulator(2, 1024, 0, 0, 0, false, false)).toThrow(/arquitectura/);
+    expect(() => machine.loadProgram(new Uint32Array(3), 0)).toThrow(/program/);
   });
 });
 
@@ -90,5 +94,33 @@ describe('decoding', () => {
     const kinds = new Set(events.map((event) => event.kind));
     expect(kinds.size).toBe(13); // All but `halted`.
     expect(decodeState(machine.state()).fault).toEqual({ kind: 'DataMisaligned', detail: 2 });
+  });
+});
+
+describe('RV32I', () => {
+  it('decodes 32 registers and the byte enable lines', () => {
+    const machine = load('li t6, -1\nsb t6, 66(zero)\nebreak', 0, false, 1);
+    machine.stepInstruction();
+    for (let i = 0; i < 3; i++) machine.stepCycle();
+    machine.stepPhase();
+    const state = decodeState(machine.state());
+    expect(state.isa).toBe('rv32i');
+    expect(state.registers).toHaveLength(32);
+    expect(state.registers[31]).toBe(0xffffffff);
+    expect([3, 2, 1, 0].map((line) => level(state.bus.byteEnables, line)).join('')).toBe('0100');
+    // Only the lines of that byte are driven.
+    expect([15, 16, 23, 24].map((line) => level(state.bus.data, line)).join('')).toBe('Z11Z');
+    const events = decodeEvents(machine.events(256), state.isa);
+    expect(events.find((event) => event.kind === 'register')).toMatchObject({ register: 31, name: 't6' });
+  });
+
+  it('lists an executable that assembles again', () => {
+    const file = readFileSync(
+      new URL('../../../../crates/silicon-asm/tests/fixtures/rv32.elf', import.meta.url),
+    );
+    const again = wasm.assemble(1, wasm.listExecutable(file));
+    expect(again.diagnostics).toHaveLength(0);
+    expect(again.entry).toBe(20);
+    expect(() => wasm.listExecutable(file.subarray(0, 60))).toThrow(/incompleto/);
   });
 });

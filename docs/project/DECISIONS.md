@@ -57,3 +57,9 @@ Todas están **aceptadas** por el usuario (2026-12-24).
 - **Alternativas:** caché única; instrucciones propias de entrada y salida; DMA con arbitraje.
 - **Justificación:** dos cachés enseñan por qué se separan, ocho líneas caben en pantalla y las direcciones altas se alcanzan con el inmediato de `LOAD` y `STORE`. `SPEC.md` pide aplazar el DMA hasta que haga falta.
 - **Consecuencias:** la ISA gana `RTI`, que solo existe durante una interrupción. Los programas de la ISA v1 no cambian.
+
+## ADR-011 — RV32I en los mismos procesadores
+- **Decisión:** los dos procesadores trabajan con `Operation`, una descripción común de las instrucciones. RV32I aporta su decodificador, su ejecución y su ensamblador.
+- **Alternativas:** otro par de procesadores; traducir RV32I a la ISA v1; un `trait` genérico.
+- **Justificación:** una sola implementación de etapas, riesgos, cachés e interrupciones, probada con las dos arquitecturas. Traducir ocultaría lo que se quiere enseñar.
+- **Consecuencias:** el bus gana cuatro líneas de habilitación de bytes, que solo se activan en RV32I. Las huellas de estado de la ISA v1 no cambian. `mret` se admite sin CSR para volver de una interrupción (`RV32I.md`).
