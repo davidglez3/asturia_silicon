@@ -195,6 +195,16 @@ export class Board {
     this.lid.material.emissive.setHex(cpuActive ? COPPER : 0);
   }
 
+  /** Shows a machine without state. */
+  clear(): void {
+    this.clearPulses();
+    for (const [id, { body, cells: mesh }] of this.parts) {
+      body.material.emissive.setHex(0);
+      if (mesh) this.showCells(id as CellsId, Array<Level>(mesh.count).fill('Z'));
+    }
+    this.lid.material.emissive.setHex(0);
+  }
+
   startPulse({ bus, from }: Pulse, now: number, duration: number): void {
     this.removePulse(bus);
     const { x, z, w, d } = LAYOUT[bus];

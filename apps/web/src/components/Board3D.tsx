@@ -37,8 +37,8 @@ export default function Board3D({ session, onUnavailable }: Props) {
     view.current = created;
     let shown = session.getState().snapshot;
     const show = () => {
-      const { snapshot, speed } = session.getState();
-      if (snapshot) created.update(snapshot, speed);
+      const { snapshot, speed, running } = session.getState();
+      created.update(snapshot, running ? speed : null);
     };
     show();
     const unsubscribe = session.subscribe(() => {

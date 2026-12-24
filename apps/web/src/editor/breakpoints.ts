@@ -1,9 +1,12 @@
 import { RangeSet, StateEffect, StateField, type EditorState } from '@codemirror/state';
-import { EditorView, gutter, GutterMarker, keymap } from '@codemirror/view';
+import { gutter, GutterMarker, keymap } from '@codemirror/view';
 
 const toggle = StateEffect.define<number>();
 
 class Marker extends GutterMarker {
+  /** Text inserted at the start of the line pushes the marker with the code. */
+  override startSide = 1;
+  override endSide = 1;
   override toDOM() {
     const dot = document.createElement('span');
     dot.className = 'breakpoint';
@@ -48,7 +51,7 @@ export function breakpointLines(state: EditorState): number[] {
   return lines;
 }
 
-export function breakpoints(initial: number[], onChange: (lines: number[]) => void) {
+export function breakpoints(initial: number[]) {
   return [
     field.init((state) =>
       RangeSet.of(
@@ -81,10 +84,5 @@ export function breakpoints(initial: number[], onChange: (lines: number[]) => vo
         },
       },
     ]),
-    EditorView.updateListener.of((update) => {
-      const before = breakpointLines(update.startState);
-      const after = breakpointLines(update.state);
-      if (before.join() !== after.join()) onChange(after);
-    }),
   ];
 }

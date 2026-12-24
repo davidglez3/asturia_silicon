@@ -9,6 +9,11 @@ export function ProgramPanel({ session }: { session: Session }) {
   const diagnostics = useSession(session, (state) => state.diagnostics);
   const dirty = useSession(session, (state) => state.dirty);
   const ready = useSession(session, (state) => state.phase === 'ready');
+  const breakpointLines = useSession(session, (state) => state.breakpointLines);
+  const modified = useSession(
+    session,
+    (state) => EXAMPLES.some((item) => item.id === state.exampleId && item.source !== state.source),
+  );
   const [copied, setCopied] = useState<string | null>(null);
   const example = EXAMPLES.find((item) => item.id === exampleId);
 
@@ -45,10 +50,18 @@ export function ProgramPanel({ session }: { session: Session }) {
           Ensamblar
         </button>
         <button onClick={() => void copy()}>{copied ?? 'Copiar'}</button>
+        {modified && example && (
+          <button onClick={() => void session.openExample(example.id)}>Restaurar ejemplo</button>
+        )}
         <span className="dim" role="status">
           {diagnostics.length === 0 && !dirty ? 'Programa cargado' : ''}
         </span>
       </div>
+      <p className="dim" aria-live="polite">
+        {breakpointLines.length === 0
+          ? 'Sin breakpoints. Pulsa el margen de una línea, o F7, para añadir uno.'
+          : `${breakpointLines.length === 1 ? 'Breakpoint en la línea' : 'Breakpoints en las líneas'} ${breakpointLines.join(', ')}.`}
+      </p>
       {diagnostics.length > 0 && (
         <ul className="diagnostics" role="alert">
           {diagnostics.map((item) => (
@@ -64,6 +77,7 @@ export function ProgramPanel({ session }: { session: Session }) {
           <p>{example.objective}</p>
           <p>
             <strong>Resultado esperado:</strong> {example.result}
+            {modified && ' Has modificado el ejemplo, así que el tuyo puede ser distinto.'}
           </p>
           <p>{example.explanation}</p>
         </details>

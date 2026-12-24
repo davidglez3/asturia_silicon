@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react';
+import { wiresOf, type Wire } from '../simulator/activity';
 import type { ComponentId } from '../simulator/components';
 import { level } from '../simulator/decode';
 import { hex, lines, word } from '../simulator/format';
@@ -47,20 +48,25 @@ function Box(props: { x: number; y: number; w: number; h: number; title: string 
   );
 }
 
-/** Internal connections, active together with the event that uses them. */
-const WIRES: [string, ComponentId[]][] = [
-  ['M180 82 H470', ['cpu.pc', 'bus.address']],
-  ['M470 196 H440 V356 H190 V166 H180', ['cpu.ir', 'bus.data']],
-  ['M105 200 V236', ['cpu.ir', 'cpu.control']],
-  ['M340 130 H360', ['cpu.regs', 'cpu.alu']],
-  ['M415 170 V206', ['cpu.alu', 'cpu.flags']],
-];
+const WIRES: Record<Wire, string> = {
+  'pc-address': 'M180 82 H470',
+  'data-ir': 'M470 196 H440 V356 H190 V166 H180',
+  'ir-control': 'M105 200 V236',
+  'registers-alu': 'M340 130 H360',
+  'alu-flags': 'M415 155 V206',
+};
 
 /** 2D diagram: an accessible alternative to the 3D scene, with the same data. */
 export function Diagram({ session }: { session: Session }) {
   const snapshot = useSession(session, (state) => state.snapshot);
   const base = useSession(session, (state) => state.base);
   const machine = snapshot?.machine;
+  const last = snapshot?.last;
+  const used = new Set(
+    snapshot && !snapshot.aggregated
+      ? snapshot.recent.flatMap((event) => wiresOf(event, snapshot.instruction))
+      : [],
+  );
   const bus = machine?.bus;
   const show = (value: number | undefined) => (value === undefined ? '—' : hex(value));
   const control = bus && [level(bus.control, 0), level(bus.control, 1)];
@@ -74,14 +80,8 @@ export function Diagram({ session }: { session: Session }) {
           <Box x={15} y={15} w={455} h={350} title="CPU" />
         </Part>
         <g className="wires" aria-hidden="true">
-          {WIRES.map(([path, ends]) => (
-            <path
-              key={path}
-              d={path}
-              data-active={
-                !snapshot?.aggregated && ends.every((id) => snapshot?.active.has(id))
-              }
-            />
+          {(Object.keys(WIRES) as Wire[]).map((wire) => (
+            <path key={wire} d={WIRES[wire]} data-wire={wire} data-active={used.has(wire)} />
           ))}
         </g>
         <Part session={session} id="cpu.pc">
@@ -94,8 +94,8 @@ export function Diagram({ session }: { session: Session }) {
         </Part>
         <Part session={session} id="cpu.control">
           <Box x={30} y={236} w={150} h={100} title="Control" />
-          <text x={40} y={282}>{machine?.stage ?? '—'}</text>
-          <text className="dim" x={40} y={306}>{machine?.phase ?? ''}</text>
+          <text x={40} y={282}>{last?.stage ?? '—'}</text>
+          <text className="dim" x={40} y={306}>{last?.phase ?? ''}</text>
         </Part>
         <Part session={session} id="cpu.regs">
           <Box x={205} y={48} w={135} h={288} title="Registros" />
@@ -141,7 +141,7 @@ export function Diagram({ session }: { session: Session }) {
         <Part session={session} id="clock">
           <Box x={15} y={380} w={455} h={40} title="Reloj" />
           <text x={90} y={400}>
-            {machine ? `ciclo ${machine.cycles}` : '—'}
+            {last ? `ciclo ${last.cycle} · ${last.phase}` : '—'}
           </text>
         </Part>
       </svg>

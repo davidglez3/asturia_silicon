@@ -3,24 +3,28 @@ import { describeEvent } from '../simulator/format';
 import { useSession, type Session } from '../simulator/session';
 import { Diagram } from './Diagram';
 
-const Board3D = lazy(() => import('./Board3D'));
+/** `lazy` remembers a failed download, so each attempt needs a new one. */
+const loadBoard = () => lazy(() => import('./Board3D'));
 
 /** Text equivalent of what the views show. */
 function Narration({ session }: { session: Session }) {
   const snapshot = useSession(session, (state) => state.snapshot);
+  const running = useSession(session, (state) => state.running);
+  // Announced step by step, but not while it changes continuously.
+  const live = running ? 'off' : 'polite';
   if (!snapshot || snapshot.machine.cycles + snapshot.recent.length === 0) {
-    return <p className="narration">Pulsa «Microfase» para ver qué ocurre en cada paso.</p>;
+    return <p className="narration" aria-live={live}>Pulsa «Microfase» para ver qué ocurre en cada paso.</p>;
   }
   if (snapshot.aggregated) {
     return (
-      <p className="narration">
+      <p className="narration" aria-live={live}>
         Actividad agregada: a esta velocidad se resaltan los componentes usados en los últimos
         ciclos, no cada paso.
       </p>
     );
   }
   return (
-    <p className="narration">
+    <p className="narration" aria-live={live}>
       {snapshot.recent.length > 0
         ? `${snapshot.recent.map(describeEvent).join('. ')}.`
         : 'Sin cambios visibles en esta microfase.'}
@@ -44,6 +48,7 @@ class Boundary extends Component<{ children: ReactNode; onError(): void }, { fai
 
 export function Viewport({ session }: { session: Session }) {
   const [mode, setMode] = useState<'2d' | '3d'>('3d');
+  const [Board3D, setBoard3D] = useState(loadBoard);
   const [notice, setNotice] = useState<string | null>(null);
 
   const fallBack = useCallback((reason: string) => {
@@ -51,6 +56,7 @@ export function Viewport({ session }: { session: Session }) {
     setNotice(`${reason} Se muestra el esquema, que contiene la misma información.`);
   }, []);
   const choose = (next: '2d' | '3d') => {
+    if (notice) setBoard3D(loadBoard);
     setNotice(null);
     setMode(next);
   };

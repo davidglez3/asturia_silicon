@@ -18,7 +18,7 @@ const INSTRUCTIONS: [string, string][] = [
 const SHORTCUTS: [string, string][] = [
   ['F8', 'Ejecutar o pausar'],
   ['F9', 'Avanzar una microfase'],
-  ['Mayús + F10', 'Avanzar un ciclo'],
+  ['Mayús + F9', 'Avanzar un ciclo'],
   ['F10', 'Avanzar una instrucción'],
   ['Ctrl + Intro', 'Ensamblar'],
   ['F7', 'Poner o quitar un breakpoint en la línea del editor'],

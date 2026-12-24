@@ -117,6 +117,7 @@ Orden de comprobación:
 - Una instrucción o directiva por línea, precedida opcionalmente de una o varias etiquetas `nombre:`. Comentarios con `;`.
 - Mnemónicos, directivas y registros no distinguen mayúsculas; las etiquetas sí.
 - Una etiqueta empieza por letra o `_` y sigue con letras, cifras o `_`, siempre ASCII. No puede llamarse como un registro o un mnemónico.
+- Los espacios son libres entre elementos, pero no dentro de un nombre o un número, ni entre el signo y las cifras.
 - Números en decimal, `0x` o `0b`, con signo opcional. En las instrucciones llevan `#`; en las directivas, no.
 - Rango: −32768 a 32767 con `sx`; 0 a 65535 con `zx` y `MOVHI`; 0 a 31 en desplazamientos. Fuera de rango es un error; nunca se trunca.
 - `[ra]` equivale a `[ra + #0]`; también se admite `[ra - #n]`, donde `n` no lleva signo.

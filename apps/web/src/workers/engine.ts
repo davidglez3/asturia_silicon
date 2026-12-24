@@ -151,7 +151,8 @@ export class Engine {
     } else if (this.speed <= MAX_PHASE_SPEED) {
       const interval = 1000 / (this.speed * 3);
       this.debt = Math.min(this.debt + elapsed / interval, 2);
-      while (this.debt >= 1 && !reason) {
+      // One per tick, so that each microphase is published.
+      if (this.debt >= 1) {
         this.debt -= 1;
         // `run(0)` reports a pending breakpoint without advancing.
         reason = STOPS[machine.run(0)] ?? null;

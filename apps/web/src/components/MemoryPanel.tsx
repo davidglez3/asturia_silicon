@@ -9,12 +9,14 @@ export function MemoryPanel({ session }: { session: Session }) {
   const base = useSession(session, (state) => state.base);
   const start = useSession(session, (state) => state.memoryAddress);
   const size = useSession(session, (state) => state.config.ramSize);
-  const [text, setText] = useState('0x0');
+  /** Text being typed; otherwise the address shown. */
+  const [draft, setText] = useState<string | null>(null);
+  const text = draft ?? hex(start, 1);
   const [invalid, setInvalid] = useState(false);
 
   const move = (address: number) => {
     session.showMemory(address);
-    setText(hex(session.getState().memoryAddress, 1));
+    setText(null);
     setInvalid(false);
   };
   const go = () => {

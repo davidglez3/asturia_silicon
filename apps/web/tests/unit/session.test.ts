@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { wiresOf } from '../../src/simulator/activity';
 import { EXAMPLES } from '../../src/simulator/examples';
 import { Session, type Storage } from '../../src/simulator/session';
 import { LocalWorker } from './local-worker';
@@ -75,6 +76,62 @@ describe('Session', () => {
     // Opening an example again during its load must also leave it ready.
     await Promise.all([session.openExample('02-resta'), session.openExample('02-resta')]);
     expect(session.getState()).toMatchObject({ dirty: false, stop: 'paused' });
+  });
+
+  it('resets the loaded program when the text has errors', async () => {
+    await start();
+    session.setSource('aqui: JMP aqui');
+    session.setSpeed('max');
+    await session.run();
+    await vi.waitFor(() => expect(machine().cycles).toBeGreaterThan(0));
+    session.setSource('MOV R9, #1');
+    await session.reset();
+    expect(session.getState()).toMatchObject({ running: false, stop: 'paused' });
+    expect(session.getState().diagnostics).toHaveLength(1);
+    expect(machine().cycles).toBe(0);
+  });
+
+  it('applies a breakpoint without code to the next instruction', async () => {
+    await start();
+    session.setSource('NOP\nbucle:\n; nada\nMOV R1, #1\nHALT\n; fin');
+    session.setBreakpointLines([2, 6]);
+    session.setSpeed('max');
+    await session.run();
+    await until('breakpoint');
+    expect(machine().pc).toBe(4);
+    await session.run();
+    await until('halted');
+  });
+
+  it('keeps showing memory after reducing the RAM', async () => {
+    await start();
+    session.showMemory(60000);
+    await session.setConfig({ ramSize: 4096, waitStates: 0 });
+    expect(session.getState().memoryAddress).toBe(4096 - 256);
+    expect(session.getState().snapshot!.memory).toMatchObject({ address: 4096 - 256 });
+    expect(session.getState().snapshot!.memory.bytes).toHaveLength(256);
+  });
+
+  it('activates each wire with the event that uses it', async () => {
+    await start();
+    session.setSource('MOV R1, #1\nADD R2, R1, R1\nHALT');
+    const used: string[] = [];
+    for (let i = 0; i < 24; i++) {
+      await session.step('phase');
+      const { recent, instruction, last } = session.getState().snapshot!;
+      for (const wire of recent.flatMap((event) => wiresOf(event, instruction))) {
+        used.push(`${last!.stage} ${last!.phase} ${wire}`);
+      }
+    }
+    const fetch = ['Fetch Drive pc-address', 'Fetch Latch data-ir', 'Decode Latch ir-control'];
+    expect(used).toEqual([
+      ...fetch,
+      ...fetch,
+      'Execute Latch registers-alu',
+      'Writeback Latch alu-flags',
+    ]);
+    await session.step('instruction');
+    expect(session.getState().snapshot!.last).toEqual({ cycle: 10, stage: 'Execute', phase: 'Latch' });
   });
 
   it('keeps only the last of several simultaneous loads', async () => {

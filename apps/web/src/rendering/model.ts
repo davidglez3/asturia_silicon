@@ -31,9 +31,8 @@ const levels = (lines: Lines, width: number): Level[] =>
 const oneOf = (names: readonly string[], current: string): Level[] =>
   names.map((name) => (name === current ? '1' : '0'));
 
-export function cells({ machine, memory }: Snapshot): Record<CellsId, Level[]> {
+export function cells({ machine, memory, last }: Snapshot): Record<CellsId, Level[]> {
   const { bus, flags } = machine;
-  const running = machine.status === 'running';
   return {
     'bus.address': levels(bus.address, 32),
     'bus.data': levels(bus.data, 32),
@@ -43,12 +42,14 @@ export function cells({ machine, memory }: Snapshot): Record<CellsId, Level[]> {
     'cpu.ir': bits(machine.instructionRegister),
     'cpu.regs': machine.registers.flatMap(bits),
     'cpu.flags': [flags.z, flags.n, flags.c, flags.v].map((flag) => (flag ? '1' : '0')),
-    'cpu.control': oneOf(STAGES, running ? machine.stage : ''),
-    clock: oneOf(PHASES, running ? machine.phase : ''),
+    'cpu.control': oneOf(STAGES, last?.stage ?? ''),
+    clock: oneOf(PHASES, last?.phase ?? ''),
     // A memory word is shown as 1 when it holds something other than zero.
-    ram: Array.from({ length: CELL_COUNT.ram }, (_, i) =>
-      memory.bytes.subarray(i * 4, i * 4 + 4).some((byte) => byte !== 0) ? '1' : '0',
-    ),
+    ram: Array.from({ length: CELL_COUNT.ram }, (_, i) => {
+      const word = memory.bytes.subarray(i * 4, i * 4 + 4);
+      if (word.length === 0) return 'Z';
+      return word.some((byte) => byte !== 0) ? '1' : '0';
+    }),
   };
 }
 

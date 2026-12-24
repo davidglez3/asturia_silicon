@@ -1,0 +1,17 @@
+# Estrategia de pruebas
+
+| Nivel | Qué demuestra | Dónde |
+|---|---|---|
+| Tablas de la ISA | Codificación de todos los campos, ALU frente a aritmética ancha y resolución de señales | `silicon-core/tests/isa.rs` |
+| Máquina | Ciclos, fallos precisos, bus, eventos, breakpoints y equivalencia entre formas de avanzar | `silicon-core/tests/machine.rs` |
+| Diferencial | 4.000 programas con semilla fija coinciden, instrucción a instrucción, con un segundo intérprete que no comparte código | `silicon-core/tests/differential.rs` |
+| Ensamblador | Límites, posición de los errores, ida y vuelta con el desensamblador y texto arbitrario | `silicon-asm/tests/` |
+| Ejemplos | Resultado documentado y mismo hash de estado en nativo y WASM | `silicon-asm/tests/examples.rs`, `wasm.test.ts` |
+| Worker y sesión | Velocidad, pausa, carreras, errores y reinicio, con el WASM real | `apps/web/tests/unit/` |
+| Escena | Cada objeto está vinculado o es decorativo, los bits coinciden y se liberan los recursos | `rendering.test.ts` |
+| Navegador | Uso completo sobre la compilación de producción, teclado, accesibilidad con axe, cuatro tamaños y falta de WebGL | `apps/web/tests/e2e/` |
+
+## Sin automatizar
+
+- Aspecto visual: revisado con capturas en escritorio, tableta y móvil emulado.
+- Lectores de pantalla, Firefox, Safari y dispositivos móviles reales: **sin probar**.

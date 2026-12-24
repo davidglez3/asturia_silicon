@@ -1,5 +1,5 @@
 import type { ComponentId } from './components';
-import { PHASES, type MachineState, type SimulatorEvent } from './decode';
+import { PHASES, type MachineState, type Phase, type SimulatorEvent, type Stage } from './decode';
 
 /** Components in which an event is visible. */
 export function componentsOf(event: SimulatorEvent): ComponentId[] {
@@ -25,7 +25,8 @@ export function componentsOf(event: SimulatorEvent): ComponentId[] {
     case 'register':
       return ['cpu.regs'];
     case 'flags':
-      return ['cpu.alu', 'cpu.flags'];
+      // CMP is the only instruction that writes them directly from Execute.
+      return event.during === 'Execute' ? ['cpu.alu', 'cpu.flags'] : ['cpu.flags'];
     case 'memory':
       return ['ram'];
     case 'pc':
@@ -36,9 +37,17 @@ export function componentsOf(event: SimulatorEvent): ComponentId[] {
   }
 }
 
+/** Components to mention for an event. A released bus is not highlighted,
+ * but its lines do change. */
+export function involved(event: SimulatorEvent): ComponentId[] {
+  return event.kind === 'busReleased'
+    ? ['bus.address', 'bus.data', 'bus.control']
+    : componentsOf(event);
+}
+
 /** Whether an event concerns a component or any part of it. */
 export function concerns(event: SimulatorEvent, id: ComponentId): boolean {
-  return componentsOf(event).some((item) => item === id || item.startsWith(`${id}.`));
+  return involved(event).some((item) => item === id || item.startsWith(`${id}.`));
 }
 
 /** Events of the last microphase executed. */
@@ -51,4 +60,41 @@ export function latestEvents(events: SimulatorEvent[], state: MachineState): Sim
 
 export function activeComponents(events: SimulatorEvent[]): Set<ComponentId> {
   return new Set(events.flatMap(componentsOf));
+}
+
+export interface Step {
+  cycle: number;
+  stage: Stage;
+  phase: Phase;
+}
+
+/** Last microphase executed. The state only says which one comes next. */
+export function lastStep(events: SimulatorEvent[], state: MachineState): Step | null {
+  const next = PHASES.indexOf(state.phase);
+  if (next === 0 && state.cycles === 0) return null;
+  // Changing stage always leaves an event, so without events it is the same.
+  const stage = latestEvents(events, state)[0]?.during ?? state.stage;
+  return { cycle: next === 0 ? state.cycles - 1 : state.cycles, stage, phase: PHASES[(next + 2) % 3]! };
+}
+
+export type Wire = 'pc-address' | 'data-ir' | 'ir-control' | 'registers-alu' | 'alu-flags';
+
+/** Internal connections of the CPU used by an event. `instruction` is the text
+ * of the one in progress. */
+export function wiresOf(event: SimulatorEvent, instruction: string | null): Wire[] {
+  switch (event.kind) {
+    case 'read':
+      return event.during === 'Fetch' ? ['pc-address'] : [];
+    case 'fetched':
+      return ['data-ir'];
+    case 'decoded':
+      return ['ir-control'];
+    case 'result':
+      // A register after the destination, or MOVHI, which keeps half of its own.
+      return /,.*R\d|^MOVHI/.test(instruction ?? '') ? ['registers-alu'] : [];
+    case 'flags':
+      return event.during === 'Execute' ? ['registers-alu', 'alu-flags'] : ['alu-flags'];
+    default:
+      return [];
+  }
 }

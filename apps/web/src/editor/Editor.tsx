@@ -11,7 +11,7 @@ import {
 } from '@codemirror/view';
 import { useEffect, useRef } from 'react';
 import type { Session, SessionState } from '../simulator/session';
-import { breakpoints } from './breakpoints';
+import { breakpointLines, breakpoints } from './breakpoints';
 import { assembly, highlighting } from './language';
 
 const setCurrentLine = StateEffect.define<number | null>();
@@ -46,13 +46,13 @@ export function Editor({ session }: { session: Session }) {
 
   // The editor owns the text while it is mounted; `documentId` remounts it.
   useEffect(() => {
-    const { source, breakpointLines } = session.getState();
+    const { source, breakpointLines: initial } = session.getState();
     const view = new EditorView({
       parent: host.current!,
       state: EditorState.create({
         doc: source,
         extensions: [
-          breakpoints(breakpointLines, (lines) => session.setBreakpointLines(lines)),
+          breakpoints(initial),
           lineNumbers(),
           history(),
           drawSelection(),
@@ -60,10 +60,16 @@ export function Editor({ session }: { session: Session }) {
           highlighting,
           currentLine,
           // Tab is not captured, so that the keyboard can leave the editor.
-          keymap.of([...defaultKeymap, ...historyKeymap]),
+          // Ctrl+Enter assembles (see App); by default it would add a line.
+          keymap.of([{ key: 'Mod-Enter', run: () => true }, ...defaultKeymap, ...historyKeymap]),
           EditorView.contentAttributes.of({ 'aria-label': 'Código ensamblador', tabindex: '0' }),
           EditorView.updateListener.of((update) => {
+            // The text goes first: the new lines do not match the loaded program.
             if (update.docChanged) session.setSource(update.state.doc.toString());
+            const lines = breakpointLines(update.state);
+            if (lines.join() !== breakpointLines(update.startState).join()) {
+              session.setBreakpointLines(lines);
+            }
           }),
         ],
       }),

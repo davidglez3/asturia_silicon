@@ -88,7 +88,14 @@ export class BoardView {
     this.moveTo(this.overview(), false);
   }
 
-  update(snapshot: Snapshot, speed: number | 'max'): void {
+  /** Shows a state. `speed` is null when advancing step by step. */
+  update(snapshot: Snapshot | null, speed: number | 'max' | null): void {
+    if (!snapshot) {
+      this.board.clear();
+      this.lastSequence = null;
+      this.invalidate();
+      return;
+    }
     this.board.update(snapshot);
     const latest = snapshot.events.at(-1)?.sequence ?? -1;
     // The history before the view was opened is not animated.
@@ -189,7 +196,8 @@ export class BoardView {
     this.labels.setSize(width, height);
     this.camera.aspect = width / height;
     this.camera.updateProjectionMatrix();
-    this.invalidate();
+    // The distance that reveals the CPU depends on the proportions.
+    this.onCamera();
   }
 
   /** Extra distance so that the width also fits in narrow windows. */

@@ -69,6 +69,7 @@ test('shows errors in the program and recovers', async ({ page }) => {
   await page.keyboard.press('Control+A');
   await page.keyboard.type('NOP\nMOV R9, #1');
   await page.keyboard.press('Control+Enter');
+  await expect(page.locator('.cm-line')).toHaveCount(2);
   await expect(page.getByText('Línea 2, columna 5: se esperaba un registro de R0 a R7')).toBeVisible();
   await expect(status(page)).toHaveText('El programa tiene un error');
   await expect(page.locator('.cm-lintRange-error')).toHaveCount(1);
@@ -82,7 +83,7 @@ test('shows errors in the program and recovers', async ({ page }) => {
 test('is usable with the keyboard only', async ({ page }) => {
   await page.keyboard.press('F9');
   await expect(page.getByTestId('next')).toHaveText('Fetch · Settle');
-  await page.keyboard.press('Shift+F10');
+  await page.keyboard.press('Shift+F9');
   await page.keyboard.press('F10');
   await expect(page.getByTestId('retired')).toHaveText('1');
 
@@ -115,6 +116,46 @@ test('breakpoints follow the text and stop every iteration', async ({ page }) =>
   await expect(page.locator('.cm-running')).toContainText('SHL');
   await button(page, 'Ejecutar').click();
   await expect(page.getByTestId('r1')).toHaveText('0x00000002');
+});
+
+test('editing while running does not move breakpoints of the loaded program', async ({ page }) => {
+  await page.getByRole('textbox', { name: 'Código ensamblador' }).click();
+  await page.keyboard.press('Control+A');
+  await page.keyboard.type('; uno\na: NOP\nJMP a\nHALT');
+  // HALT, on line 4, is never reached.
+  await page.keyboard.press('F7');
+  await page.getByLabel('Velocidad').selectOption('max');
+  await button(page, 'Ejecutar').click();
+  await expect(status(page)).toHaveText('En marcha');
+  // Without the comment, HALT is on line 3, which was JMP when loading.
+  await page.getByRole('textbox', { name: 'Código ensamblador' }).focus();
+  await page.keyboard.press('Control+Home');
+  await page.keyboard.press('Shift+ArrowDown');
+  await page.keyboard.press('Delete');
+  await expect(page.getByText('Breakpoint en la línea 3.')).toBeVisible();
+  await page.waitForTimeout(300);
+  await expect(status(page)).toHaveText('En marcha');
+});
+
+test('restores a modified example', async ({ page }) => {
+  await expect(button(page, 'Restaurar ejemplo')).toHaveCount(0);
+  await page.getByRole('textbox', { name: 'Código ensamblador' }).click();
+  await page.keyboard.type('NOP ');
+  await button(page, 'Restaurar ejemplo').click();
+  await expect(button(page, 'Restaurar ejemplo')).toHaveCount(0);
+  await expect(page.getByText('Programa cargado')).toBeVisible();
+});
+
+test('reaches the controls with the Tab key', async ({ page }) => {
+  await page.keyboard.press('Tab');
+  await expect(page.getByRole('link', { name: 'Saltar a los controles' })).toBeFocused();
+  await page.keyboard.press('Enter');
+  await page.keyboard.press('Tab');
+  await expect(button(page, 'Ejecutar')).toBeFocused();
+  // The editor must not trap the keyboard.
+  await page.getByRole('textbox', { name: 'Código ensamblador' }).focus();
+  await page.keyboard.press('Tab');
+  await expect(page.getByRole('textbox', { name: 'Código ensamblador' })).not.toBeFocused();
 });
 
 test('inspects memory and components', async ({ page }) => {

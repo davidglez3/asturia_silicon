@@ -56,6 +56,8 @@ fn free_format() {
         reference
     );
     assert_eq!(words("LOAD R1, [R2 - #4]"), words("LOAD R1, [R2 + #-4]"));
+    assert_eq!(words("LOAD R1, [ R2 - # 4 ]"), words("LOAD R1, [R2 - #4]"));
+    assert_eq!(words("MOV R1, # 5"), words("MOV R1, #5"));
     assert_eq!(words(""), []);
     assert_eq!(words("solo:"), []);
 }
@@ -184,6 +186,8 @@ fn syntax_errors_point_at_the_problem() {
 fn every_error_is_reported_in_order() {
     let source = "JMP perdida\nMOV R9, #1\nNOP\nfin: NOP\nfin: NOP\nLI R1, otra";
     assert_eq!(errors(source), [(1, 5), (2, 5), (5, 1), (6, 8)]);
+    // Labels after the limit are not reported as undefined.
+    assert_eq!(errors("JMP fin\n.org 1048576\nNOP\nfin: HALT"), [(3, 1)]);
     let message = &assemble("JMP perdida").unwrap_err()[0];
     assert_eq!(
         message.to_string(),

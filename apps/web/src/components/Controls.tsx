@@ -17,10 +17,13 @@ const SPEEDS: [Speed, string][] = [
 function statusText({ phase, running, stop, snapshot, diagnostics }: SessionState): string {
   if (phase === 'loading') return 'Cargando el simulador…';
   if (phase === 'crashed') return 'Simulador detenido por un error';
-  if (diagnostics.length > 0) {
-    return `El programa tiene ${diagnostics.length === 1 ? 'un error' : `${diagnostics.length} errores`}`;
-  }
-  if (running) return 'En marcha';
+  const errors =
+    diagnostics.length === 0
+      ? null
+      : `El programa tiene ${diagnostics.length === 1 ? 'un error' : `${diagnostics.length} errores`}`;
+  // Errors in the text do not stop the program already loaded.
+  if (running) return errors ? `En marcha el programa anterior. ${errors}` : 'En marcha';
+  if (errors) return errors;
   if (stop === 'halted') return 'Programa terminado';
   if (stop === 'breakpoint') return 'Detenido en un breakpoint';
   if (stop === 'faulted') {
@@ -66,7 +69,7 @@ export function Controls({ session }: { session: Session }) {
           </button>
           <button
             disabled={cannotAdvance}
-            title="Mayús + F10"
+            title="Mayús + F9"
             onClick={() => void session.step('cycle')}
           >
             Ciclo

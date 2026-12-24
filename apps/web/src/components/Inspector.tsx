@@ -1,4 +1,4 @@
-import { componentsOf, concerns } from '../simulator/activity';
+import { componentsOf, concerns, involved } from '../simulator/activity';
 import { COMPONENTS, RIGOR_TEXT, type ComponentId } from '../simulator/components';
 import { value, type Lines } from '../simulator/decode';
 import { bin, count, dec, describeEvent, hex, lines } from '../simulator/format';
@@ -17,12 +17,12 @@ function busReading(group: Lines, idle: string): Reading {
   return { state: group.low === 0 && group.high === 0 ? idle : `Líneas: ${lines(group)}` };
 }
 
-function read(id: ComponentId, { machine, memory }: Snapshot): Reading {
+function read(id: ComponentId, { machine, memory, last, recent, aggregated }: Snapshot): Reading {
   const { bus, flags } = machine;
   const status = { running: 'Operativa', halted: 'Detenida por HALT', faulted: 'Detenida por un fallo' };
   switch (id) {
     case 'clock':
-      return { state: `Ciclo ${count(machine.cycles)}, microfase ${machine.phase}` };
+      return { state: last ? `Ciclo ${count(last.cycle)}, microfase ${last.phase}` : 'Sin empezar' };
     case 'cpu':
       return { state: status[machine.status] };
     case 'cpu.pc':
@@ -33,11 +33,17 @@ function read(id: ComponentId, { machine, memory }: Snapshot): Reading {
         number: machine.instructionRegister,
       };
     case 'cpu.control':
-      return { state: `Etapa ${machine.stage}` };
+      if (machine.status !== 'running') return { state: status[machine.status] };
+      return { state: last ? `Etapa ${last.stage}` : 'Sin empezar' };
     case 'cpu.regs':
       return { state: 'Ocho registros; consulta el panel Registros' };
     case 'cpu.alu':
-      return { state: machine.stage === 'Execute' ? 'Preparada para operar' : 'En reposo' };
+      if (aggregated) return { state: 'En uso' };
+      return {
+        state: recent.some((event) => componentsOf(event).includes('cpu.alu'))
+          ? 'Acaba de operar'
+          : 'En reposo',
+      };
     case 'cpu.flags':
       return { state: `Z=${+flags.z} N=${+flags.n} C=${+flags.c} V=${+flags.v}` };
     case 'bus': {
@@ -103,7 +109,7 @@ export function Inspector({ session }: { session: Session }) {
         <dd>{info.inputs}</dd>
         <dt>Salidas</dt>
         <dd>{info.outputs}</dd>
-        <dt>Último cambio</dt>
+        <dt>Última actividad</dt>
         <dd>
           {last
             ? `Ciclo ${count(last.cycle)}, ${last.during} (${last.phase})`
@@ -113,7 +119,7 @@ export function Inspector({ session }: { session: Session }) {
           <>
             <dt>Intervienen</dt>
             <dd>
-              {componentsOf(last)
+              {involved(last)
                 .map((item) => COMPONENTS[item].name)
                 .join(', ')}
             </dd>

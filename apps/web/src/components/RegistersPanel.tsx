@@ -31,17 +31,17 @@ export function RegistersPanel({ session }: { session: Session }) {
           {Array.from({ length: 8 }, (_, index) => (
             <tr key={index} data-changed={written.has(index)}>
               <th scope="row">R{index}</th>
-              <td data-testid={`r${index}`}>{word(machine?.registers[index] ?? 0, base)}</td>
+              <td data-testid={`r${index}`}>{machine ? word(machine.registers[index]!, base) : '—'}</td>
             </tr>
           ))}
           <tr>
             <th scope="row">PC</th>
-            <td data-testid="pc">{word(machine?.pc ?? 0, base)}</td>
+            <td data-testid="pc">{machine ? word(machine.pc, base) : '—'}</td>
           </tr>
           <tr>
             <th scope="row">IR</th>
             <td>
-              {word(machine?.instructionRegister ?? 0, base)}
+              {machine ? word(machine.instructionRegister, base) : '—'}
               {snapshot?.instruction && <span className="dim"> {snapshot.instruction}</span>}
             </td>
           </tr>
@@ -51,7 +51,7 @@ export function RegistersPanel({ session }: { session: Session }) {
         {(['z', 'n', 'c', 'v'] as const).map((flag) => (
           <div key={flag} data-on={machine?.flags[flag] ?? false}>
             <dt>{flag.toUpperCase()}</dt>
-            <dd>{machine?.flags[flag] ? 1 : 0}</dd>
+            <dd>{machine ? +machine.flags[flag] : '—'}</dd>
           </div>
         ))}
       </dl>

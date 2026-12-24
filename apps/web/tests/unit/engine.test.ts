@@ -77,6 +77,24 @@ describe('Engine', () => {
     expect(phases).toEqual(['0 Settle', '0 Latch', '1 Drive']);
   });
 
+  it('publishes every microphase even if the timer is late', () => {
+    load(LOOP);
+    engine.execute({ type: 'setSpeed', speed: 10 });
+    messages.length = 0;
+    engine.execute({ type: 'run' });
+    for (let i = 0; i < 20; i++) {
+      clock.time += 70; // More than two intervals.
+      clock.advance(0);
+      clock.advance(1);
+    }
+    const steps = messages.map((message) => {
+      const { cycles, phase } = decodeState(message.state);
+      return cycles * 3 + ['Drive', 'Settle', 'Latch'].indexOf(phase);
+    });
+    expect(steps.length).toBeGreaterThan(20);
+    expect(steps).toEqual(steps.map((_, index) => index + 1));
+  });
+
   it.each([5, 100, 50_000])('respects a speed of %i cycles per second', (speed) => {
     load(LOOP);
     engine.execute({ type: 'setSpeed', speed });

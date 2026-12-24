@@ -9,7 +9,7 @@ import type {
   StopReason,
 } from '../workers/protocol';
 import { MAX_PHASE_SPEED } from '../workers/engine';
-import { activeComponents, latestEvents } from './activity';
+import { activeComponents, lastStep, latestEvents, type Step } from './activity';
 import { SimulatorClient, type WorkerLike } from './client';
 import type { ComponentId } from './components';
 import { decodeEvents, decodeState, type MachineState, type SimulatorEvent } from './decode';
@@ -26,6 +26,8 @@ export interface Snapshot {
   /** Events that the views must show as current. */
   recent: SimulatorEvent[];
   active: Set<ComponentId>;
+  /** Last microphase executed; null before the first one. */
+  last: Step | null;
   /** At high speed `recent` summarises many cycles instead of a microphase. */
   aggregated: boolean;
   memory: { address: number; bytes: Uint8Array };
@@ -211,8 +213,9 @@ export class Session {
 
   /** Reset also loads pending changes, which is what the user expects. */
   async reset(): Promise<void> {
-    if (this.state.dirty) await this.load();
-    else await this.command({ type: 'reset' });
+    if (this.state.dirty && (await this.load())) return;
+    // With errors in the text, the program already loaded starts again.
+    await this.command({ type: 'reset' });
   }
 
   setSpeed(speed: Speed): void {
@@ -223,6 +226,7 @@ export class Session {
   async setConfig(config: MachineConfig): Promise<void> {
     this.set({ config, dirty: true });
     await this.command({ type: 'initialize', config });
+    this.showMemory(this.state.memoryAddress);
     await this.load();
   }
 
@@ -279,7 +283,12 @@ export class Session {
 
   private async sendBreakpoints(): Promise<void> {
     const { breakpointLines, addressOf } = this.state;
-    const addresses = breakpointLines.flatMap((line) => addressOf.get(line) ?? []);
+    // On a line without code, the breakpoint applies to the next one with it.
+    const lines = [...addressOf.keys()].sort((a, b) => a - b);
+    const addresses = breakpointLines.flatMap((line) => {
+      const target = lines.find((candidate) => candidate >= line);
+      return target === undefined ? [] : (addressOf.get(target) ?? []);
+    });
     await this.client?.send({ type: 'setBreakpoints', addresses });
   }
 
@@ -311,6 +320,7 @@ export class Session {
         events,
         recent,
         active: activeComponents(recent),
+        last: lastStep(events, machine),
         aggregated,
         memory: message.memory,
         instruction: message.instruction,

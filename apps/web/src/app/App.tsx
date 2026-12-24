@@ -21,8 +21,9 @@ function useShortcuts(session: Session) {
       if ((ctrlKey || metaKey) && key === 'Enter') action = async () => void (await session.load());
       else if (ctrlKey || metaKey) return;
       else if (key === 'F8') action = () => session.toggleRun();
-      else if (key === 'F9') action = () => session.step('phase');
-      else if (key === 'F10') action = () => session.step(shiftKey ? 'cycle' : 'instruction');
+      else if (key === 'F9') action = () => session.step(shiftKey ? 'cycle' : 'phase');
+      // Shift+F10 is the keyboard's context menu.
+      else if (key === 'F10' && !shiftKey) action = () => session.step('instruction');
       if (!action) return;
       event.preventDefault();
       void action();

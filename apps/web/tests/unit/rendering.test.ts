@@ -39,8 +39,9 @@ describe('cells', () => {
     });
     const { z, n, c, v } = machine.flags;
     expect(state['cpu.flags']).toEqual([z, n, c, v].map((flag) => (flag ? '1' : '0')));
-    expect(state['cpu.control']).toEqual(['1', '0', '0', '0', '0']);
-    expect(state.clock).toEqual(['1', '0', '0']);
+    // SUB has just finished: Writeback and Latch.
+    expect(state['cpu.control']).toEqual(['0', '0', '0', '0', '1']);
+    expect(state.clock).toEqual(['0', '0', '1']);
     expect(state.ram.slice(0, 6)).toEqual(['1', '1', '1', '1', '0', '0']);
   });
 
@@ -125,11 +126,28 @@ describe('Board', () => {
       [...board.parts].filter(([, { body }]) => body.material.emissive.getHex() !== 0).map(([id]) => id);
     board.update(snapshot());
     expect(lit()).toEqual([]);
-    for (let i = 0; i < 12; i++) {
+    // MOV R1, #7, one microphase at a time.
+    const expected = [
+      ['cpu.pc', 'bus.address', 'bus.control'],
+      ['bus.data', 'ram'],
+      ['cpu.ir', 'cpu.control'],
+      [],
+      [],
+      ['cpu.ir', 'cpu.control'],
+      [],
+      [],
+      ['cpu.alu', 'cpu.control'],
+      [],
+      [],
+      ['cpu.regs', 'cpu.pc', 'cpu.control'],
+    ];
+    for (const ids of expected) {
       await session.step('phase');
       board.update(snapshot());
-      expect(new Set(lit())).toEqual(snapshot().active);
+      expect(lit().sort()).toEqual(ids.sort());
     }
+    board.clear();
+    expect(lit()).toEqual([]);
     board.dispose();
   });
 

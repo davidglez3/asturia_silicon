@@ -133,3 +133,21 @@ test('respects reduced motion', async ({ page }) => {
   // One or two drawings per action, not an animation.
   expect((await frames(page)) - before).toBeLessThanOrEqual(6);
 });
+
+test('explains a failed download and recovers', async ({ page }) => {
+  await page.route('**/*.wasm', (route) => route.abort());
+  await page.goto('/');
+  await expect(page.getByText('El simulador ha dejado de funcionar.')).toBeVisible();
+  await page.unroute('**/*.wasm');
+  await button(page, 'Reiniciar el simulador').click();
+  await expect(page.getByText('Listo para ejecutar')).toBeVisible();
+});
+
+test('pulses last long enough to be seen step by step at any speed', async ({ page }) => {
+  await open(page);
+  await page.getByLabel('Velocidad').selectOption('1000000');
+  const before = await idle(page);
+  await button(page, 'Microfase').click();
+  await idle(page);
+  expect((await frames(page)) - before).toBeGreaterThan(8);
+});

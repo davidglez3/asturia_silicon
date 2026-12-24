@@ -97,7 +97,8 @@ pub fn assemble(source: &str) -> Result<Program, Vec<Diagnostic>> {
         }
         if address > MAX_RAM_SIZE {
             diagnostics.push(Problem::new(0, "el programa supera 1 MiB").locate(line, text));
-            break;
+            // The rest is not read, so its labels would look undefined.
+            return Err(diagnostics);
         }
     }
 

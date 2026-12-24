@@ -209,7 +209,7 @@ impl<'a> Cursor<'a> {
         if negative || self.take('+') {
             self.expect('#', "se esperaba # y un número")?;
             let value = if negative {
-                let digits = self.at;
+                let digits = self.position();
                 -self.magnitude(digits)?
             } else {
                 self.number()?
