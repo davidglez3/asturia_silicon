@@ -4,10 +4,12 @@
 //! nothing about browsers, rendering, wall-clock time or threads: its state
 //! depends only on the configuration, the program and the number of steps.
 
+mod access;
 pub mod bus;
 pub mod cmos;
 pub mod computer;
 pub mod cpu;
+pub mod devices;
 mod hash;
 pub mod logic;
 pub mod machine;

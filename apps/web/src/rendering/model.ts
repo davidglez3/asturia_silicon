@@ -1,12 +1,12 @@
 /** Translation from machine state to what the scene shows, without Three.js. */
 import type { ComponentId } from '../simulator/components';
-import { level, STAGES, PHASES, type Level, type Lines } from '../simulator/decode';
+import { level, STAGES, PHASES, type Driver, type Level, type Lines } from '../simulator/decode';
 import type { Snapshot } from '../simulator/session';
 
 export type BusId = 'bus.address' | 'bus.data' | 'bus.control';
 
 /** Groups of cells: each one shows a bit, a line or a memory word. */
-export type CellsId = BusId | 'cpu.pc' | 'cpu.ir' | 'cpu.regs' | 'cpu.flags' | 'cpu.control' | 'clock' | 'ram';
+export type CellsId = BusId | 'cpu.pc' | 'cpu.ir' | 'cpu.regs' | 'cpu.flags' | 'cpu.control' | 'cpu.cache' | 'clock' | 'ram' | 'devices';
 
 export const CELL_COUNT: Record<CellsId, number> = {
   'bus.address': 32,
@@ -19,6 +19,8 @@ export const CELL_COUNT: Record<CellsId, number> = {
   'cpu.control': STAGES.length,
   clock: PHASES.length,
   ram: 64,
+  'cpu.cache': 16,
+  devices: 256,
 };
 
 /** Most significant bit first, as numbers are written. */
@@ -31,7 +33,7 @@ const levels = (lines: Lines, width: number): Level[] =>
 const oneOf = (names: readonly string[], current: string): Level[] =>
   names.map((name) => (name === current ? '1' : '0'));
 
-export function cells({ machine, memory, last, pipeline }: Snapshot): Record<CellsId, Level[]> {
+export function cells({ machine, memory, last, pipeline, caches, devices }: Snapshot): Record<CellsId, Level[]> {
   const { bus, flags } = machine;
   return {
     'bus.address': levels(bus.address, 32),
@@ -47,6 +49,14 @@ export function cells({ machine, memory, last, pipeline }: Snapshot): Record<Cel
       ? STAGES.map((_, i) => ((pipeline.cycles.at(-1)?.stages[i]!.activity ?? 'empty') === 'empty' ? '0' : '1'))
       : oneOf(STAGES, last?.stage ?? ''),
     clock: oneOf(PHASES, last?.phase ?? ''),
+    // Lines in use: instructions first, then data.
+    'cpu.cache': [caches?.code, caches?.data].flatMap((cache) =>
+      cache ? cache.lines.map((line): Level => (line ? '1' : '0')) : Array<Level>(8).fill('Z'),
+    ),
+    // The screen: a pixel is 1 when it is not black.
+    devices: Array.from({ length: CELL_COUNT.devices }, (_, i) =>
+      devices ? (devices.screen[i] ? '1' : '0') : 'Z',
+    ),
     // A memory word is shown as 1 when it holds something other than zero.
     ram: Array.from({ length: CELL_COUNT.ram }, (_, i) => {
       const word = memory.bytes.subarray(i * 4, i * 4 + 4);
@@ -58,7 +68,7 @@ export function cells({ machine, memory, last, pipeline }: Snapshot): Record<Cel
 
 export interface Pulse {
   bus: BusId;
-  from: 'cpu' | 'ram';
+  from: Driver;
 }
 
 /** Transfers that happened after the given event. There are none without an

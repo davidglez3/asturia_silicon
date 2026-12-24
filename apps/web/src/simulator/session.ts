@@ -15,11 +15,15 @@ import { activeComponents, lastStep, latestEvents, type Step } from './activity'
 import { SimulatorClient, type WorkerLike } from './client';
 import type { ComponentId } from './components';
 import {
+  decodeCaches,
   decodeCycles,
+  decodeDevices,
   decodeEvents,
   decodeState,
   STAGES,
+  type CacheState,
   type CycleView,
+  type DevicesState,
   type MachineState,
   type SimulatorEvent,
 } from './decode';
@@ -44,6 +48,9 @@ export interface Snapshot {
   instruction: string | null;
   /** Text of the instruction in Execute, in any processor. */
   executing: string | null;
+  /** Null without them. */
+  caches: { code: CacheState; data: CacheState } | null;
+  devices: DevicesState | null;
   /** Last cycles, oldest first, and the text of each word. Null in other models. */
   pipeline: { cycles: CycleView[]; texts: Map<number, string> } | null;
 }
@@ -114,7 +121,7 @@ export class Session {
       running: false,
       stop: null,
       speed: 2,
-      config: { ramSize: 65536, waitStates: 0, cpu: 'multicycle' },
+      config: { ramSize: 65536, waitStates: 0, cpu: 'multicycle', cache: false },
       memoryAddress: 0,
       selected: 'cpu',
       base: 'hex',
@@ -230,6 +237,11 @@ export class Session {
     if (this.state.dirty && (await this.load())) return;
     // With errors in the text, the program already loaded starts again.
     await this.command({ type: 'reset' });
+  }
+
+  /** Sends text to the console, as a keyboard would. */
+  type(text: string): Promise<void> {
+    return this.command({ type: 'type', text });
   }
 
   setSpeed(speed: Speed): void {
@@ -360,6 +372,12 @@ export class Session {
           cycles,
           texts,
         },
+        caches: decodeCaches(message.hardware.caches),
+        devices: decodeDevices(
+          message.hardware.devices,
+          message.hardware.screen,
+          message.hardware.console,
+        ),
         executing: machine.totals
           ? ((inExecute && texts.get(inExecute.word)) ?? null)
           : message.instruction,

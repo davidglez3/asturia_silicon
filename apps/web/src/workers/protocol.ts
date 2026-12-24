@@ -1,5 +1,5 @@
 /** Messages between the page and the worker. See docs/architecture/WASM_PROTOCOL.md. */
-export const PROTOCOL_VERSION = 2;
+export const PROTOCOL_VERSION = 3;
 
 /** One instruction at a time, or overlapped in five stages. */
 export const CPU_MODELS = ['multicycle', 'pipeline', 'pipeline-stalls'] as const;
@@ -9,6 +9,8 @@ export interface MachineConfig {
   ramSize: number;
   waitStates: number;
   cpu: CpuModel;
+  /** One cache for instructions and another for data. */
+  cache: boolean;
 }
 
 export interface MemoryWindow {
@@ -32,6 +34,8 @@ export type Command =
   | { type: 'setSpeed'; speed: Speed }
   | { type: 'setBreakpoints'; addresses: number[] }
   | { type: 'watchMemory'; window: MemoryWindow }
+  /** Characters for the console. */
+  | { type: 'type'; text: string }
   | { type: 'openLab'; lab: LabKind; circuit: string }
   | { type: 'setLabInput'; input: number; high: boolean };
 
@@ -73,6 +77,14 @@ export interface StateMessage {
   instruction: string | null;
   /** Last cycles of the pipeline, and the text of the words in them. */
   pipeline: { cycles: Uint32Array; texts: Map<number, string> } | null;
+  hardware: {
+    /** Empty without caches. */
+    caches: Uint32Array;
+    devices: Uint32Array;
+    screen: Uint32Array;
+    /** Last characters sent, in Latin-1. */
+    console: Uint8Array;
+  };
   running: boolean;
   /** Why execution is not advancing; null while running. */
   stop: StopReason | null;

@@ -12,7 +12,7 @@ Cada fase termina con pruebas superadas, revisión de `silicon-reviewer` sin hal
 | 5. 3D | Placa, CPU, RAM y buses vinculados al estado | Ningún estado visual sin evento; sin fugas |
 | 6. MVP | CI, optimización, responsive y despliegue autorizado | Criterios de `SPEC.md`, sección 26 |
 | 7. Pipeline (hecha) | IF/ID/EX/MEM/WB, hazards y forwarding | Mismo resultado arquitectónico que la CPU multiciclo |
-| 8. Hardware | Cachés, periféricos e interrupciones | Se detalla al llegar |
+| 8. Hardware (hecha) | Cachés, consola, temporizador, interrupciones y pantalla | Las interrupciones no alteran el programa en ningún procesador, con o sin caché |
 | 9. Lógica digital (hecha) | Puertas, biestables y sumadores | Tablas de verdad completas; retardos comprobados |
 | 10. Transistores (hecha) | CMOS y RC aproximados | Coincide con la solución RC teórica |
 | 11. RV32I | Segunda arquitectura | Se detalla al llegar |

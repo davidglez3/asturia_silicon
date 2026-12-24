@@ -8,7 +8,7 @@ Cada petición lleva `version`, `id` y un comando; recibe un `reply` o un `error
 
 | Comando | Efecto |
 |---|---|
-| `initialize {ramSize, waitStates, cpu}` | Crea la máquina, vacía y sin breakpoints |
+| `initialize {ramSize, waitStates, cpu, cache}` | Crea la máquina, vacía y sin breakpoints |
 | `assemble {source}` | Devuelve palabras, líneas y diagnósticos. No toca la máquina |
 | `load {words}` | Sustituye el programa y reinicia |
 | `reset`, `run`, `pause` | Control de ejecución |
@@ -16,6 +16,7 @@ Cada petición lleva `version`, `id` y un comando; recibe un `reply` o un `error
 | `setSpeed {speed}` | Ciclos por segundo, o `max` |
 | `setBreakpoints {addresses}` | Sustituye todos los breakpoints |
 | `watchMemory {window}` | Rango de memoria incluido en cada estado, hasta 4 KiB |
+| `type {text}` | Caracteres para la consola, hasta 256 |
 | `openLab {lab, circuit}` | Abre un circuito de puertas o de transistores. Devuelve su descripción y su estado |
 | `setLabInput {input, high}` | Cambia una entrada y devuelve todo lo que ocurre después |
 
@@ -63,10 +64,24 @@ En las máscaras, un bit en ninguna es `Z` y en ambas es `X`. Control: línea 0,
 | 15 instrucciones descartadas | cantidad |
 | 16 forwarding | operando (0 primero, 1 segundo, 2 flags), etapa de origen |
 | 17 flags calculados | 0, 0, flags |
+| 18 periférico escrito | dirección, valor |
+| 19 acierto, 20 fallo, 21 línea guardada | dirección |
+| 22 petición de interrupción | 0 temporizador, 1 consola |
+| 23 interrupción | PC guardado, dirección de la rutina |
+| 24 fin de la interrupción | PC al que se vuelve |
+| 25 carácter enviado | código |
 
 ## Ciclo del pipeline: 23 palabras `u32`
 
 Con el pipeline, cada estado incluye los últimos 16 ciclos: número de ciclo (2), etapa que adelantó cada operando (4 bits por operando, 0 si ninguna) y, para cada etapa, número de instrucción, dirección, palabra y actividad: 0 vacía, 1 trabaja, 2–4 detenida según la causa, 5 retenida, 6 descartada.
+
+## Hardware
+
+Cada estado incluye `hardware`:
+
+- `caches`: vacío sin cachés. Primero la de instrucciones y luego la de datos: aciertos (2 palabras), fallos (2) y 8 líneas de 6 palabras (válida, dirección y contenido).
+- `devices`: estado de la consola, caracteres por leer, periodo, cuenta, permitidas, pendientes, rutina, si se atiende una interrupción, PC y flags guardados, y caracteres enviados (2).
+- `screen`: 256 colores. `console`: últimos 1.024 caracteres enviados.
 
 ## Laboratorios
 

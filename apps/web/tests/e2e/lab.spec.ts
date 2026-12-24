@@ -51,7 +51,7 @@ test('the computer keeps its state', async ({ page }) => {
   await page.keyboard.press('F9');
   await button(page, 'Ordenador').click();
   await expect(page.getByTestId('cycles')).toHaveText('1');
-  await expect(page.locator('canvas')).toBeVisible();
+  await expect(page.locator('.canvas3d canvas')).toBeVisible();
 });
 
 for (const [name, width, height] of [['desktop', 1440, 900], ['phone', 390, 844]] as const) {

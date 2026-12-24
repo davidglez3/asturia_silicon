@@ -3,13 +3,16 @@
 
 use std::collections::BTreeSet;
 
+use crate::access::Port;
 use crate::bus::Bus;
 use crate::cpu::alu::Flags;
 use crate::cpu::isa::REGISTER_COUNT;
+use crate::devices::{Devices, Tick};
 use crate::hash::{Fnv, flag_bits};
 use crate::machine::{Config, ConfigError, MAX_RAM_SIZE, MAX_TRACE_CAPACITY};
 use crate::machine::{MicroPhase, Stage, Status, StopReason};
 use crate::memory::Ram;
+use crate::memory::cache::{Cache, LINE_BYTES};
 use crate::trace::{Event, EventKind, Trace};
 
 /// State shared by every model. Read it through [`Computer`].
@@ -21,6 +24,11 @@ pub struct Common {
     pub(crate) flags: Flags,
     pub(crate) ram: Ram,
     pub(crate) bus: Bus,
+    /// Accesses of Fetch and of Memory.
+    pub(crate) ports: [Port; 2],
+    pub(crate) devices: Option<Devices>,
+    /// Address and flags to restore after the interrupt being handled.
+    pub(crate) interrupted: Option<(u32, Flags)>,
     pub(crate) status: Status,
     pub(crate) phase: MicroPhase,
     pub(crate) cycles: u64,
@@ -39,6 +47,9 @@ impl Common {
         {
             return Err(ConfigError::InvalidRamSize);
         }
+        if config.cache && !config.ram_size.is_multiple_of(LINE_BYTES) {
+            return Err(ConfigError::IncompleteLine);
+        }
         if config.trace_capacity > MAX_TRACE_CAPACITY {
             return Err(ConfigError::TraceTooLarge);
         }
@@ -49,6 +60,12 @@ impl Common {
             flags: Flags::default(),
             ram: Ram::new(config.ram_size),
             bus: Bus::default(),
+            ports: [0; 2].map(|_| Port {
+                wait: config.wait_states,
+                cache: config.cache.then(Cache::default),
+            }),
+            devices: config.devices.then(Devices::default),
+            interrupted: None,
             status: Status::Running,
             phase: MicroPhase::Drive,
             cycles: 0,
@@ -69,6 +86,12 @@ impl Common {
                 .expect("program size was validated");
         }
         self.bus.release();
+        for port in &mut self.ports {
+            port.wait = self.config.wait_states;
+            port.cache = self.config.cache.then(Cache::default);
+        }
+        self.devices = self.config.devices.then(Devices::default);
+        self.interrupted = None;
         self.status = Status::Running;
         self.phase = MicroPhase::Drive;
         self.cycles = 0;
@@ -79,6 +102,25 @@ impl Common {
 
     pub(crate) fn emit(&mut self, stage: Stage, kind: EventKind) {
         self.trace.record(self.cycles, stage, self.phase, kind);
+    }
+
+    /// The devices work at the end of every cycle in which the machine runs.
+    pub(crate) fn tick(&mut self, stage: Stage) {
+        if self.status != Status::Running {
+            return;
+        }
+        let ticks = self.devices.as_mut().map(Devices::tick);
+        for tick in ticks.into_iter().flatten().flatten() {
+            self.report(stage, tick);
+        }
+    }
+
+    fn report(&mut self, stage: Stage, tick: Tick) {
+        let kind = match tick {
+            Tick::Requested(source) => EventKind::InterruptRequested { source },
+            Tick::Sent(byte) => EventKind::CharacterSent { byte },
+        };
+        self.emit(stage, kind);
     }
 
     pub(crate) fn sample_data(&self) -> u32 {
@@ -106,6 +148,16 @@ impl Common {
         hash.bytes(&self.cycles.to_le_bytes());
         hash.bytes(&self.retired.to_le_bytes());
         hash.bytes(self.ram.bytes());
+        for cache in self.ports.iter().filter_map(|port| port.cache.as_ref()) {
+            cache.hash(|word| hash.word(word));
+        }
+        if let Some(devices) = &self.devices {
+            devices.hash(|word| hash.word(word));
+            hash.word(self.interrupted.is_some().into());
+            let (pc, flags) = self.interrupted.unwrap_or_default();
+            hash.word(pc);
+            hash.word(flag_bits(flags));
+        }
     }
 }
 
@@ -115,6 +167,8 @@ pub trait Computer {
     fn common(&self) -> &Common;
     /// Shared state, for the provided methods.
     fn common_mut(&mut self) -> &mut Common;
+    /// Stage to which the events of the devices are attributed.
+    fn current_stage(&self) -> Stage;
     /// Returns the processor to its initial state.
     fn restart(&mut self);
     /// Executes the signals of one microphase.
@@ -254,6 +308,38 @@ pub trait Computer {
     /// Bus, with the signals of the last microphase executed.
     fn bus(&self) -> &Bus {
         &self.common().bus
+    }
+
+    /// Cache of a stage, Fetch or Memory, if there is one.
+    fn cache(&self, stage: Stage) -> Option<&Cache> {
+        self.common().port(stage).cache.as_ref()
+    }
+
+    /// Devices, if they are connected.
+    fn devices(&self) -> Option<&Devices> {
+        self.common().devices.as_ref()
+    }
+
+    /// Address and flags to restore after the interrupt being handled.
+    fn interrupted(&self) -> Option<(u32, Flags)> {
+        self.common().interrupted
+    }
+
+    /// The console receives a character. The result only depends on the
+    /// microphase in which it arrives.
+    fn type_character(&mut self, byte: u8) {
+        let stage = self.current_stage();
+        let common = self.common_mut();
+        if common.status != Status::Running {
+            return;
+        }
+        let tick = common
+            .devices
+            .as_mut()
+            .and_then(|devices| devices.receive(byte));
+        if let Some(tick) = tick {
+            common.report(stage, tick);
+        }
     }
 
     /// Execution status.

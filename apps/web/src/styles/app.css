@@ -1021,6 +1021,99 @@ dialog li {
   }
 }
 
+/* Devices and caches */
+
+.panel.devices,
+.panel.cache {
+  grid-column: 1 / -1;
+}
+
+.panel.devices {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 24px;
+}
+
+.panel.devices header {
+  flex-basis: 100%;
+}
+
+.devices-body {
+  display: flex;
+  flex: 1 1 320px;
+  gap: 14px;
+  min-width: 0;
+}
+
+.devices canvas {
+  flex: none;
+  width: 144px;
+  height: 144px;
+  border: 1px solid var(--edge);
+  image-rendering: pixelated;
+}
+
+.console {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+
+.console pre {
+  flex: 1;
+  max-height: 104px;
+  margin: 0;
+  padding: 8px;
+  overflow: auto;
+  border: 1px solid var(--edge);
+  font-family: var(--mono);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.console form {
+  display: flex;
+  gap: 6px;
+}
+
+.console input {
+  flex: 1;
+  min-width: 0;
+}
+
+.devices .facts {
+  flex: 1 1 300px;
+  align-content: start;
+  margin: 0;
+}
+
+.panel.cache {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 440px), 1fr));
+  gap: 8px 24px;
+}
+
+.panel.cache header {
+  grid-column: 1 / -1;
+}
+
+.cache caption {
+  padding-bottom: 6px;
+  text-align: left;
+}
+
+.cache td,
+.cache tbody th {
+  font-family: var(--mono);
+  white-space: nowrap;
+}
+
+.cache tr[data-changed='true'] td {
+  color: var(--copper);
+}
+
 /* Gates and transistors */
 
 .lab-main {

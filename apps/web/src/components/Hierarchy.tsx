@@ -4,7 +4,10 @@ import { useSession, type Session } from '../simulator/session';
 function Item({ session, id }: { session: Session; id: ComponentId }) {
   const selected = useSession(session, (state) => state.selected === id);
   const active = useSession(session, (state) => state.snapshot?.active.has(id) ?? false);
-  const children = COMPONENT_IDS.filter((child) => COMPONENTS[child].parent === id);
+  const cached = useSession(session, (state) => state.config.cache);
+  const children = COMPONENT_IDS.filter(
+    (child) => COMPONENTS[child].parent === id && (cached || child !== 'cpu.cache'),
+  );
   return (
     <li>
       <button

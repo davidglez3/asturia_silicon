@@ -24,7 +24,7 @@ Todas las instrucciones pasan por las cinco. Cada ciclo conserva las microfases 
 | Dato de un `LOAD` | ID espera 1 ciclo y EX lo recibe de WB | Hasta 2 ciclos |
 | Flags para un salto condicional | Sin coste | Hasta 2 ciclos |
 | Salto tomado | Se descartan las 2 instrucciones siguientes | Igual |
-| Bus compartido | IF no lee mientras MEM usa el bus | Igual |
+| Bus compartido | IF no lee mientras MEM usa el bus; con caché, un acierto no lo usa | Igual |
 
 - WB escribe antes de que ID lea, en el mismo ciclo.
 - La predicción es fija: el salto no se toma.
@@ -35,6 +35,10 @@ Todas las instrucciones pasan por las cinco. Cada ciclo conserva las microfases 
 ## Fallos
 
 Son precisos. Un fallo viaja con su instrucción hasta WB, y desde que se detecta no se lee nada más. Si la instrucción se descarta antes, el fallo no existe. Un `STORE` escribe en MEM, cuando ya se sabe que las anteriores no han fallado.
+
+## Interrupciones
+
+Se atienden cuando una instrucción termina en WB. Todo lo que hay detrás se descarta y se ejecuta de nuevo al volver, también el acceso de MEM si no ha terminado. Ver `HARDWARE.md`.
 
 ## PC y breakpoints
 

@@ -70,6 +70,10 @@ export const OPERAND_TEXT: Record<Operand, string> = {
   flags: 'los flags',
 };
 
+const DRIVER_TEXT = { cpu: 'La CPU', ram: 'La RAM', device: 'Un periférico' };
+
+export const SOURCE_TEXT = { timer: 'temporizador', console: 'consola' };
+
 const flagText = (flags: { z: boolean; n: boolean; c: boolean; v: boolean }) =>
   `Z=${+flags.z} N=${+flags.n} C=${+flags.c} V=${+flags.v}`;
 
@@ -84,7 +88,7 @@ export function describeEvent(event: SimulatorEvent): string {
     case 'write':
       return `La CPU pide escribir en ${hex(event.address)}`;
     case 'data':
-      return `${event.driver === 'cpu' ? 'La CPU' : 'La RAM'} pone ${hex(event.data)} en el bus de datos`;
+      return `${DRIVER_TEXT[event.driver]} pone ${hex(event.data)} en el bus de datos`;
     case 'fetched':
       return `IR ← ${hex(event.word)}`;
     case 'decoded':
@@ -105,6 +109,22 @@ export function describeEvent(event: SimulatorEvent): string {
       return `Fallo: ${describeFault(event.fault)}`;
     case 'flagsComputed':
       return `Execute calcula los flags: ${flagText(event.flags)}`;
+    case 'device':
+      return `Periférico ${hex(event.address)} ← ${hex(event.value)}`;
+    case 'cacheHit':
+      return `Acierto de caché en ${hex(event.address)}`;
+    case 'cacheMiss':
+      return `Fallo de caché en ${hex(event.address)}: hay que traer su línea`;
+    case 'lineFilled':
+      return `La caché guarda la línea ${hex(event.address)}`;
+    case 'interruptRequested':
+      return `Petición de interrupción: ${SOURCE_TEXT[event.source]}`;
+    case 'interruptTaken':
+      return `Interrupción: se guarda el PC ${hex(event.pc)} y se salta a ${hex(event.vector)}`;
+    case 'interruptFinished':
+      return `Fin de la interrupción: se vuelve a ${hex(event.pc)}`;
+    case 'characterSent':
+      return `La consola termina de enviar ${hex(event.code, 2)}`;
     case 'stalled':
       return `${event.during} ${STALL_TEXT[event.cause]}`;
     case 'flushed':

@@ -4,7 +4,7 @@ Simulador interactivo de arquitectura de computadores para el navegador. Escribe
 
 El motor es determinista, está escrito en Rust y se ejecuta como WebAssembly en un Web Worker. No necesita servidor.
 
-**Estado:** completas las fases 1 a 7, 9 y 10 del [plan](docs/project/ROADMAP.md): simulador, vista 3D, pipeline, puertas lógicas y transistores. Quedan el hardware avanzado (8) y RV32I (11).
+**Estado:** completas las fases 1 a 10 del [plan](docs/project/ROADMAP.md): simulador, vista 3D, pipeline, cachés, periféricos, interrupciones, puertas lógicas y transistores. Queda RV32I (11).
 
 ## Requisitos
 
@@ -49,7 +49,7 @@ npm run build && npm run e2e
 
 ## Documentación
 
-- [Arquitectura](docs/architecture/ARCHITECTURE.md), [ISA v1](docs/architecture/ISA_V1.md), [pipeline](docs/architecture/PIPELINE.md), [puertas](docs/architecture/LOGIC.md), [transistores](docs/architecture/CMOS.md), [protocolo WASM](docs/architecture/WASM_PROTOCOL.md) y [modelo visual](docs/architecture/RENDERING_MODEL.md)
+- [Arquitectura](docs/architecture/ARCHITECTURE.md), [ISA v1](docs/architecture/ISA_V1.md), [pipeline](docs/architecture/PIPELINE.md), [puertas](docs/architecture/LOGIC.md), [transistores](docs/architecture/CMOS.md), [cachés y periféricos](docs/architecture/HARDWARE.md), [protocolo WASM](docs/architecture/WASM_PROTOCOL.md) y [modelo visual](docs/architecture/RENDERING_MODEL.md)
 - [Pruebas](docs/testing/TEST_STRATEGY.md) y [mediciones](docs/performance/BENCHMARKS.md)
 - [Decisiones](docs/project/DECISIONS.md), [roadmap](docs/project/ROADMAP.md) y [progreso](docs/project/PROGRESS.md)
 - [Despliegue en Vercel](docs/deployment/VERCEL.md)

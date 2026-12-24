@@ -2,7 +2,7 @@ import type { ReactNode } from 'react';
 import { wiresOf, type Wire } from '../simulator/activity';
 import type { ComponentId } from '../simulator/components';
 import { level } from '../simulator/decode';
-import { hex, lines, word } from '../simulator/format';
+import { count, hex, lines, word } from '../simulator/format';
 import { useSession, type Session } from '../simulator/session';
 
 interface PartProps {
@@ -51,6 +51,8 @@ function Box(props: { x: number; y: number; w: number; h: number; title: string 
 const WIRES: Record<Wire, string> = {
   'pc-address': 'M180 82 H470',
   'data-ir': 'M470 196 H440 V356 H190 V166 H180',
+  'data-cache': 'M470 206 H465 V300 H460',
+  'cache-ir': 'M410 336 V350 H195 V160 H180',
   'ir-control': 'M105 200 V236',
   'registers-alu': 'M340 130 H360',
   'alu-flags': 'M415 155 V206',
@@ -62,9 +64,15 @@ export function Diagram({ session }: { session: Session }) {
   const base = useSession(session, (state) => state.base);
   const machine = snapshot?.machine;
   const last = snapshot?.last;
+  const caches = snapshot?.caches ?? null;
+  const devices = snapshot?.devices;
+  // With a cache, what is read goes through it.
+  const wires = (Object.keys(WIRES) as Wire[]).filter((wire) =>
+    caches ? wire !== 'data-ir' : !wire.includes('cache'),
+  );
   const used = new Set(
     snapshot && !snapshot.aggregated
-      ? snapshot.recent.flatMap((event) => wiresOf(event, snapshot.executing))
+      ? snapshot.recent.flatMap((event) => wiresOf(event, snapshot.executing, caches !== null))
       : [],
   );
   const bus = machine?.bus;
@@ -75,12 +83,12 @@ export function Diagram({ session }: { session: Session }) {
 
   return (
     <div className="diagram">
-      <svg viewBox="0 0 900 430" role="group" aria-label="Esquema de la máquina">
+      <svg viewBox="0 0 900 450" role="group" aria-label="Esquema de la máquina">
         <Part session={session} id="cpu">
           <Box x={15} y={15} w={455} h={350} title="CPU" />
         </Part>
         <g className="wires" aria-hidden="true">
-          {(Object.keys(WIRES) as Wire[]).map((wire) => (
+          {wires.map((wire) => (
             <path key={wire} d={WIRES[wire]} data-wire={wire} data-active={used.has(wire)} />
           ))}
         </g>
@@ -117,6 +125,15 @@ export function Diagram({ session }: { session: Session }) {
             <tspan className="dim"> ZNCV</tspan>
           </text>
         </Part>
+        {caches && (
+          <Part session={session} id="cpu.cache">
+            <Box x={350} y={280} w={110} h={56} title="Caché" />
+            <text x={360} y={326}>
+              <tspan className="dim">✓ </tspan>
+              {count(caches.code.hits + caches.data.hits)}
+            </text>
+          </Part>
+        )}
         <Part session={session} id="bus.address">
           <rect className="bus address" x={470} y={62} width={230} height={40} />
           <text x={482} y={54}>Direcciones</text>
@@ -137,6 +154,18 @@ export function Diagram({ session }: { session: Session }) {
         <Part session={session} id="ram">
           <Box x={700} y={15} w={185} h={350} title="RAM" />
           <RamPreview session={session} />
+        </Part>
+        <g className="wires" aria-hidden="true">
+          <path d="M585 330 V380" />
+        </g>
+        <Part session={session} id="devices">
+          <Box x={485} y={380} w={400} h={60} title="Periféricos" />
+          <text x={495} y={428}>
+            <tspan className="dim">consola </tspan>
+            {devices?.console.text.replace(/\s+/g, ' ').slice(-12) || '—'}
+            <tspan className="dim"> interrupción </tspan>
+            {!devices ? '—' : devices.interrupts.returnTo !== null ? 'atendiendo' : devices.interrupts.pending.length > 0 ? 'pendiente' : 'no'}
+          </text>
         </Part>
         <Part session={session} id="clock">
           <Box x={15} y={380} w={455} h={40} title="Reloj" />

@@ -1,5 +1,7 @@
 import { lazy, Suspense, useEffect, useState } from 'react';
 import { Controls } from '../components/Controls';
+import { CachePanel } from '../components/CachePanel';
+import { DevicesPanel } from '../components/DevicesPanel';
 import { EventsPanel } from '../components/EventsPanel';
 import { HelpDialog } from '../components/HelpDialog';
 import { Hierarchy } from '../components/Hierarchy';
@@ -45,6 +47,7 @@ export function App({ session }: { session: Session }) {
   const [inspector, setInspector] = useState(true);
   const phase = useSession(session, (state) => state.phase);
   const error = useSession(session, (state) => state.error);
+  const cache = useSession(session, (state) => state.config.cache);
 
   return (
     <div className="app">
@@ -100,6 +103,8 @@ export function App({ session }: { session: Session }) {
             <RegistersPanel session={session} />
             <MemoryPanel session={session} />
             <EventsPanel session={session} />
+            <DevicesPanel session={session} />
+            {cache && <CachePanel session={session} />}
           </div>
         </div>
         {inspector && (

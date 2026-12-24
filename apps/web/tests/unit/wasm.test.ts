@@ -5,10 +5,10 @@ import { exampleIndex, readExample, wasm } from './wasm';
 
 const RUN_ALL = 1_000_000;
 
-function load(source: string, waitStates = 0) {
+function load(source: string, waitStates = 0, devices = false) {
   const assembly = wasm.assemble(source);
   expect(assembly.diagnostics).toHaveLength(0);
-  const machine = new wasm.Simulator(65536, waitStates, 256, 0);
+  const machine = new wasm.Simulator(65536, waitStates, 256, 0, false, devices);
   machine.loadProgram(assembly.words);
   return machine;
 }
@@ -19,15 +19,15 @@ describe('WebAssembly module', () => {
   });
 
   // The Rust tests check the same hashes on the native build.
-  it.each(exampleIndex)('reaches the native state: $id', ({ id, expected }) => {
-    const machine = load(readExample(`${id}.asm`));
+  it.each(exampleIndex)('reaches the native state: $id', ({ id, devices, expected }) => {
+    const machine = load(readExample(`${id}.asm`), 0, devices);
     expect(machine.run(RUN_ALL)).toBe(2);
     expect(machine.stateHash()).toBe(expected.stateHash);
   });
 
   it('rejects invalid configurations and programs with an explanation', () => {
-    expect(() => new wasm.Simulator(6, 0, 0, 0)).toThrow(/RAM/);
-    const machine = new wasm.Simulator(8, 0, 0, 0);
+    expect(() => new wasm.Simulator(6, 0, 0, 0, false, false)).toThrow(/RAM/);
+    const machine = new wasm.Simulator(8, 0, 0, 0, false, false);
     expect(() => machine.loadProgram(new Uint32Array(3))).toThrow(/program/);
   });
 });

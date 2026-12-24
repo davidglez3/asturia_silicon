@@ -382,6 +382,7 @@ fn an_invalid_fetch_is_held_by_slow_memory() {
         ram_size: 4,
         wait_states: 3,
         trace_capacity: 100,
+        ..Config::default()
     };
     let word = store(0, 0).encode().unwrap();
     let mut machine = Pipeline::new(config, true, &[word]).unwrap();

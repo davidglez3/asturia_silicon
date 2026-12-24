@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { SimulatorClient, type WorkerLike } from '../../src/simulator/client';
-import type { Request, Response } from '../../src/workers/protocol';
+import { PROTOCOL_VERSION, type Request, type Response } from '../../src/workers/protocol';
 
 function setup() {
   const sent: Request[] = [];
@@ -25,7 +25,7 @@ describe('SimulatorClient', () => {
     receive({ type: 'reply', id: sent[0]!.id, result: null });
     await expect(first).resolves.toBeNull();
     await expect(second).rejects.toThrow('no');
-    expect(sent[0]!.version).toBe(2);
+    expect(sent[0]!.version).toBe(PROTOCOL_VERSION);
   });
 
   it('rejects everything pending when the worker crashes', async () => {

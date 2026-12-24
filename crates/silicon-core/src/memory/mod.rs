@@ -1,4 +1,6 @@
-//! Byte-addressable little-endian RAM.
+//! Byte-addressable little-endian RAM, and its caches.
+
+pub mod cache;
 
 /// Why a memory access was rejected.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]

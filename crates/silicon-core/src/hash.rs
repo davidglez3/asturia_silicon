@@ -42,11 +42,13 @@ impl Fnv {
     }
 
     pub(crate) fn bus(&mut self, bus: &Bus) {
+        let device = bus.data_from(Driver::Device);
         for lines in [
             bus.address(),
             bus.control(),
             bus.data_from(Driver::Cpu),
-            bus.data_from(Driver::Ram),
+            // Only one of them answers.
+            bus.data_from(Driver::Ram).resolve(device),
         ] {
             let (low, high) = lines.masks();
             self.word(low);

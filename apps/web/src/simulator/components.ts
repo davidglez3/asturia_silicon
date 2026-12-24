@@ -10,11 +10,13 @@ export const COMPONENT_IDS = [
   'cpu.regs',
   'cpu.alu',
   'cpu.flags',
+  'cpu.cache',
   'bus',
   'bus.address',
   'bus.data',
   'bus.control',
   'ram',
+  'devices',
 ] as const;
 
 export type ComponentId = (typeof COMPONENT_IDS)[number];
@@ -121,13 +123,23 @@ export const COMPONENTS: Record<ComponentId, ComponentInfo> = {
     inputs: 'ALU',
     outputs: 'Unidad de control',
   },
+  'cpu.cache': {
+    name: 'Caché',
+    type: 'Memoria interna',
+    parent: 'cpu',
+    rigor: 'timing',
+    description:
+      'Guarda copias de lo último leído de la RAM: ocho líneas de 16 bytes para instrucciones y otras ocho para datos. Si el dato está, la lectura no usa el bus. Las escrituras van siempre a la RAM y actualizan la copia.',
+    inputs: 'Dirección que se lee, bus de datos',
+    outputs: 'IR en Fetch, dato leído en Memory',
+  },
   bus: {
     name: 'Bus del sistema',
     type: 'Bus',
     parent: null,
     rigor: 'exact',
     description:
-      'Conjunto de líneas que comunica la CPU con la RAM. Cada línea vale 0, 1, Z si nadie la activa o X si hay conflicto.',
+      'Conjunto de líneas que comunica la CPU con la RAM y los periféricos. Cada línea vale 0, 1, Z si nadie la activa o X si hay conflicto.',
     inputs: 'CPU y RAM',
     outputs: 'CPU y RAM',
   },
@@ -168,6 +180,16 @@ export const COMPONENTS: Record<ComponentId, ComponentInfo> = {
       'Guarda el programa y los datos. Se direcciona por bytes, pero se lee y escribe en palabras de 4 bytes, con el byte menos significativo primero.',
     inputs: 'Bus de direcciones, de datos y de control',
     outputs: 'Bus de datos',
+  },
+  devices: {
+    name: 'Periféricos',
+    type: 'Entrada y salida',
+    parent: null,
+    rigor: 'timing',
+    description:
+      'Consola serie, temporizador, controlador de interrupciones y pantalla. La CPU los maneja con LOAD y STORE en direcciones reservadas, como si fueran memoria.',
+    inputs: 'Bus de direcciones, de datos y de control; teclado',
+    outputs: 'Bus de datos, petición de interrupción',
   },
 };
 

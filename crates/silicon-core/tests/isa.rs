@@ -48,7 +48,7 @@ fn reference_encodings() {
 /// were derived by hand from the instruction table, not from the code.
 #[test]
 fn every_opcode_and_register_field() {
-    for (imm, expected) in [(0u32, 4971), (31, 673), (32, 481), (0xFFFF, 481)] {
+    for (imm, expected) in [(0u32, 4972), (31, 673), (32, 481), (0xFFFF, 481)] {
         let mut legal = 0;
         for upper in 0..=0xFFFFu32 {
             let word = upper << 16 | imm;

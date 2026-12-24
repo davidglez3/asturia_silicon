@@ -1,6 +1,7 @@
 //! Compares the machine with a second, deliberately simple interpreter written
 //! from ISA_V1.md. It shares no code with the core: it reads raw bit fields.
 
+use silicon_core::machine::Stage;
 use silicon_core::{Computer, Config, Fault, Machine, Pipeline, Status};
 
 const RAM: usize = 512;
@@ -273,6 +274,7 @@ fn matches_an_independent_interpreter() {
             ram_size: RAM as u32,
             wait_states,
             trace_capacity: 0,
+            ..Config::default()
         };
         let mut machine = Machine::new(config, &program).unwrap();
         let mut model = Model {
@@ -362,7 +364,9 @@ fn pipeline_matches_the_multicycle_machine() {
         let config = Config {
             ram_size: RAM as u32,
             wait_states: (seed % 4) as u8,
+            cache: seed / 8 % 2 == 1,
             trace_capacity: 0,
+            ..Config::default()
         };
         let forwarding = seed / 4 % 2 == 0;
         let mut multicycle = Machine::new(config, &program).unwrap();
@@ -386,6 +390,14 @@ fn pipeline_matches_the_multicycle_machine() {
             assert_eq!(pipeline.flags(), multicycle.flags(), "{context}");
             assert_eq!(pipeline.instruction_address(), multicycle.pc(), "{context}");
             assert_eq!(pipeline.retired(), multicycle.retired(), "{context}");
+        }
+        for stage in [Stage::Fetch, Stage::Memory] {
+            for machine in [&multicycle as &dyn Computer, &pipeline] {
+                let coherent = machine
+                    .cache(stage)
+                    .is_none_or(|cache| cache.is_coherent(machine.ram()));
+                assert!(coherent, "seed {seed}");
+            }
         }
         // While running, a younger store may already have written.
         if multicycle.status() != Status::Running {

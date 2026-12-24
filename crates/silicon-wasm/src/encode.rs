@@ -3,7 +3,9 @@
 
 use silicon_core::bus::Driver;
 use silicon_core::cpu::alu::Flags;
+use silicon_core::devices::{REGISTERS, offset};
 use silicon_core::machine::Stage;
+use silicon_core::memory::cache::{Cache, LINE_WORDS};
 use silicon_core::pipeline::{Activity, CycleView};
 use silicon_core::trace::{Event, EventKind, StallCause};
 use silicon_core::{Computer, Fault, Machine, Pipeline, Status, StopReason};
@@ -109,11 +111,50 @@ fn common(m: &dyn Computer, stage: Stage, ir: u32, decoded: bool) -> Vec<u32> {
         bus.address(),
         bus.control(),
         bus.data_from(Driver::Cpu),
-        bus.data_from(Driver::Ram),
+        // Only one of them answers.
+        bus.data_from(Driver::Ram)
+            .resolve(bus.data_from(Driver::Device)),
     ] {
         let (low, high) = lines.masks();
         out.extend([low, high]);
     }
+    out
+}
+
+/// A cache: hits (2 words), misses (2), and per line whether it is valid, its
+/// address and its words.
+pub fn cache(cache: &Cache) -> Vec<u32> {
+    let stats = cache.stats();
+    let mut out = [split(stats.hits), split(stats.misses)].concat();
+    for line in cache.lines() {
+        let words = line.map_or([0; LINE_WORDS], |line| line.words);
+        out.extend([line.is_some().into(), line.map_or(0, |line| line.address)]);
+        out.extend(words);
+    }
+    out
+}
+
+/// Registers of the devices, from the console to the interrupts, and the
+/// interrupt being handled.
+pub fn devices(m: &dyn Computer) -> Vec<u32> {
+    let Some(devices) = m.devices() else {
+        return Vec::new();
+    };
+    let read = |offset| devices.peek(REGISTERS + offset);
+    let (pc, flags_saved) = m.interrupted().unwrap_or_default();
+    let mut out = vec![
+        read(offset::CONSOLE_STATUS),
+        devices.waiting() as u32,
+        read(offset::TIMER_PERIOD),
+        read(offset::TIMER_COUNT),
+        read(offset::IRQ_ENABLE),
+        read(offset::IRQ_PENDING),
+        read(offset::IRQ_VECTOR),
+        m.interrupted().is_some().into(),
+        pc,
+        flags(flags_saved),
+    ];
+    out.extend(split(devices.sent()));
     out
 }
 
@@ -124,7 +165,14 @@ pub fn event(event: &Event) -> [u32; EVENT_WORDS] {
         EventKind::BusReleased => (1, [0; 3]),
         EventKind::ReadRequested { address } => (2, [address, 0, 0]),
         EventKind::WriteRequested { address } => (3, [address, 0, 0]),
-        EventKind::DataDriven { driver, data } => (4, [u32::from(driver == Driver::Ram), data, 0]),
+        EventKind::DataDriven { driver, data } => {
+            let driver = match driver {
+                Driver::Cpu => 0,
+                Driver::Ram => 1,
+                Driver::Device => 2,
+            };
+            (4, [driver, data, 0])
+        }
         EventKind::InstructionFetched { word } => (5, [word, 0, 0]),
         EventKind::InstructionDecoded { instruction } => {
             // Only canonical words decode, so encoding cannot fail.
@@ -141,6 +189,14 @@ pub fn event(event: &Event) -> [u32; EVENT_WORDS] {
             (13, [code, detail, 0])
         }
         EventKind::FlagsComputed { flags: new } => (17, [0, 0, flags(new)]),
+        EventKind::DeviceWritten { address, value } => (18, [address, value, 0]),
+        EventKind::CacheHit { address } => (19, [address, 0, 0]),
+        EventKind::CacheMissed { address } => (20, [address, 0, 0]),
+        EventKind::LineFilled { address } => (21, [address, 0, 0]),
+        EventKind::InterruptRequested { source } => (22, [source as u32, 0, 0]),
+        EventKind::InterruptTaken { pc, vector } => (23, [pc, vector, 0]),
+        EventKind::InterruptFinished { pc } => (24, [pc, 0, 0]),
+        EventKind::CharacterSent { byte } => (25, [byte.into(), 0, 0]),
         EventKind::Stalled { cause } => (14, [stall(cause), 0, 0]),
         EventKind::Flushed { count } => (15, [count, 0, 0]),
         EventKind::Forwarded { operand, from } => (16, [operand as u32, from as u32, 0]),

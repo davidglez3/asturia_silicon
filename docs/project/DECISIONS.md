@@ -51,3 +51,9 @@ Todas están **aceptadas** por el usuario (2026-12-24).
 - **Decisión:** un solo bus, con prioridad para Memory.
 - **Justificación:** el conflicto estructural es real y visible, y las vistas existentes siguen mostrando la verdad.
 - **Consecuencias:** cada `LOAD` o `STORE` cuesta al menos un ciclo de lectura. Las cachés de la fase 8 lo reducirán.
+
+## ADR-010 — Hardware de la fase 8
+- **Decisión:** dos cachés pequeñas de correspondencia directa y periféricos en memoria al final del espacio de direcciones. Sin DMA ni otros buses.
+- **Alternativas:** caché única; instrucciones propias de entrada y salida; DMA con arbitraje.
+- **Justificación:** dos cachés enseñan por qué se separan, ocho líneas caben en pantalla y las direcciones altas se alcanzan con el inmediato de `LOAD` y `STORE`. `SPEC.md` pide aplazar el DMA hasta que haga falta.
+- **Consecuencias:** la ISA gana `RTI`, que solo existe durante una interrupción. Los programas de la ISA v1 no cambian.

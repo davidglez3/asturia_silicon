@@ -5,13 +5,14 @@ pub mod encode;
 pub mod lab;
 
 use silicon_core::cpu::isa::Instruction;
+use silicon_core::machine::Stage;
 use silicon_core::{Computer, Config, Machine, Pipeline};
 use wasm_bindgen::prelude::*;
 
 /// Version of the numeric formats and of this interface.
 #[wasm_bindgen(js_name = protocolVersion)]
 pub fn protocol_version() -> u32 {
-    2
+    3
 }
 
 /// Assembly text of a word, if it is a valid instruction.
@@ -111,7 +112,8 @@ impl Simulator {
 
 #[wasm_bindgen]
 impl Simulator {
-    /// Creates a machine without a program. `model` is 0 for the multicycle
+    /// Creates a machine without a program, with or without caches and
+    /// memory-mapped devices. `model` is 0 for the multicycle
     /// processor, 1 for the pipeline and 2 for the pipeline without forwarding.
     #[wasm_bindgen(constructor)]
     pub fn new(
@@ -119,10 +121,14 @@ impl Simulator {
         wait_states: u8,
         trace_capacity: usize,
         model: u8,
+        cache: bool,
+        devices: bool,
     ) -> Result<Self, JsError> {
         let config = Config {
             ram_size,
             wait_states,
+            cache,
+            devices,
             trace_capacity,
         };
         Ok(Self(match model {
@@ -178,6 +184,39 @@ impl Simulator {
             Model::Multicycle(machine) => encode::state(machine),
             Model::Pipeline(machine) => encode::pipeline_state(machine),
         }
+    }
+
+    /// Contents and statistics of the caches of Fetch and Memory; empty
+    /// without them.
+    pub fn caches(&self) -> Vec<u32> {
+        [Stage::Fetch, Stage::Memory]
+            .into_iter()
+            .filter_map(|stage| self.get().cache(stage))
+            .flat_map(encode::cache)
+            .collect()
+    }
+
+    /// Registers of the devices; empty without them.
+    pub fn devices(&self) -> Vec<u32> {
+        encode::devices(self.get())
+    }
+
+    /// Pixels of the screen, by rows; empty without devices.
+    pub fn screen(&self) -> Vec<u32> {
+        let devices = self.get().devices();
+        devices.map_or_else(Vec::new, |devices| devices.screen().to_vec())
+    }
+
+    /// The last characters sent by the console.
+    pub fn console(&self) -> Vec<u8> {
+        let devices = self.get().devices();
+        devices.map_or_else(Vec::new, |devices| devices.output().collect())
+    }
+
+    /// The console receives a character.
+    #[wasm_bindgen(js_name = typeCharacter)]
+    pub fn type_character(&mut self, byte: u8) {
+        self.get_mut().type_character(byte);
     }
 
     /// The last `limit` events recorded, oldest first.

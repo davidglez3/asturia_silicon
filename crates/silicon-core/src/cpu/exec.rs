@@ -23,9 +23,11 @@ impl Instruction {
             Src::Imm(_) => None,
         };
         match self {
-            Self::Nop | Self::Halt | Self::Jmp(JumpTarget::Relative(_)) | Self::Branch { .. } => {
-                [None, None]
-            }
+            Self::Nop
+            | Self::Halt
+            | Self::Rti
+            | Self::Jmp(JumpTarget::Relative(_))
+            | Self::Branch { .. } => [None, None],
             Self::Mov { src, .. } => [None, register(src)],
             Self::MovHi { rd, .. } => [Some(rd), None],
             Self::Load { base, .. } => [Some(base), None],
@@ -55,7 +57,10 @@ impl Instruction {
 
     /// Whether it changes the flags.
     pub fn writes_flags(self) -> bool {
-        matches!(self, Self::Alu { .. } | Self::Not { .. } | Self::Cmp { .. })
+        matches!(
+            self,
+            Self::Alu { .. } | Self::Not { .. } | Self::Cmp { .. } | Self::Rti
+        )
     }
 
     /// Whether it accesses data memory.
@@ -79,7 +84,8 @@ impl Instruction {
         };
         match self {
             Self::Nop => {}
-            Self::Halt => outcome.next_pc = pc,
+            // What `RTI` restores is not an operand: the machine adds it.
+            Self::Halt | Self::Rti => outcome.next_pc = pc,
             Self::Mov { src, .. } => outcome.result = operand(src, sign_extend),
             Self::MovHi { imm, .. } => outcome.result = u32::from(imm) << 16 | a & 0xFFFF,
             Self::Load { offset, .. } | Self::Store { offset, .. } => {

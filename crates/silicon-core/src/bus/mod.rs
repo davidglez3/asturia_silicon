@@ -96,6 +96,8 @@ pub enum Driver {
     Cpu,
     /// The memory.
     Ram,
+    /// A memory-mapped device.
+    Device,
 }
 
 /// Control line numbers.
@@ -113,6 +115,7 @@ pub struct Bus {
     control: Lines,
     cpu_data: Lines,
     ram_data: Lines,
+    device_data: Lines,
 }
 
 impl Bus {
@@ -138,12 +141,15 @@ impl Bus {
         match driver {
             Driver::Cpu => self.cpu_data = lines,
             Driver::Ram => self.ram_data = lines,
+            Driver::Device => self.device_data = lines,
         }
     }
 
     /// Resolved data lines.
     pub fn data(&self) -> Lines {
-        self.cpu_data.resolve(self.ram_data)
+        self.cpu_data
+            .resolve(self.ram_data)
+            .resolve(self.device_data)
     }
 
     /// What one component is driving on the data lines.
@@ -151,6 +157,7 @@ impl Bus {
         match driver {
             Driver::Cpu => self.cpu_data,
             Driver::Ram => self.ram_data,
+            Driver::Device => self.device_data,
         }
     }
 

@@ -5,6 +5,7 @@ use std::collections::VecDeque;
 use crate::bus::Driver;
 use crate::cpu::alu::Flags;
 use crate::cpu::isa::{Instruction, Reg};
+use crate::devices::Source;
 use crate::machine::{Fault, MicroPhase, Stage};
 
 /// What happened.
@@ -34,6 +35,22 @@ pub enum EventKind {
     FlagsWritten { old: Flags, new: Flags },
     /// A memory word was written.
     MemoryWritten { address: u32, old: u32, new: u32 },
+    /// A device register or a pixel was written.
+    DeviceWritten { address: u32, value: u32 },
+    /// A read was served by the cache.
+    CacheHit { address: u32 },
+    /// A read was not in the cache: its line has to be brought.
+    CacheMissed { address: u32 },
+    /// A whole line was stored in the cache.
+    LineFilled { address: u32 },
+    /// A device requested an interrupt.
+    InterruptRequested { source: Source },
+    /// The processor left the program at `pc` to handle an interrupt.
+    InterruptTaken { pc: u32, vector: u32 },
+    /// The program goes on at `pc`.
+    InterruptFinished { pc: u32 },
+    /// The console finished sending a character.
+    CharacterSent { byte: u8 },
     /// The program counter was updated.
     PcWritten { old: u32, new: u32 },
     /// The machine executed `HALT`.

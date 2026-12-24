@@ -146,12 +146,20 @@ export function value(lines: Lines): number | null {
 export const OPERANDS = ['a', 'b', 'flags'] as const;
 export type Operand = (typeof OPERANDS)[number];
 
+/** What puts a value on the data lines. */
+export const DRIVERS = ['cpu', 'ram', 'device'] as const;
+export type Driver = (typeof DRIVERS)[number];
+
+/** What can request an interrupt, by bit. */
+export const SOURCES = ['timer', 'console'] as const;
+export type Source = (typeof SOURCES)[number];
+
 export type EventBody =
   | { kind: 'stage'; stage: Stage }
   | { kind: 'busReleased' }
   | { kind: 'read'; address: number }
   | { kind: 'write'; address: number }
-  | { kind: 'data'; driver: 'cpu' | 'ram'; data: number }
+  | { kind: 'data'; driver: Driver; data: number }
   | { kind: 'fetched'; word: number }
   | { kind: 'decoded'; word: number }
   | { kind: 'result'; result: number }
@@ -162,6 +170,14 @@ export type EventBody =
   | { kind: 'halted' }
   | { kind: 'faulted'; fault: Fault }
   | { kind: 'flagsComputed'; flags: Flags }
+  | { kind: 'device'; address: number; value: number }
+  | { kind: 'cacheHit'; address: number }
+  | { kind: 'cacheMiss'; address: number }
+  | { kind: 'lineFilled'; address: number }
+  | { kind: 'interruptRequested'; source: Source }
+  | { kind: 'interruptTaken'; pc: number; vector: number }
+  | { kind: 'interruptFinished'; pc: number }
+  | { kind: 'characterSent'; code: number }
   | { kind: 'stalled'; cause: StallCause }
   | { kind: 'flushed'; count: number }
   | { kind: 'forwarded'; operand: Operand; from: Stage };
@@ -185,7 +201,7 @@ function decodeBody(kind: number, a: number, b: number, c: number): EventBody {
     case 3:
       return { kind: 'write', address: a };
     case 4:
-      return { kind: 'data', driver: a === 1 ? 'ram' : 'cpu', data: b };
+      return { kind: 'data', driver: DRIVERS[a]!, data: b };
     case 5:
       return { kind: 'fetched', word: a };
     case 6:
@@ -212,6 +228,22 @@ function decodeBody(kind: number, a: number, b: number, c: number): EventBody {
       return { kind: 'forwarded', operand: OPERANDS[a]!, from: STAGES[b]! };
     case 17:
       return { kind: 'flagsComputed', flags: decodeFlags(c) };
+    case 18:
+      return { kind: 'device', address: a, value: b };
+    case 19:
+      return { kind: 'cacheHit', address: a };
+    case 20:
+      return { kind: 'cacheMiss', address: a };
+    case 21:
+      return { kind: 'lineFilled', address: a };
+    case 22:
+      return { kind: 'interruptRequested', source: SOURCES[a]! };
+    case 23:
+      return { kind: 'interruptTaken', pc: a, vector: b };
+    case 24:
+      return { kind: 'interruptFinished', pc: a };
+    case 25:
+      return { kind: 'characterSent', code: a };
     default:
       throw new Error(`Evento desconocido: ${kind}`);
   }
@@ -276,4 +308,81 @@ export function decodeCycles(words: Uint32Array): CycleView[] {
     });
   }
   return cycles;
+}
+
+export interface CacheLine {
+  address: number;
+  words: number[];
+}
+
+export interface CacheState {
+  /** Reads without using the bus, and those that had to bring a line. */
+  hits: number;
+  misses: number;
+  lines: (CacheLine | null)[];
+}
+
+const CACHE_LINES = 8;
+const LINE_WORDS = 4;
+const CACHE_WORDS = 4 + CACHE_LINES * (2 + LINE_WORDS);
+
+/** Caches of instructions and data, or null without them. */
+export function decodeCaches(words: Uint32Array): { code: CacheState; data: CacheState } | null {
+  if (words.length === 0) return null;
+  const cache = (start: number): CacheState => {
+    const at = (offset: number) => words[start + offset]!;
+    return {
+      hits: wide(at(0), at(1)),
+      misses: wide(at(2), at(3)),
+      lines: Array.from({ length: CACHE_LINES }, (_, index) => {
+        const line = 4 + index * (2 + LINE_WORDS);
+        if (at(line) === 0) return null;
+        return {
+          address: at(line + 1),
+          words: Array.from({ length: LINE_WORDS }, (_word, i) => at(line + 2 + i)),
+        };
+      }),
+    };
+  };
+  return { code: cache(0), data: cache(CACHE_WORDS) };
+}
+
+export interface DevicesState {
+  console: { text: string; sent: number; waiting: number; free: boolean };
+  timer: { period: number; count: number };
+  interrupts: {
+    enabled: Source[];
+    pending: Source[];
+    vector: number;
+    /** Address to return to, while one is being handled. */
+    returnTo: number | null;
+  };
+  /** 16 × 16 colours, by rows. */
+  screen: Uint32Array;
+}
+
+export function decodeDevices(
+  words: Uint32Array,
+  screen: Uint32Array,
+  output: Uint8Array,
+): DevicesState | null {
+  if (words.length === 0) return null;
+  const at = (index: number) => words[index]!;
+  const sources = (mask: number) => SOURCES.filter((_, bit) => (mask >>> bit) & 1);
+  return {
+    console: {
+      text: Array.from(output, (code) => String.fromCharCode(code)).join(''),
+      sent: wide(at(10), at(11)),
+      waiting: at(1),
+      free: (at(0) & 2) !== 0,
+    },
+    timer: { period: at(2), count: at(3) },
+    interrupts: {
+      enabled: sources(at(4)),
+      pending: sources(at(5)),
+      vector: at(6),
+      returnTo: at(7) === 1 ? at(8) : null,
+    },
+    screen,
+  };
 }

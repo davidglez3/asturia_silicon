@@ -31,7 +31,7 @@ test.beforeEach(({ page }) => {
 async function open(page: Page) {
   await page.goto('/');
   await expect(page.getByText('Listo para ejecutar')).toBeVisible();
-  await expect(page.locator('canvas')).toBeVisible();
+  await expect(page.locator('.canvas3d canvas')).toBeVisible();
 }
 
 /** Driver notes about slow test readbacks are not problems of the page. */
@@ -91,9 +91,9 @@ test('can be opened many times without leaking contexts', async ({ page }) => {
   // Chrome warns when more than 16 contexts are alive.
   for (let i = 0; i < 20; i++) {
     await button(page, 'Esquema').click();
-    await expect(page.locator('canvas')).toHaveCount(0);
+    await expect(page.locator('.canvas3d canvas')).toHaveCount(0);
     await button(page, '3D').click();
-    await expect(page.locator('canvas')).toBeVisible();
+    await expect(page.locator('.canvas3d canvas')).toBeVisible();
   }
   expect(relevant()).toEqual([]);
 });
@@ -114,12 +114,12 @@ test('falls back to the diagram without WebGL2', async ({ page }) => {
 
 test('falls back if the graphics context is lost', async ({ page }) => {
   await open(page);
-  await page.locator('canvas').evaluate((element: HTMLCanvasElement) => {
+  await page.locator('.canvas3d canvas').evaluate((element: HTMLCanvasElement) => {
     element.getContext('webgl2')!.getExtension('WEBGL_lose_context')!.loseContext();
   });
   await expect(page.getByText('La tarjeta gráfica ha dejado de responder.')).toBeVisible();
   await button(page, '3D').click();
-  await expect(page.locator('canvas')).toBeVisible();
+  await expect(page.locator('.canvas3d canvas')).toBeVisible();
 });
 
 test('respects reduced motion', async ({ page }) => {

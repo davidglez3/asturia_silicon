@@ -95,8 +95,20 @@ function Configuration({ session }: { session: Session }) {
           ))}
         </select>
       </label>
+      <label>
+        Caché
+        <select
+          value={config.cache ? 'si' : 'no'}
+          onChange={(event) =>
+            void session.setConfig({ ...config, cache: event.target.value === 'si' })
+          }
+        >
+          <option value="no">No</option>
+          <option value="si">Sí</option>
+        </select>
+      </label>
       <label title="Ciclos de espera añadidos a cada acceso a la RAM">
-        Espera de la RAM
+        Espera
         <select
           value={config.waitStates}
           onChange={(event) =>

@@ -25,6 +25,9 @@ const until = (stop: string) =>
 
 afterEach(() => session.dispose());
 
+/** Programs that wait for a device execute another number of instructions. */
+const UNTIMED = EXAMPLES.map(({ id }) => id).filter((id) => !/^1[12]/.test(id));
+
 describe('Session', () => {
   it('loads the first example on start', async () => {
     await start();
@@ -107,7 +110,7 @@ describe('Session', () => {
   it('keeps showing memory after reducing the RAM', async () => {
     await start();
     session.showMemory(60000);
-    await session.setConfig({ ramSize: 4096, waitStates: 0, cpu: 'multicycle' });
+    await session.setConfig({ ramSize: 4096, waitStates: 0, cpu: 'multicycle', cache: false });
     expect(session.getState().memoryAddress).toBe(4096 - 256);
     expect(session.getState().snapshot!.memory).toMatchObject({ address: 4096 - 256 });
     expect(session.getState().snapshot!.memory.bytes).toHaveLength(256);
@@ -120,7 +123,7 @@ describe('Session', () => {
     for (let i = 0; i < 24; i++) {
       await session.step('phase');
       const { recent, instruction, last } = session.getState().snapshot!;
-      for (const wire of recent.flatMap((event) => wiresOf(event, instruction))) {
+      for (const wire of recent.flatMap((event) => wiresOf(event, instruction, false))) {
         used.push(`${last!.stage} ${last!.phase} ${wire}`);
       }
     }
@@ -135,7 +138,7 @@ describe('Session', () => {
     expect(session.getState().snapshot!.last).toEqual({ cycle: 10, stage: 'Execute', phase: 'Latch' });
   });
 
-  it.each(EXAMPLES.map((example) => example.id))('gets the same result in the pipeline: %s', async (id) => {
+  it.each(UNTIMED)('gets the same result in the pipeline: %s', async (id) => {
     await start();
     session.setSpeed('max');
     await session.openExample(id);
@@ -217,9 +220,69 @@ describe('Session', () => {
       const { recent, executing } = session.getState().snapshot!;
       const event = recent.find((item) => item.kind === kind)!;
       expect(executing).toBe(text);
-      expect(wiresOf(event, executing)).toEqual(['registers-alu']);
+      expect(wiresOf(event, executing, false)).toEqual(['registers-alu']);
       expect(componentsOf(event)).toContain('cpu.alu');
     }
+  });
+
+  it('describes the caches', async () => {
+    await start();
+    session.setSource('LOAD R1, [R0 + #64]\nHALT');
+    expect(session.getState().snapshot!.caches).toBeNull();
+    await session.setConfig({ ...session.getState().config, cache: true });
+    const { cycles } = machine();
+    expect(cycles).toBe(0);
+    await session.step('phase');
+    let { recent } = session.getState().snapshot!;
+    expect(recent.map(describeEvent)).toEqual([
+      'Fallo de caché en 0x00000000: hay que traer su línea',
+      'La CPU pide leer 0x00000000',
+    ]);
+    for (let i = 0; i < 4; i++) await session.step('cycle');
+    await session.step('cycle');
+    ({ recent } = session.getState().snapshot!);
+    // The word comes from the cache, not from the bus.
+    const fetched = recent.find(({ kind }) => kind === 'fetched')!;
+    expect(wiresOf(fetched, null, true)).toEqual(['cache-ir']);
+    await session.step('instruction');
+    const { caches } = session.getState().snapshot!;
+    expect(caches!.code.lines[0]).toMatchObject({ address: 0 });
+    expect(caches!.code.misses).toBe(1);
+    expect(caches!.data).toMatchObject({ hits: 0, misses: 1 });
+    expect(caches!.data.lines[4]).toEqual({ address: 64, words: [0, 0, 0, 0] });
+    expect(caches!.data.lines.filter(Boolean)).toHaveLength(1);
+  });
+
+  it('receives text and shows the devices', async () => {
+    await start();
+    // Echo of one character.
+    session.setSource('LOAD R1, [R0 - #256]\nSTORE R1, [R0 - #256]\nyo: JMP yo');
+    await session.step('phase');
+    await session.type('ñ€');
+    expect(session.getState().snapshot!.devices!.console).toMatchObject({ waiting: 2, text: '' });
+    expect(session.getState().snapshot!.devices!.interrupts.pending).toEqual(['console']);
+    for (let i = 0; i < 12; i++) await session.step('instruction');
+    expect(session.getState().snapshot!.devices!.console).toEqual({
+      text: 'ñ', sent: 1, waiting: 1, free: true,
+    });
+    await session.reset();
+    expect(session.getState().snapshot!.devices!.console).toMatchObject({ waiting: 0, text: '' });
+  });
+
+  it('shows an interrupt while it is handled', async () => {
+    await start();
+    await session.openExample('12-interrupciones');
+    const kinds = new Set<string>();
+    while (!session.getState().snapshot!.devices!.interrupts.returnTo) {
+      await session.step('cycle');
+      for (const event of session.getState().snapshot!.recent) kinds.add(event.kind);
+    }
+    expect([...kinds]).toEqual(expect.arrayContaining(['interruptRequested', 'interruptTaken', 'device']));
+    const { devices } = session.getState().snapshot!;
+    expect(devices).toMatchObject({
+      timer: { period: 100 },
+      interrupts: { enabled: ['timer'], pending: ['timer'], vector: machine().pc },
+    });
   });
 
   it('keeps only the last of several simultaneous loads', async () => {
@@ -244,7 +307,7 @@ describe('Session', () => {
   it('applies the configuration and keeps the program and breakpoints', async () => {
     await start();
     await session.openExample('10-breakpoint');
-    await session.setConfig({ ramSize: 4096, waitStates: 2, cpu: 'multicycle' });
+    await session.setConfig({ ramSize: 4096, waitStates: 2, cpu: 'multicycle', cache: false });
     expect(session.getState()).toMatchObject({ dirty: false, error: null });
     session.setSpeed('max');
     await session.run();
@@ -255,7 +318,7 @@ describe('Session', () => {
 
   it('reports a program that does not fit', async () => {
     await start();
-    await session.setConfig({ ramSize: 4096, waitStates: 0, cpu: 'multicycle' });
+    await session.setConfig({ ramSize: 4096, waitStates: 0, cpu: 'multicycle', cache: false });
     session.setSource('.org 4096\nHALT');
     expect(await session.load()).toBe(false);
     expect(session.getState().error).toMatch(/no cabe/);

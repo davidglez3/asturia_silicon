@@ -287,8 +287,8 @@ fn condition(name: &str) -> Option<Condition> {
 }
 
 fn is_mnemonic(name: &str) -> bool {
-    const OTHERS: [&str; 10] = [
-        "NOP", "HALT", "MOV", "MOVHI", "LOAD", "STORE", "NOT", "CMP", "JMP", "LI",
+    const OTHERS: [&str; 11] = [
+        "NOP", "HALT", "MOV", "MOVHI", "LOAD", "STORE", "NOT", "CMP", "JMP", "LI", "RTI",
     ];
     OTHERS.contains(&name) || alu_op(name).is_some() || condition(name).is_some()
 }
@@ -330,6 +330,7 @@ fn parse_instruction(cursor: &mut Cursor, at: usize, name: &str) -> Result<Vec<I
     let instruction = match upper.as_str() {
         "NOP" => Instruction::Nop,
         "HALT" => Instruction::Halt,
+        "RTI" => Instruction::Rti,
         "MOV" => {
             let rd = cursor.register()?;
             cursor.comma()?;

@@ -113,6 +113,8 @@ pub enum Instruction {
         condition: Condition,
         offset: i16,
     },
+    /// Return from an interrupt.
+    Rti,
 }
 
 /// The word is not a valid ISA v1 instruction.
@@ -132,6 +134,7 @@ const STORE: u32 = 0x09;
 const NOT: u32 = 0x15;
 const CMP: u32 = 0x19;
 const JMP: u32 = 0x20;
+const RTI: u32 = 0x29;
 
 const ALU_OPS: [(u32, AluOp); 8] = [
     (0x10, AluOp::Add),
@@ -187,6 +190,7 @@ impl Instruction {
         Ok(match self {
             Self::Nop => pack(NOP, 0, 0, none),
             Self::Halt => pack(HALT, 0, 0, none),
+            Self::Rti => pack(RTI, 0, 0, none),
             Self::Mov { rd, src } => pack(MOV, field(rd), 0, src),
             Self::MovHi { rd, imm } => pack(MOVHI, field(rd), 0, Src::Imm(imm)),
             Self::Load { rd, base, offset } => pack(LOAD, field(rd), field(base), signed(offset)),
@@ -223,6 +227,7 @@ impl Instruction {
         let decoded = match (opcode, src) {
             (NOP, _) => Self::Nop,
             (HALT, _) => Self::Halt,
+            (RTI, _) => Self::Rti,
             (MOV, _) => Self::Mov { rd, src },
             (MOVHI, Src::Imm(imm)) => Self::MovHi { rd, imm },
             (LOAD, Src::Imm(imm)) => Self::Load {
@@ -300,6 +305,7 @@ impl fmt::Display for Instruction {
         match *self {
             Self::Nop => f.write_str("NOP"),
             Self::Halt => f.write_str("HALT"),
+            Self::Rti => f.write_str("RTI"),
             Self::Mov { rd, src } => write!(f, "MOV {rd}, {}", signed(src)),
             Self::MovHi { rd, imm } => write!(f, "MOVHI {rd}, #{imm}"),
             Self::Load { rd, base, offset } => write!(f, "LOAD {rd}, {}", address(base, offset)),

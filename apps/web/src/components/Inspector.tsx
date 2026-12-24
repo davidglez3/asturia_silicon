@@ -17,7 +17,7 @@ function busReading(group: Lines, idle: string): Reading {
   return { state: group.low === 0 && group.high === 0 ? idle : `Líneas: ${lines(group)}` };
 }
 
-function read(id: ComponentId, { machine, memory, last, recent, aggregated, pipeline }: Snapshot): Reading {
+function read(id: ComponentId, { machine, memory, last, recent, aggregated, pipeline, caches, devices }: Snapshot): Reading {
   const { bus, flags } = machine;
   const status = { running: 'Operativa', halted: 'Detenida por HALT', faulted: 'Detenida por un fallo' };
   switch (id) {
@@ -64,6 +64,22 @@ function read(id: ComponentId, { machine, memory, last, recent, aggregated, pipe
       return busReading(bus.data, 'Libre: todas las líneas en Z');
     case 'bus.control':
       return { state: `RD, WR: ${lines({ low: reverse(bus.control.low), high: reverse(bus.control.high) }, 2)}` };
+    case 'cpu.cache': {
+      if (!caches) return { state: 'No instalada: actívala en la barra superior' };
+      const hits = caches.code.hits + caches.data.hits;
+      const total = hits + caches.code.misses + caches.data.misses;
+      return { state: total === 0 ? 'Vacía' : `${Math.round((100 * hits) / total)} % de aciertos` };
+    }
+    case 'devices':
+      if (!devices) return { state: 'No conectados' };
+      return {
+        state:
+          devices.interrupts.returnTo !== null
+            ? 'La CPU atiende una interrupción'
+            : devices.interrupts.pending.length > 0
+              ? 'Hay una petición de interrupción'
+              : 'Sin peticiones',
+      };
     case 'ram':
       return { state: `Vista desde ${hex(memory.address, 5)}` };
   }

@@ -15,7 +15,7 @@ export function componentsOf(event: SimulatorEvent): ComponentId[] {
         ? ['cpu.pc', 'bus.address', 'bus.control']
         : ['bus.address', 'bus.control'];
     case 'data':
-      return event.driver === 'ram' ? ['ram', 'bus.data'] : ['cpu.regs', 'bus.data'];
+      return [({ cpu: 'cpu.regs', ram: 'ram', device: 'devices' } as const)[event.driver], 'bus.data'];
     case 'fetched':
       return ['cpu.ir'];
     case 'decoded':
@@ -31,6 +31,17 @@ export function componentsOf(event: SimulatorEvent): ComponentId[] {
       return ['ram'];
     case 'pc':
       return ['cpu.pc'];
+    case 'device':
+    case 'interruptRequested':
+    case 'characterSent':
+      return ['devices'];
+    case 'cacheHit':
+    case 'cacheMiss':
+    case 'lineFilled':
+      return ['cpu.cache'];
+    case 'interruptTaken':
+    case 'interruptFinished':
+      return ['cpu.control', 'cpu.pc', 'cpu.flags'];
     case 'forwarded':
     case 'flagsComputed':
       return ['cpu.alu'];
@@ -83,16 +94,18 @@ export function lastStep(events: SimulatorEvent[], state: MachineState): Step | 
   return { cycle: next === 0 ? state.cycles - 1 : state.cycles, stage, phase: PHASES[(next + 2) % 3]! };
 }
 
-export type Wire = 'pc-address' | 'data-ir' | 'ir-control' | 'registers-alu' | 'alu-flags';
+export type Wire = 'pc-address' | 'data-ir' | 'data-cache' | 'cache-ir' | 'ir-control' | 'registers-alu' | 'alu-flags';
 
 /** Internal connections of the CPU used by an event. `instruction` is the text
- * of the one in Execute. */
-export function wiresOf(event: SimulatorEvent, instruction: string | null): Wire[] {
+ * of the one in Execute. With a cache, everything that is read goes through it. */
+export function wiresOf(event: SimulatorEvent, instruction: string | null, cached: boolean): Wire[] {
   switch (event.kind) {
     case 'read':
       return event.during === 'Fetch' ? ['pc-address'] : [];
     case 'fetched':
-      return ['data-ir'];
+      return [cached ? 'cache-ir' : 'data-ir'];
+    case 'data':
+      return cached && event.driver === 'ram' ? ['data-cache'] : [];
     case 'decoded':
       return ['ir-control'];
     case 'result':

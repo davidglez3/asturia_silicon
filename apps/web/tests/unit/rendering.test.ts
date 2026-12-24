@@ -154,16 +154,17 @@ describe('Board', () => {
   it('reveals the CPU by detail and isolates components', () => {
     const board = new Board();
     const visible = () => COMPONENT_IDS.filter((id) => board.isVisible(id));
-    expect(visible()).toEqual(['clock', 'cpu', 'bus', 'bus.address', 'bus.data', 'bus.control', 'ram']);
+    expect(visible()).toEqual(['clock', 'cpu', 'bus', 'bus.address', 'bus.data', 'bus.control', 'ram', 'devices']);
     board.setDetail('cpu');
-    expect(visible()).toEqual([...COMPONENT_IDS]);
+    // There is no cache until a machine has it.
+    expect(visible()).toEqual(COMPONENT_IDS.filter((id) => id !== 'cpu.cache'));
     board.setDetail('system');
     board.setIsolated('cpu.alu');
     expect(visible()).toEqual(['cpu', 'cpu.alu']);
     board.setIsolated('bus');
     expect(visible()).toEqual(['bus', 'bus.address', 'bus.data', 'bus.control']);
     board.setIsolated(null);
-    expect(visible()).toHaveLength(7);
+    expect(visible()).toHaveLength(8);
     board.dispose();
   });
 

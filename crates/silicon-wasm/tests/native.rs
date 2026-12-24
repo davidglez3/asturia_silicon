@@ -4,7 +4,7 @@ use silicon_wasm::encode::EVENT_WORDS;
 use silicon_wasm::{Simulator, assemble, disassemble};
 
 fn simulator(source: &str) -> Simulator {
-    let mut s = Simulator::new(1024, 0, 100, 0).ok().unwrap();
+    let mut s = Simulator::new(1024, 0, 100, 0, false, false).ok().unwrap();
     s.load_program(&assemble(source).words()).ok().unwrap();
     s
 }
@@ -46,7 +46,7 @@ fn events_are_the_most_recent() {
 
 #[test]
 fn pipeline_layout() {
-    let mut s = Simulator::new(1024, 0, 100, 1).ok().unwrap();
+    let mut s = Simulator::new(1024, 0, 100, 1, false, false).ok().unwrap();
     let program = assemble("LOAD R1, [R0 + #64]\nADD R2, R1, R1\nHALT");
     s.load_program(&program.words()).ok().unwrap();
     for _ in 0..5 {
@@ -116,4 +116,34 @@ fn lab_layout() {
     assert_eq!(lab.sample()[11], 0b0011);
     assert_eq!(lab.sample().len(), width);
     assert_eq!(lab.set_input(0, true).ok().unwrap().len(), 251 * width);
+}
+
+#[test]
+fn hardware_layout() {
+    let program = assemble(
+        "MOV R1, #65\nSTORE R1, [R0 - #256]\nSTORE R1, [R0 - #2044]\n\
+         LOAD R2, [R0 + #64]\nLOAD R3, [R0 + #68]\nMOV R4, #7\nSTORE R4, [R0 - #240]\nHALT",
+    );
+    let mut s = Simulator::new(1024, 0, 100, 0, true, true).ok().unwrap();
+    s.load_program(&program.words()).ok().unwrap();
+    s.type_character(b'x');
+    s.run(1000);
+    let caches = s.caches();
+    assert_eq!(caches.len(), 2 * (4 + 8 * 6));
+    // Code: two lines and six hits. Data: one line and one hit.
+    assert_eq!(caches[..6], [6, 0, 2, 0, 1, 0]);
+    assert_eq!(caches[52..56], [1, 0, 1, 0]);
+    // 64 is in the line 4.
+    assert_eq!(caches[80..82], [1, 64]);
+    let devices = s.devices();
+    assert_eq!(devices.len(), 12);
+    // Received and free to send; one waiting; period; and one sent.
+    assert_eq!(devices[..3], [3, 1, 7]);
+    assert_eq!(devices[4..], [0, 2, 0, 0, 0, 0, 1, 0]);
+    assert_eq!(s.console(), b"A");
+    assert_eq!(s.screen().len(), 256);
+    assert_eq!(s.screen()[1], 65);
+
+    let s = Simulator::new(1024, 0, 100, 0, false, false).ok().unwrap();
+    assert!(s.caches().is_empty() && s.devices().is_empty() && s.screen().is_empty());
 }

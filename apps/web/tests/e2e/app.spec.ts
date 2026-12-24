@@ -15,7 +15,7 @@ test.beforeEach(async ({ page }) => {
   await page.goto('/');
   await expect(status(page)).toHaveText('Listo para ejecutar');
   // The 3D view is downloaded separately.
-  await expect(page.locator('canvas')).toBeVisible();
+  await expect(page.locator('.canvas3d canvas')).toBeVisible();
 });
 
 test.afterEach(() => expect(problems).toEqual([]));
@@ -239,7 +239,7 @@ for (const [name, width, height] of [['desktop', 1440, 900], ['laptop', 1280, 72
     await page.setViewportSize({ width, height });
     if (view === 'Etapas') await page.getByLabel('Procesador').selectOption('pipeline');
     await button(page, view).click();
-    if (view === '3D') await expect(page.locator('canvas')).toBeVisible();
+    if (view === '3D') await expect(page.locator('.canvas3d canvas')).toBeVisible();
     await button(page, 'Microfase').click();
     const overflow = await page.evaluate(() => {
       const limit = document.documentElement.clientWidth;

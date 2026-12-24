@@ -60,7 +60,7 @@ export class Engine {
   execute(command: Command): Result {
     switch (command.type) {
       case 'initialize': {
-        const { ramSize, waitStates, cpu } = command.config;
+        const { ramSize, waitStates, cpu, cache } = command.config;
         if (!Number.isInteger(waitStates) || waitStates < 0 || waitStates > 255) {
           throw new RangeError('Los wait states deben estar entre 0 y 255');
         }
@@ -69,10 +69,18 @@ export class Engine {
         }
         const model = CPU_MODELS.indexOf(cpu);
         if (model < 0) throw new RangeError('Procesador desconocido');
-        const machine = new this.wasm.Simulator(ramSize, waitStates, EVENT_LIMIT, model);
+        const machine = new this.wasm.Simulator(ramSize, waitStates, EVENT_LIMIT, model, cache, true);
         this.machine?.free();
         this.machine = machine;
         this.halt('paused');
+        break;
+      }
+      case 'type': {
+        const machine = this.required();
+        for (const character of command.text.slice(0, 256)) {
+          const code = character.charCodeAt(0);
+          machine.typeCharacter(code < 256 ? code : 63);
+        }
         break;
       }
       case 'openLab':
@@ -234,6 +242,12 @@ export class Engine {
         ? (this.wasm.disassemble(state[INSTRUCTION_WORD]!) ?? null)
         : null,
       pipeline: this.pipeline(machine),
+      hardware: {
+        caches: machine.caches(),
+        devices: machine.devices(),
+        screen: machine.screen(),
+        console: machine.console(),
+      },
       running: this.running,
       stop: this.running ? null : (this.finished(machine) ?? this.stop),
     });

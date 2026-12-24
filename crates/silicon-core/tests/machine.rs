@@ -637,6 +637,7 @@ fn invalid_accesses_leave_data_floating() {
         ram_size: 32,
         wait_states: 1,
         trace_capacity: 0,
+        ..Config::default()
     };
     let access = |offset| {
         [
@@ -815,6 +816,7 @@ fn configuration_limits() {
         ram_size: MAX_RAM_SIZE,
         trace_capacity: MAX_TRACE_CAPACITY,
         wait_states: 255,
+        ..Config::default()
     };
     assert_eq!(create(largest, &[]), Ok(()));
     let trace = Config {

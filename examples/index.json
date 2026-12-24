@@ -213,5 +213,87 @@
       },
       "stateHash": "7601441c8550d651"
     }
+  },
+  {
+    "id": "11-consola",
+    "title": "Consola serie",
+    "objective": "Enviar un texto carácter a carácter esperando a que el dispositivo esté libre.",
+    "result": "La consola muestra HOLA.",
+    "explanation": "La consola se maneja con LOAD y STORE en direcciones reservadas. Tarda 10 ciclos en enviar cada carácter, y el programa pregunta una y otra vez si ha terminado. Esa espera activa ocupa la CPU: las interrupciones existen para evitarla.",
+    "components": [
+      "devices",
+      "bus.address",
+      "bus.data"
+    ],
+    "breakpointLines": [],
+    "devices": true,
+    "timing": true,
+    "expected": {
+      "registers": {
+        "R2": 0
+      },
+      "console": "HOLA",
+      "stateHash": "3e4cf12285fd7aa5"
+    }
+  },
+  {
+    "id": "12-interrupciones",
+    "title": "Temporizador e interrupciones",
+    "objective": "Atender al temporizador sin que el programa le pregunte.",
+    "result": "R7 vale 5: la rutina se ha ejecutado cinco veces.",
+    "explanation": "Cada 100 ciclos el temporizador pide una interrupción. Al terminar la instrucción en curso, la CPU guarda el PC y los flags y salta a la rutina. RTI los restaura y el programa sigue donde estaba.",
+    "components": [
+      "devices",
+      "cpu.pc",
+      "cpu.control"
+    ],
+    "breakpointLines": [],
+    "devices": true,
+    "timing": true,
+    "expected": {
+      "registers": {
+        "R7": 5
+      },
+      "stateHash": "da7b92bcd5e1667f"
+    }
+  },
+  {
+    "id": "13-pantalla",
+    "title": "Pantalla",
+    "objective": "Dibujar escribiendo en la memoria de la pantalla.",
+    "result": "Un degradado de rojo y azul.",
+    "explanation": "Cada píxel es una palabra de memoria con su color. El programa recorre 256 direcciones seguidas, así que conviene ejecutarlo a 1.000 ciclos por segundo o más.",
+    "components": [
+      "devices",
+      "bus.data"
+    ],
+    "breakpointLines": [],
+    "devices": true,
+    "expected": {
+      "registers": {
+        "R1": 4294966272,
+        "R4": 15728880
+      },
+      "stateHash": "6896cafe0ed2e69c"
+    }
+  },
+  {
+    "id": "14-cache",
+    "title": "Caché",
+    "objective": "Comprobar cuándo ayuda una caché.",
+    "result": "R3 vale 144.",
+    "explanation": "La primera vuelta trae las líneas de la RAM y las demás las encuentran en la caché. Con la RAM sin espera la mejora es pequeña o nula; con 4 u 8 ciclos de espera es muy grande. Actívala en «Caché» y compara los ciclos.",
+    "components": [
+      "cpu.cache",
+      "ram"
+    ],
+    "breakpointLines": [],
+    "expected": {
+      "registers": {
+        "R3": 144,
+        "R5": 0
+      },
+      "stateHash": "232d537a135d83fb"
+    }
   }
 ]

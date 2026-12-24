@@ -63,6 +63,7 @@ Un único formato de 32 bits:
 | `0x26` | `JGEU destino` | 1 | Salta si `C=1` (sin signo) | — |
 | `0x27` | `JVS destino` | 1 | Salta si `V=1` | — |
 | `0x28` | `JVC destino` | 1 | Salta si `V=0` | — |
+| `0x29` | `RTI` | 0 | Vuelve de una interrupción; fuera de ella es ilegal (`HARDWARE.md`) | ZNCV |
 
 **Instrucciones añadidas al mínimo pedido:** `MOVHI` permite construir constantes de 32 bits, y `JVS`/`JVC` permiten el ejemplo de desbordamiento. Se aplazan `CALL`/`RET`, la pila y los accesos de 8 y 16 bits.
 
@@ -87,10 +88,12 @@ CPU multiciclo sin pipeline. Un **ciclo** es un periodo de reloj y se divide en 
 
 | Instrucciones | Etapas | Ciclos |
 |---|---|---|
-| `NOP`, `HALT`, `CMP`, saltos | Fetch, Decode, Execute | `3 + W` |
+| `NOP`, `HALT`, `CMP`, `RTI`, saltos | Fetch, Decode, Execute | `3 + W` |
 | `MOV`, `MOVHI`, ALU, desplazamientos | + Writeback | `4 + W` |
 | `STORE` | Fetch, Decode, Execute, Memory | `4 + 2W` |
 | `LOAD` | + Writeback | `5 + 2W` |
+
+Con caché, cada lectura cuesta lo que indica `HARDWARE.md`.
 
 El coste de un salto no depende de si se toma. `PC` se actualiza en el último `Latch` de la instrucción.
 
@@ -107,7 +110,7 @@ Orden de comprobación:
 5. `DataOutOfRange`
 
 - Un fallo se produce en el `Latch` de su etapa: Fetch, Decode o Memory. Un acceso inválido se rechaza en el primer ciclo de la etapa, sin wait states. Durante todo ese ciclo la CPU activa dirección y control, pero las líneas de datos quedan en `Z`, también en un `STORE`.
-- Un acceso es válido si sus 4 bytes están dentro de la memoria; la comprobación se hace sin desbordamiento.
+- Un acceso es válido si sus 4 bytes están dentro de la memoria o, en `LOAD` y `STORE`, en un periférico (`HARDWARE.md`); la comprobación se hace sin desbordamiento.
 - Un salto a una dirección inválida termina con normalidad; falla el fetch siguiente, con `PC` en el destino.
 - Avanzar una máquina `Halted` o `Faulted` no tiene efecto ni incrementa contadores.
 - `HALT` cuenta como instrucción completada y deja `PC` en su propia dirección. Una instrucción fallida no cuenta como completada, pero sí sus ciclos ya consumidos, incluido el del fallo.

@@ -56,6 +56,8 @@ const ON_COLOR: Record<CellsId, number> = {
   'cpu.control': 0xc5a3ee,
   clock: 0xf2f0e6,
   ram: 0x6cc9d6,
+  'cpu.cache': 0x9fe0b8,
+  devices: 0xf2f0e6,
 };
 
 interface BoxSpec {
@@ -80,11 +82,13 @@ export const LAYOUT: Record<Exclude<ComponentId, 'bus'>, BoxSpec> = {
   'cpu.control': { x: -5.45, z: 1.4, w: 1.8, d: 1.9, h: 0.14, y: DIE },
   'cpu.regs': { x: -3.35, z: 0, w: 2, d: 4.9, h: 0.14, y: DIE },
   'cpu.alu': { x: -1.6, z: -1.1, w: 1.1, d: 2.4, h: 0.3, y: DIE },
-  'cpu.flags': { x: -1.6, z: 1.5, w: 1.1, d: 0.9, h: 0.14, y: DIE },
+  'cpu.flags': { x: -1.6, z: 0.85, w: 1.1, d: 0.7, h: 0.14, y: DIE },
+  'cpu.cache': { x: -1.6, z: 2, w: 1.1, d: 0.9, h: 0.14, y: DIE },
   'bus.address': { x: 1.75, z: -2, w: 4.9, d: 1.5, h: 0.05, y: FLOOR },
   'bus.data': { x: 1.75, z: 0, w: 4.9, d: 1.5, h: 0.05, y: FLOOR },
   'bus.control': { x: 1.75, z: 1.8, w: 4.9, d: 0.6, h: 0.05, y: FLOOR },
   ram: { x: 6, z: 0, w: 3.6, d: 6, h: 0.3, y: FLOOR },
+  devices: { x: 1.75, z: 4.2, w: 4.9, d: 2, h: 0.25, y: FLOOR },
   clock: { x: -3.7, z: 4.1, w: 2.4, d: 0.9, h: 0.25, y: FLOOR },
 };
 
@@ -100,6 +104,8 @@ const GRID: Record<CellsId, [columns: number, rows: number]> = {
   'cpu.control': [1, 5],
   clock: [3, 1],
   ram: [4, 16],
+  'cpu.cache': [8, 2],
+  devices: [16, 16],
 };
 
 interface Part {
@@ -133,6 +139,7 @@ export class Board {
   private readonly pulses = new Map<BusId, MovingPulse>();
   private detail: Detail = 'system';
   private isolated: ComponentId | null = null;
+  private cached = false;
 
   constructor() {
     this.scene.background = new Color(0x0d1412);
@@ -187,6 +194,10 @@ export class Board {
 
   update(snapshot: Snapshot): void {
     const state = cells(snapshot);
+    if (this.cached !== (snapshot.caches !== null)) {
+      this.cached = !this.cached;
+      this.updateVisibility();
+    }
     for (const id of Object.keys(state) as CellsId[]) this.showCells(id, state[id]);
     for (const [id, { body }] of this.parts) {
       body.material.emissive.setHex(snapshot.active.has(id) ? COPPER : 0);
@@ -263,7 +274,8 @@ export class Board {
     const inside = this.detail === 'cpu' || (this.isolated !== null && isInsideCpu(this.isolated));
     for (const [id, { group }] of this.parts) {
       const allowed = this.isolated === null || shownWhenIsolated(id, this.isolated);
-      group.visible = allowed && (inside || !isInsideCpu(id));
+      const installed = id !== 'cpu.cache' || this.cached;
+      group.visible = allowed && installed && (inside || !isInsideCpu(id));
     }
     this.lid.visible = !inside && this.isVisible('cpu');
     for (const [bus, { mesh }] of this.pulses) mesh.visible = this.isVisible(bus);
@@ -327,7 +339,7 @@ export class Board {
       8,
     );
     for (let i = 0; i < 8; i++) {
-      matrix.makeTranslation(0.2 + i * 0.65, 0.35, 4.4);
+      matrix.makeTranslation(-0.5 + i * 0.65, 0.35, -4.4);
       capacitors.setMatrixAt(i, matrix);
     }
     decoration.add(capacitors);

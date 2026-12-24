@@ -84,6 +84,12 @@ export function HelpDialog({ open, onClose }: { open: boolean; onClose(): void }
         </li>
       </ul>
       <p>El resultado del programa es siempre el mismo; solo cambia cuántos ciclos tarda.</p>
+      <h3>Caché y periféricos</h3>
+      <p>
+        La caché se activa en la barra superior. Compara los ciclos con y sin ella, sobre todo cuando la RAM
+        tiene espera. La consola, el temporizador y la pantalla se manejan con LOAD y STORE; los ejemplos 11,
+        12 y 13 muestran cómo.
+      </p>
       <h3>Puertas y transistores</h3>
       <p>
         Los botones «Puertas» y «Transistores» abren circuitos pequeños con los que se construye una CPU.

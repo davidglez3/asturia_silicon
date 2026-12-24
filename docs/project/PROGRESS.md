@@ -44,6 +44,13 @@
 - Las pruebas comprueban también que ningún cable del dibujo cruce una puerta y que el esquema de transistores coincida con las conexiones simuladas.
 - Sin revisión independiente todavía.
 
+### Fase 8: cachés, periféricos e interrupciones
+- Los dos procesadores comparten el mismo acceso a memoria, con caché opcional, bus, RAM y periféricos.
+- 400 programas aleatorios con interrupciones dan el mismo resultado que sin ellas en los tres modelos, con y sin caché.
+- Cuatro ejemplos nuevos: consola, interrupciones, pantalla y caché.
+- Aplazado: DMA y otros buses (ADR-010).
+- Sin revisión independiente todavía.
+
 ## Pendiente del usuario
 1. Importar el repositorio en Vercel (`docs/deployment/VERCEL.md`).
 2. Resolver el dominio `asturi.es` y crear `sim.asturi.es`.
