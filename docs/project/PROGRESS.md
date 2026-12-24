@@ -42,7 +42,7 @@
 - Adelantadas a la fase 8 porque son módulos independientes, mientras se revisaba la fase 7.
 - Nueve circuitos de puertas y cuatro celdas de transistores, con reproducción en el tiempo.
 - Las pruebas comprueban también que ningún cable del dibujo cruce una puerta y que el esquema de transistores coincida con las conexiones simuladas.
-- Sin revisión independiente todavía.
+- Revisión independiente: aptas con correcciones, 0 hallazgos críticos. Los 12 (4 medios y 8 bajos) están corregidos; los de comportamiento, con pruebas.
 
 ### Fase 8: cachés, periféricos e interrupciones
 - Los dos procesadores comparten el mismo acceso a memoria, con caché opcional, bus, RAM y periféricos.

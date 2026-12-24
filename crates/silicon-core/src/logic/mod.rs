@@ -171,6 +171,10 @@ impl Simulation {
         let level = if high { Level::One } else { Level::Zero };
         let mut changes = Vec::new();
         self.change(net, level, &mut changes);
+        // Only matters after an oscillation, which leaves gates half way.
+        for gate in 0..self.circuit.gates.len() {
+            self.schedule(gate);
+        }
         let (mut rest, stable) = self.settle();
         changes.append(&mut rest);
         (changes, stable)

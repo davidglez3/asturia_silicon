@@ -199,6 +199,21 @@ fn glitches_and_oscillation() {
     // It recovers when the loop is broken.
     assert!(simulation.set_input(0, false).1);
     assert_eq!(read(&simulation), [One]);
+
+    // An unrelated input does not make it look stable.
+    let ring = Circuit {
+        nets: ["E", "Y", "B", "N"].map(String::from).to_vec(),
+        inputs: vec![(0, 0), (2, 1)],
+        outputs: vec![(1, 0)],
+        gates: vec![
+            gate(GateKind::Nand, &[0, 1], 1),
+            gate(GateKind::Not, &[2], 3),
+        ],
+    };
+    let mut simulation = Simulation::new(ring);
+    assert!(!simulation.set_input(0, true).1);
+    assert!(!simulation.set_input(1, true).1);
+    assert!(simulation.set_input(0, false).1);
 }
 
 #[test]

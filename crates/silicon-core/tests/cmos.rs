@@ -109,6 +109,13 @@ fn energy_comes_from_the_supply_when_charging() {
 fn sram_stores_a_bit() {
     let mut sram = start("sram");
     let (d, wl) = (0, 1);
+    // It starts with a 0, and at rest nothing moves nor takes charge.
+    assert_eq!((bit(&sram, "Q"), bit(&sram, "Q'")), (false, true));
+    for value in [true, false] {
+        let samples = sram.set_input(d, value);
+        assert!(samples.iter().all(|s| s.currents.iter().all(|c| *c == 0)));
+        assert_eq!(sram.charge(), 0);
+    }
     for value in [true, false, true, true, false] {
         sram.set_input(d, value);
         sram.set_input(wl, true);

@@ -62,6 +62,8 @@ pub struct Cell {
     pub nodes: Vec<(&'static str, Node)>,
     /// Transistors.
     pub transistors: Vec<Transistor>,
+    /// Nodes charged at the start; the others are at 0 V.
+    pub charged: Vec<usize>,
 }
 
 /// Identifiers accepted by [`cell`].
@@ -88,6 +90,7 @@ pub fn cell(id: &str) -> Option<Cell> {
             inputs: vec!["A"],
             nodes: vec![ground, supply, input("A", 0), ("Y", load)],
             transistors: vec![p(2, 1, 3), n(2, 3, 0)],
+            charged: vec![],
         },
         "nand" => Cell {
             inputs: vec!["A", "B"],
@@ -100,6 +103,7 @@ pub fn cell(id: &str) -> Option<Cell> {
                 ("M", internal),
             ],
             transistors: vec![p(2, 1, 4), p(3, 1, 4), n(2, 4, 5), n(3, 5, 0)],
+            charged: vec![],
         },
         "nor" => Cell {
             inputs: vec!["A", "B"],
@@ -112,6 +116,7 @@ pub fn cell(id: &str) -> Option<Cell> {
                 ("M", internal),
             ],
             transistors: vec![p(2, 1, 5), p(3, 5, 4), n(2, 4, 0), n(3, 4, 0)],
+            charged: vec![],
         },
         // The access transistors must win over the P ones to write, and lose
         // against the N ones so that reading does not erase the bit.
@@ -134,6 +139,9 @@ pub fn cell(id: &str) -> Option<Cell> {
                 t(Channel::N, 4, 2, 5, 10),
                 t(Channel::N, 4, 3, 6, 10),
             ],
+            // It starts holding a 0. With both nodes equal, nothing would
+            // decide its value.
+            charged: vec![6],
         },
         _ => return None,
     })
@@ -164,7 +172,7 @@ pub struct CellSimulation {
 }
 
 impl CellSimulation {
-    /// Starts with every input low, every node discharged, and waits.
+    /// Starts with every input low and waits.
     pub fn new(cell: Cell) -> Self {
         let mut simulation = Self {
             inputs: vec![false; cell.inputs.len()],
@@ -172,6 +180,9 @@ impl CellSimulation {
             charge: 0,
             cell,
         };
+        for index in simulation.cell.charged.clone() {
+            simulation.voltages[index] = VDD;
+        }
         for index in 0..simulation.voltages.len() {
             if let Some(voltage) = simulation.source(index, &simulation.inputs, None) {
                 simulation.voltages[index] = voltage;

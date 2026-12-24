@@ -7,6 +7,7 @@ import {
   GATE_H,
   GATE_W,
   levelsAt,
+  wave,
   type Cell,
   type Circuit,
 } from '../../src/lab/model';
@@ -52,6 +53,37 @@ describe('gate circuits', () => {
         }
       }
     }
+  });
+
+  it.each(LOGIC.map(({ id }) => id))('%s: a dot marks every split of a net, and nothing else', (id) => {
+    const drawing = draw(open(id).circuit);
+    // Independent of the code: follows the wires one pixel at a time.
+    const arms = new Map<string, Set<string>>();
+    const link = (net: number, a: number[], b: number[]) => {
+      const key = `${net}:${a}`;
+      arms.set(key, (arms.get(key) ?? new Set()).add(String(b)));
+    };
+    for (const { net, points } of drawing.wires) {
+      points.slice(1).forEach((to, index) => {
+        let at: number[] = [...points[index]!];
+        while (String(at) !== String(to)) {
+          const next = at.map((value, axis) => value + Math.sign(to[axis]! - value));
+          link(net, at, next);
+          link(net, next, at);
+          at = next;
+        }
+      });
+    }
+    const splits = [...arms].filter(([, set]) => set.size > 2).map(([key]) => key);
+    expect(drawing.joints.map(({ net, at }) => `${net}:${at}`).sort()).toEqual(splits.sort());
+  });
+
+  it('draws every level differently', () => {
+    const at = (time: number, level: '0' | '1' | 'Z' | 'X') => ({ time, net: 0, level });
+    expect(wave(0, 'Z', [at(0, '1'), at(4, 'Z'), at(6, 'X'), at(8, '0')], 10, 10)).toBe(
+      'M0 0 H4 V15 H6 M6 0 H8 V30 H6 Z M8 30 H10',
+    );
+    expect(wave(1, 'X', [at(3, '1')], 10, 10)).toBe('M0 0 H10 V30 H0 Z');
   });
 
   it('replays the changes in time', () => {
@@ -130,6 +162,8 @@ describe('transistor cells', () => {
     expect(samples).toHaveLength(251);
     expect(samples[0]!.voltages[3]).toBeCloseTo(1.8, 2);
     expect(samples[0]!.conducting).toEqual([true, false]);
+    // What its task tells to look at.
+    expect(samples[1]).toMatchObject({ time: 10, conducting: [true, true] });
     expect(samples.at(-1)!.voltages[3]).toBeCloseTo(0, 2);
     // It discharges to ground through the N transistor.
     expect(samples[3]!.currents[1]).toBeGreaterThan(50);

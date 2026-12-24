@@ -33,4 +33,5 @@ Son valores redondos elegidos para enseñar, no los de un proceso de fabricació
 ## Limitaciones
 
 - Sin zona de saturación, efecto cuerpo, fugas, ruido ni capacidad de los cables. No es SPICE.
-- La SRAM solo muestra la escritura. Al empezar, sus dos nudos quedan a media tensión, porque el modelo es perfectamente simétrico.
+- Las entradas son ideales: no se cuenta la carga de las puertas que mueven. En la SRAM, las líneas de bit también aportan carga a la celda, y la cifra mostrada solo incluye la de la alimentación.
+- La SRAM solo muestra la escritura. Empieza guardando un 0 por decisión del modelo; con sus dos nudos iguales, nada determinaría su valor.

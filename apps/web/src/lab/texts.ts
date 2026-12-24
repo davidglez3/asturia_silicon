@@ -14,7 +14,7 @@ export const LOGIC: LogicInfo[] = [
   {
     id: 'gates',
     title: 'Puertas básicas',
-    text: 'Cada puerta calcula una función de sus entradas. Con ellas se construye todo lo demás. NAND y NOR son las más sencillas de fabricar; AND y OR son esas mismas con un inversor, y por eso tardan más.',
+    text: 'Cada puerta calcula una función de sus entradas. Con ellas se construye todo lo demás. NAND y NOR son más sencillas de fabricar que AND y OR, que son esas mismas con un inversor y por eso tardan más.',
     task: 'recorre las cuatro combinaciones de A y B, y compara AND con NAND.',
   },
   {
@@ -50,7 +50,7 @@ export const LOGIC: LogicInfo[] = [
   {
     id: 'sr-latch',
     title: 'Latch SR',
-    text: 'Dos puertas NOR que se realimentan recuerdan un bit. S lo pone a 1 y R, a 0. Al empezar, nada determina su valor: por eso vale X.',
+    text: 'Dos puertas NOR que se realimentan recuerdan un bit. S lo pone a 1 y R, a 0. Al empezar, nada determina su valor: por eso vale X. Con S y R a 1 a la vez, Q y Q′ valen 0 y dejan de ser opuestos: esa combinación se evita.',
     task: 'pon S a 1 y devuélvelo a 0: Q conserva el 1. Haz lo mismo con R.',
   },
   {
@@ -105,7 +105,7 @@ export const CMOS: CmosInfo[] = [
     id: 'inverter',
     title: 'Inversor',
     text: 'Un transistor P une la salida con la alimentación cuando la entrada es baja, y uno N la une con tierra cuando es alta. En reposo solo conduce uno, y casi no se consume energía.',
-    task: 'cambia A y observa el instante en que conducen los dos.',
+    task: 'cambia A y lleva el instante a 10 ps: ahí conducen los dos a la vez.',
     outputs: ['Y'],
     drawing: {
       width: 420,
@@ -187,7 +187,7 @@ export const CMOS: CmosInfo[] = [
   {
     id: 'sram',
     title: 'Celda SRAM',
-    text: 'Dos inversores que se realimentan guardan un bit con seis transistores. Al subir WL, las líneas BL y BL′ imponen un valor nuevo, porque los transistores de acceso pueden más que los P. Con WL a 0 la celda queda aislada. Hasta la primera escritura, Q y Q′ se quedan a medias: nada los decide. En un chip real lo haría el ruido.',
+    text: 'Dos inversores que se realimentan guardan un bit con seis transistores. Al subir WL, las líneas BL y BL′ imponen un valor nuevo, porque los transistores de acceso pueden más que los P. Con WL a 0 la celda queda aislada. Aquí empieza guardando un 0; en un chip real, el valor al encender es imprevisible.',
     task: 'pon D=1, sube WL y bájala. Después cambia D: Q conserva el 1.',
     outputs: ['Q', "Q'"],
     drawing: {

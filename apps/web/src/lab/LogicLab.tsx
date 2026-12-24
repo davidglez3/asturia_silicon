@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useSession, type Session } from '../simulator/session';
 import { LOGIC } from './texts';
 import {
@@ -9,6 +9,7 @@ import {
   GATE_W,
   levelsAt,
   pinY,
+  wave,
   type Bit,
   type Change,
   type Circuit,
@@ -41,17 +42,6 @@ const NAMES: Record<Gate['kind'], string> = {
   AND: 'AND', OR: 'OR', NAND: 'NAND', NOR: 'NOR', XOR: 'XOR', NOT: 'NOT', TRI: 'triestado',
 };
 
-const HEIGHT: Record<Bit, number> = { '1': 0, '0': 30, Z: 15, X: 15 };
-
-/** Square wave of a net; unknown and floating stretches run in the middle. */
-function wave(net: number, before: Bit, changes: Change[], end: number): string {
-  let path = `M0 ${HEIGHT[before]}`;
-  for (const { time, net: other, level } of changes) {
-    if (other === net) path += ` H${(time / end) * 1000} V${HEIGHT[level]}`;
-  }
-  return `${path} H1000`;
-}
-
 export default function LogicLab({ session }: { session: Session }) {
   const ready = useSession(session, (state) => state.phase === 'ready');
   const [id, setId] = useState<string>(LOGIC[0]!.id);
@@ -59,6 +49,8 @@ export default function LogicLab({ session }: { session: Session }) {
   // After choosing another one, the previous one no longer matches its texts.
   const state = loaded?.id === id ? loaded : null;
   const [error, setError] = useState<string | null>(null);
+  /** Inputs as last requested: the reply may still be on its way. */
+  const wanted = useRef<boolean[]>([]);
   const info = LOGIC.find((item) => item.id === id)!;
 
   useEffect(() => {
@@ -68,6 +60,7 @@ export default function LogicLab({ session }: { session: Session }) {
       ({ description, trace }) => {
         if (!current) return;
         const circuit = JSON.parse(description!) as Circuit;
+        wanted.current = circuit.inputs.map(() => false);
         setState({ id, circuit, before: decodeLevels(trace), changes: [], stable: true });
         setError(null);
       },
@@ -75,6 +68,8 @@ export default function LogicLab({ session }: { session: Session }) {
     );
     return () => {
       current = false;
+      // Coming back to this circuit opens it again.
+      setState(null);
     };
   }, [session, id, ready]);
 
@@ -82,15 +77,18 @@ export default function LogicLab({ session }: { session: Session }) {
   const changes = state?.changes ?? [];
   const end = changes.at(-1)?.time ?? 0;
   const player = usePlayer(state, end, 1);
+  // Leaves room to see the last change.
+  const span = end + Math.max(1, Math.round(end / 16));
 
   if (error) return <p role="alert">{error}</p>;
   const settled = state && levelsAt(state.before, changes, Infinity);
   const levels = state && levelsAt(state.before, changes, player.time);
 
   const toggle = (input: number) => {
-    if (!state || !settled) return;
+    if (!state) return;
     const { circuit } = state;
-    const high = settled[circuit.inputs[input]![0]] !== '1';
+    const high = !wanted.current[input];
+    wanted.current[input] = high;
     session.setLabInput(input, high).then(
       ({ trace }) => {
         const { stable, changes: next } = decodeChanges(trace);
@@ -137,7 +135,7 @@ export default function LogicLab({ session }: { session: Session }) {
         {settled && info.read && <p>{info.read(settled, state.circuit.nets)}</p>}
         <p className="dim">
           Lógica digital exacta con cuatro valores: 0, 1, Z (nadie activa la línea) y X (desconocido o en
-          conflicto). Los retardos están en unidades arbitrarias, no en segundos.
+          conflicto). En las señales en el tiempo, Z va a media altura y X es un recuadro. Los retardos están en unidades arbitrarias, no en segundos.
         </p>
       </section>
       <section className="lab-view" aria-label="Diagrama">
@@ -147,7 +145,7 @@ export default function LogicLab({ session }: { session: Session }) {
               <svg
                 className="schematic"
                 viewBox={`0 0 ${drawing.width} ${drawing.height}`}
-                style={{ width: drawing.width, maxWidth: '100%', minWidth: drawing.width * 0.7 }}
+                style={{ width: drawing.width, maxWidth: '100%', minWidth: drawing.width * 0.9 }}
                 role="img"
                 aria-label={`${info.title}. ${state.circuit.nets.map((name, net) => `${name} = ${levels[net]}`).join(', ')}`}
               >
@@ -202,18 +200,22 @@ export default function LogicLab({ session }: { session: Session }) {
             <Player player={player} end={end} step={1} unit="unidades" />
             {end > 0 ? (
               <Waves
-                end={end}
+                end={span}
                 time={player.time}
                 unit="unidades"
-                onTime={player.setTime}
+                onTime={(time) => player.setTime(Math.min(time, end))}
                 lanes={state.circuit.nets.flatMap((name, net) =>
                   changes.some((change) => change.net === net)
-                    ? [{ name, value: levels[net]!, path: wave(net, state.before[net]!, changes, end) }]
+                    ? [{ name, value: levels[net]!, path: wave(net, state.before[net]!, changes, span) }]
                     : [],
                 )}
               />
             ) : (
-              <p className="dim">Cambia una entrada para ver cómo se propaga por las puertas.</p>
+              <p className="dim">
+                {changes.length > 0
+                  ? 'El cambio no pasa de la entrada: ninguna puerta modifica su salida.'
+                  : 'Cambia una entrada para ver cómo se propaga por las puertas.'}
+              </p>
             )}
           </>
         ) : (

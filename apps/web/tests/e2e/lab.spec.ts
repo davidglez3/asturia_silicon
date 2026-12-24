@@ -44,6 +44,46 @@ test('stores a bit with transistors', async ({ page }) => {
   await expect(page.getByText(/Carga tomada de la alimentación/)).toBeVisible();
 });
 
+test('does not lose changes made in a hurry', async ({ page }) => {
+  await button(page, 'Puertas').click();
+  await expect(button(page, 'A = 0')).toBeVisible();
+  await page.evaluate(() => {
+    const find = () => [...document.querySelectorAll('button')].find((item) => item.textContent === 'A = 0');
+    const select = document.querySelector<HTMLSelectElement>('.lab select')!;
+    for (const id of ['mux', 'gates']) {
+      select.value = id;
+      select.dispatchEvent(new Event('change', { bubbles: true }));
+    }
+    find()?.click();
+  });
+  await button(page, 'A = 0').click();
+  await expect(button(page, 'A = 1')).toBeVisible();
+  // Twice before the reply: back where it was.
+  await button(page, 'A = 1').evaluate((item: HTMLElement) => {
+    item.click();
+    item.click();
+  });
+  await expect(page.getByRole('group', { name: 'Señales en el tiempo' })).toBeVisible();
+  await expect(button(page, 'A = 1')).toBeVisible();
+});
+
+test('says when no gate reacts', async ({ page }) => {
+  await button(page, 'Puertas').click();
+  await page.getByLabel('Circuito').and(page.locator('select')).selectOption('d-latch');
+  await button(page, 'D = 0').click();
+  await expect(page.getByText(/ninguna puerta modifica su salida/)).toBeVisible();
+});
+
+test('the text of the largest cell can be read on a phone', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await button(page, 'Transistores').click();
+  await page.getByLabel('Celda').and(page.locator('select')).selectOption('sram');
+  const scale = await page
+    .locator('.schematic')
+    .evaluate((svg: SVGSVGElement) => svg.getBoundingClientRect().width / svg.viewBox.baseVal.width);
+  expect(scale).toBeGreaterThanOrEqual(1);
+});
+
 test('the computer keeps its state', async ({ page }) => {
   await button(page, 'Ciclo').click();
   await button(page, 'Puertas').click();

@@ -81,6 +81,29 @@ export function decodeSamples(words: ArrayLike<number>, cell: Cell): Sample[] {
   });
 }
 
+const HEIGHT = { '0': 30, '1': 0, Z: 15 };
+
+/** Strip of a net in a box of `width` × 30: `Z` runs in the middle and `X` is
+ * a closed box, as in any timing diagram. */
+export function wave(net: number, before: Bit, changes: Change[], end: number, width = 1000): string {
+  const own = changes.filter((change) => change.net === net);
+  const x = (time: number) => Number(((time / end) * width).toFixed(2));
+  let path = '';
+  let level = before;
+  let joined = false;
+  for (let index = 0, from = 0; index <= own.length; index++) {
+    const to = own[index]?.time ?? end;
+    if (to > from) {
+      if (level === 'X') path += `M${x(from)} 0 H${x(to)} V30 H${x(from)} Z `;
+      else path += `${joined ? 'V' : `M${x(from)} `}${HEIGHT[level]} H${x(to)} `;
+      joined = level !== 'X';
+    }
+    from = to;
+    level = own[index]?.level ?? level;
+  }
+  return path.trim();
+}
+
 /* Geometry */
 
 const PITCH_X = 170;
@@ -112,6 +135,31 @@ const corner = (column: number, row: number): Point => [column * PITCH_X, TOP + 
 /** Vertical position of each input of a gate. */
 export const pinY = (index: number, count: number) =>
   count === 1 ? GATE_H / 2 : 10 + (index * (GATE_H - 20)) / (count - 1);
+
+/** Points where three or more stretches of a net meet. */
+function splits(net: number, wires: Wire[]): Drawing['joints'] {
+  const segments = wires
+    .filter((wire) => wire.net === net)
+    .flatMap(({ points }) => points.slice(1).map((to, index) => [points[index]!, to] as const));
+  const across = segments.filter(([from, to]) => from[1] === to[1]);
+  const down = segments.filter(([from, to]) => from[0] === to[0]);
+  const found = new Map<string, { net: number; at: Point }>();
+  for (const [{ 0: x }] of down) {
+    for (const [{ 1: y }] of across) {
+      const reaches = (lines: typeof segments, axis: 0 | 1, sign: number) =>
+        lines.some(([from, to]) => {
+          const at = [x, y] as const;
+          const fixed = axis === 0 ? 1 : 0;
+          if (from[fixed] !== at[fixed]) return false;
+          const [low, high] = [Math.min(from[axis], to[axis]), Math.max(from[axis], to[axis])];
+          return low <= at[axis] && at[axis] <= high && (sign < 0 ? low < at[axis] : high > at[axis]);
+        });
+      const arms = [reaches(across, 0, -1), reaches(across, 0, 1), reaches(down, 1, -1), reaches(down, 1, 1)];
+      if (arms.filter(Boolean).length > 2) found.set(`${x},${y}`, { net, at: [x, y] });
+    }
+  }
+  return [...found.values()];
+}
 
 /** Places the gates and routes the wires: vertical stretches run between two
  * columns and long horizontal ones between two rows, so none crosses a gate. */
@@ -169,11 +217,7 @@ export function draw({ gates, inputs, outputs }: Circuit): Drawing {
     connect(net, last, row, [x, y + middle]);
   }
 
-  const joints = [...new Set(wires.map(({ net }) => net))].flatMap((net) => {
-    const own = wires.filter((wire) => wire.net === net);
-    // Several drivers join at the shared line, and several readers split there.
-    return own.length > 1 ? [...new Map(own.map(({ points }) => [String(points[1]), points[1]!])).values()].map((at) => ({ net, at })) : [];
-  });
+  const joints = [...sources.keys()].flatMap((net) => splits(net, wires));
   return {
     width: corner(last, 0)[0] + GATE_W + 20,
     height: TOP + rows * PITCH_Y - (PITCH_Y - GATE_H) + 16,

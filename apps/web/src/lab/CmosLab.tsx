@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useSession, type Session } from '../simulator/session';
 import { CMOS } from './texts';
 import { decodeSamples, type Cell, type Sample } from './model';
@@ -32,6 +32,8 @@ export default function CmosLab({ session }: { session: Session }) {
   // After choosing another one, the previous one no longer matches its texts.
   const state = loaded?.id === id ? loaded : null;
   const [error, setError] = useState<string | null>(null);
+  /** Inputs as last requested: the reply may still be on its way. */
+  const wanted = useRef<boolean[]>([]);
   const info = CMOS.find((item) => item.id === id)!;
 
   useEffect(() => {
@@ -42,6 +44,7 @@ export default function CmosLab({ session }: { session: Session }) {
         if (!current) return;
         const cell = JSON.parse(description!) as Cell;
         const samples = decodeSamples(trace, cell);
+        wanted.current = cell.inputs.map(() => false);
         setState({ id, cell, inputs: cell.inputs.map(() => false), samples, charge: 0 });
         setError(null);
       },
@@ -49,6 +52,8 @@ export default function CmosLab({ session }: { session: Session }) {
     );
     return () => {
       current = false;
+      // Coming back to this cell opens it again.
+      setState(null);
     };
   }, [session, id, ready]);
 
@@ -59,7 +64,8 @@ export default function CmosLab({ session }: { session: Session }) {
   const toggle = (input: number) => {
     if (!state) return;
     const { cell } = state;
-    const high = !state.inputs[input];
+    const high = !wanted.current[input];
+    wanted.current[input] = high;
     session.setLabInput(input, high).then(
       ({ trace, charge }) =>
         setState((previous) =>
@@ -135,7 +141,7 @@ export default function CmosLab({ session }: { session: Session }) {
               <svg
                 className="schematic cmos"
                 viewBox={`0 0 ${width} ${height}`}
-                style={{ width: width * 1.25, maxWidth: '100%' }}
+                style={{ width: width * 1.25, maxWidth: '100%', minWidth: width }}
                 role="img"
                 aria-label={`${info.title}. ${state.cell.nodes.map(({ name }, i) => `${name}: ${number(sample.voltages[i]!, 2)} V`).join(', ')}`}
               >
