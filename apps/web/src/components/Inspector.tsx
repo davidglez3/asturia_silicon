@@ -1,0 +1,140 @@
+import { componentsOf, concerns } from '../simulator/activity';
+import { COMPONENTS, RIGOR_TEXT, type ComponentId } from '../simulator/components';
+import { value, type Lines } from '../simulator/decode';
+import { bin, count, dec, describeEvent, hex, lines } from '../simulator/format';
+import { useSession, type Session, type Snapshot } from '../simulator/session';
+
+interface Reading {
+  /** Situation in words. */
+  state: string;
+  /** Number shown in several bases, when there is a single one. */
+  number?: number | null;
+}
+
+function busReading(group: Lines, idle: string): Reading {
+  const number = value(group);
+  if (number !== null) return { state: 'Activo', number };
+  return { state: group.low === 0 && group.high === 0 ? idle : `Líneas: ${lines(group)}` };
+}
+
+function read(id: ComponentId, { machine, memory }: Snapshot): Reading {
+  const { bus, flags } = machine;
+  const status = { running: 'Operativa', halted: 'Detenida por HALT', faulted: 'Detenida por un fallo' };
+  switch (id) {
+    case 'clock':
+      return { state: `Ciclo ${count(machine.cycles)}, microfase ${machine.phase}` };
+    case 'cpu':
+      return { state: status[machine.status] };
+    case 'cpu.pc':
+      return { state: 'Dirección de la instrucción en curso', number: machine.pc };
+    case 'cpu.ir':
+      return {
+        state: machine.decoded ? 'Instrucción decodificada' : 'Sin decodificar',
+        number: machine.instructionRegister,
+      };
+    case 'cpu.control':
+      return { state: `Etapa ${machine.stage}` };
+    case 'cpu.regs':
+      return { state: 'Ocho registros; consulta el panel Registros' };
+    case 'cpu.alu':
+      return { state: machine.stage === 'Execute' ? 'Preparada para operar' : 'En reposo' };
+    case 'cpu.flags':
+      return { state: `Z=${+flags.z} N=${+flags.n} C=${+flags.c} V=${+flags.v}` };
+    case 'bus': {
+      const [low, high] = [bus.address.low, bus.address.high];
+      return { state: low === 0 && high === 0 ? 'Libre' : 'Ocupado' };
+    }
+    case 'bus.address':
+      return busReading(bus.address, 'Libre: todas las líneas en Z');
+    case 'bus.data':
+      return busReading(bus.data, 'Libre: todas las líneas en Z');
+    case 'bus.control':
+      return { state: `RD, WR: ${lines({ low: reverse(bus.control.low), high: reverse(bus.control.high) }, 2)}` };
+    case 'ram':
+      return { state: `Vista desde ${hex(memory.address, 5)}` };
+  }
+}
+
+/** Swaps the two control lines so that they read as "RD, WR". */
+const reverse = (bits: number) => ((bits & 1) << 1) | ((bits >>> 1) & 1);
+
+export function Inspector({ session }: { session: Session }) {
+  const id = useSession(session, (state) => state.selected);
+  const snapshot = useSession(session, (state) => state.snapshot);
+  const info = COMPONENTS[id];
+  const reading = snapshot && read(id, snapshot);
+  const history = snapshot?.events.filter((event) => concerns(event, id)) ?? [];
+  const last = history.at(-1);
+
+  return (
+    <section className="panel inspector" aria-labelledby="inspector">
+      <header>
+        <h2 id="inspector">{info.name}</h2>
+      </header>
+      <p>{info.description}</p>
+      <dl className="facts">
+        <dt>Identificador</dt>
+        <dd>
+          <code>{id}</code>
+        </dd>
+        <dt>Tipo</dt>
+        <dd>{info.type}</dd>
+        <dt>Modelo</dt>
+        <dd>{RIGOR_TEXT[info.rigor]}</dd>
+        <dt>Estado</dt>
+        <dd data-testid="inspector-state">{reading?.state ?? '—'}</dd>
+        {typeof reading?.number === 'number' && (
+          <>
+            <dt>Hexadecimal</dt>
+            <dd>
+              <code>{hex(reading.number)}</code>
+            </dd>
+            <dt>Decimal</dt>
+            <dd>
+              <code>{dec(reading.number)}</code>
+            </dd>
+            <dt>Binario</dt>
+            <dd>
+              <code>{bin(reading.number)}</code>
+            </dd>
+          </>
+        )}
+        <dt>Entradas</dt>
+        <dd>{info.inputs}</dd>
+        <dt>Salidas</dt>
+        <dd>{info.outputs}</dd>
+        <dt>Último cambio</dt>
+        <dd>
+          {last
+            ? `Ciclo ${count(last.cycle)}, ${last.during} (${last.phase})`
+            : 'Ninguno en el historial reciente'}
+        </dd>
+        {last && (
+          <>
+            <dt>Intervienen</dt>
+            <dd>
+              {componentsOf(last)
+                .map((item) => COMPONENTS[item].name)
+                .join(', ')}
+            </dd>
+          </>
+        )}
+      </dl>
+      {history.length > 0 && (
+        <>
+          <h3>Historial reciente</h3>
+          <ol className="history">
+            {history
+              .slice(-6)
+              .toReversed()
+              .map((event) => (
+                <li key={event.sequence}>
+                  <span className="dim">{count(event.cycle)}</span> {describeEvent(event)}
+                </li>
+              ))}
+          </ol>
+        </>
+      )}
+    </section>
+  );
+}

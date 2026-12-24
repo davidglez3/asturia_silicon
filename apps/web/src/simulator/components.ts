@@ -1,0 +1,172 @@
+/** Catalogue of the simulated hardware. The identifiers are shared by the
+ * inspector, the 2D diagram, the 3D scene and the examples. */
+
+export const COMPONENT_IDS = [
+  'clock',
+  'cpu',
+  'cpu.pc',
+  'cpu.ir',
+  'cpu.control',
+  'cpu.regs',
+  'cpu.alu',
+  'cpu.flags',
+  'bus',
+  'bus.address',
+  'bus.data',
+  'bus.control',
+  'ram',
+] as const;
+
+export type ComponentId = (typeof COMPONENT_IDS)[number];
+
+export const isComponentId = (id: string): id is ComponentId =>
+  (COMPONENT_IDS as readonly string[]).includes(id);
+
+/** How faithful the model is (SPEC.md, section 5). */
+export type Rigor = 'exact' | 'timing' | 'conceptual';
+
+export const RIGOR_TEXT: Record<Rigor, string> = {
+  exact: 'Lógica exacta según la ISA',
+  timing: 'Modelo temporal digital',
+  conceptual: 'Representación conceptual',
+};
+
+export interface ComponentInfo {
+  name: string;
+  type: string;
+  parent: ComponentId | null;
+  rigor: Rigor;
+  description: string;
+  inputs: string;
+  outputs: string;
+}
+
+export const COMPONENTS: Record<ComponentId, ComponentInfo> = {
+  clock: {
+    name: 'Reloj',
+    type: 'Reloj',
+    parent: null,
+    rigor: 'timing',
+    description:
+      'Marca el ritmo de la máquina. Cada ciclo tiene tres microfases: Drive (se activan señales), Settle (la lógica y la memoria responden) y Latch (se guardan los resultados).',
+    inputs: '—',
+    outputs: 'Microfase actual, hacia toda la máquina',
+  },
+  cpu: {
+    name: 'CPU',
+    type: 'Procesador',
+    parent: null,
+    rigor: 'exact',
+    description:
+      'Lee instrucciones de la memoria y las ejecuta de una en una. Cada instrucción pasa por entre tres y cinco etapas.',
+    inputs: 'Bus de datos, reloj',
+    outputs: 'Bus de direcciones, de datos y de control',
+  },
+  'cpu.pc': {
+    name: 'Contador de programa (PC)',
+    type: 'Registro',
+    parent: 'cpu',
+    rigor: 'exact',
+    description:
+      'Contiene la dirección de la instrucción en curso. Al terminarla avanza 4 bytes o, si hay un salto, toma la dirección de destino.',
+    inputs: 'PC + 4 o destino del salto',
+    outputs: 'Bus de direcciones, durante Fetch',
+  },
+  'cpu.ir': {
+    name: 'Registro de instrucción (IR)',
+    type: 'Registro',
+    parent: 'cpu',
+    rigor: 'exact',
+    description: 'Guarda los 32 bits de la instrucción leída mientras se decodifica y ejecuta.',
+    inputs: 'Bus de datos',
+    outputs: 'Unidad de control',
+  },
+  'cpu.control': {
+    name: 'Unidad de control',
+    type: 'Control',
+    parent: 'cpu',
+    rigor: 'timing',
+    description:
+      'Interpreta la instrucción y decide qué hace cada parte de la CPU en cada etapa.',
+    inputs: 'IR, flags, reloj',
+    outputs: 'Etapa actual, señales de lectura y escritura',
+  },
+  'cpu.regs': {
+    name: 'Banco de registros',
+    type: 'Memoria interna',
+    parent: 'cpu',
+    rigor: 'exact',
+    description:
+      'Ocho registros de 32 bits, R0 a R7. Son la memoria más rápida de la máquina y el origen y destino de las operaciones.',
+    inputs: 'Resultado de la ALU o dato leído, en Writeback',
+    outputs: 'Operandos de la ALU, dato que se escribe en la RAM',
+  },
+  'cpu.alu': {
+    name: 'ALU',
+    type: 'Lógica combinacional',
+    parent: 'cpu',
+    rigor: 'exact',
+    description:
+      'Unidad aritmético-lógica: suma, resta, desplaza y opera bit a bit. También calcula las direcciones de memoria.',
+    inputs: 'Dos operandos: registros o un valor inmediato',
+    outputs: 'Resultado y nuevos flags',
+  },
+  'cpu.flags': {
+    name: 'Flags',
+    type: 'Registro',
+    parent: 'cpu',
+    rigor: 'exact',
+    description:
+      'Cuatro bits sobre la última operación: Z (cero), N (negativo), C (acarreo; en una resta, sin préstamo) y V (desbordamiento con signo). Los saltos condicionales los consultan.',
+    inputs: 'ALU',
+    outputs: 'Unidad de control',
+  },
+  bus: {
+    name: 'Bus del sistema',
+    type: 'Bus',
+    parent: null,
+    rigor: 'exact',
+    description:
+      'Conjunto de líneas que comunica la CPU con la RAM. Cada línea vale 0, 1, Z si nadie la activa o X si hay conflicto.',
+    inputs: 'CPU y RAM',
+    outputs: 'CPU y RAM',
+  },
+  'bus.address': {
+    name: 'Bus de direcciones',
+    type: 'Bus de 32 líneas',
+    parent: 'bus',
+    rigor: 'exact',
+    description: 'Indica qué posición de la memoria se quiere leer o escribir. Solo lo activa la CPU.',
+    inputs: 'CPU',
+    outputs: 'RAM',
+  },
+  'bus.data': {
+    name: 'Bus de datos',
+    type: 'Bus de 32 líneas',
+    parent: 'bus',
+    rigor: 'exact',
+    description:
+      'Transporta el dato. En una lectura lo activa la RAM; en una escritura, la CPU. El resto del tiempo queda en Z.',
+    inputs: 'CPU o RAM, nunca a la vez',
+    outputs: 'La otra parte',
+  },
+  'bus.control': {
+    name: 'Bus de control',
+    type: 'Bus de 2 líneas',
+    parent: 'bus',
+    rigor: 'exact',
+    description: 'Dos líneas indican si el acceso es de lectura (RD) o de escritura (WR).',
+    inputs: 'CPU',
+    outputs: 'RAM',
+  },
+  ram: {
+    name: 'RAM',
+    type: 'Memoria',
+    parent: null,
+    rigor: 'exact',
+    description:
+      'Guarda el programa y los datos. Se direcciona por bytes, pero se lee y escribe en palabras de 4 bytes, con el byte menos significativo primero.',
+    inputs: 'Bus de direcciones, de datos y de control',
+    outputs: 'Bus de datos',
+  },
+};

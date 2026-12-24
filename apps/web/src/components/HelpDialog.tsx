@@ -1,0 +1,89 @@
+import { useEffect, useRef } from 'react';
+
+const INSTRUCTIONS: [string, string][] = [
+  ['MOV R1, #5', 'Copia un valor o un registro'],
+  ['LI R1, #0x12345678', 'Carga una constante de 32 bits o una etiqueta'],
+  ['LOAD R1, [R2 + #4]', 'Lee una palabra de la RAM'],
+  ['STORE R1, [R2]', 'Escribe una palabra en la RAM'],
+  ['ADD, SUB, AND, OR, XOR', 'Operan: ADD R1, R2, #3'],
+  ['SHL, SHR, SAR', 'Desplazan: SHL R1, R1, #2'],
+  ['NOT R1, R2', 'Invierte los bits'],
+  ['CMP R1, R2', 'Compara y actualiza los flags'],
+  ['JMP, JEQ, JNE', 'Saltan siempre, si es igual o si es distinto'],
+  ['JLT, JGE, JLTU, JGEU', 'Saltan si es menor o si es mayor o igual, con y sin signo'],
+  ['JVS, JVC', 'Saltan si hay o no desbordamiento'],
+  ['NOP, HALT', 'No hace nada; detiene la máquina'],
+];
+
+const SHORTCUTS: [string, string][] = [
+  ['F8', 'Ejecutar o pausar'],
+  ['F9', 'Avanzar una microfase'],
+  ['Mayús + F10', 'Avanzar un ciclo'],
+  ['F10', 'Avanzar una instrucción'],
+  ['Ctrl + Intro', 'Ensamblar'],
+  ['F7', 'Poner o quitar un breakpoint en la línea del editor'],
+];
+
+export function HelpDialog({ open, onClose }: { open: boolean; onClose(): void }) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  useEffect(() => {
+    if (open) dialog.current?.showModal();
+    else dialog.current?.close();
+  }, [open]);
+
+  return (
+    <dialog ref={dialog} onClose={onClose} aria-labelledby="ayuda">
+      <header>
+        <h2 id="ayuda">Ayuda</h2>
+        <button onClick={onClose}>Cerrar</button>
+      </header>
+      <h3>Cómo empezar</h3>
+      <p>
+        Abre un ejemplo y pulsa «Microfase» varias veces: verás qué parte de la máquina actúa en cada
+        paso. Cuando lo entiendas, pulsa «Ejecutar». Selecciona cualquier componente para saber qué
+        hace.
+      </p>
+      <h3>Atajos de teclado</h3>
+      <dl className="pairs">
+        {SHORTCUTS.map(([key, action]) => (
+          <div key={key}>
+            <dt>
+              <kbd>{key}</kbd>
+            </dt>
+            <dd>{action}</dd>
+          </div>
+        ))}
+      </dl>
+      <h3>Instrucciones</h3>
+      <dl className="pairs">
+        {INSTRUCTIONS.map(([syntax, meaning]) => (
+          <div key={syntax}>
+            <dt>
+              <code>{syntax}</code>
+            </dt>
+            <dd>{meaning}</dd>
+          </div>
+        ))}
+      </dl>
+      <p>
+        Los comentarios empiezan por <code>;</code> y las etiquetas terminan en <code>:</code>. Las
+        directivas <code>.org</code> y <code>.word</code> colocan datos en la memoria.
+      </p>
+      <h3>Qué es exacto y qué no</h3>
+      <ul>
+        <li>
+          <strong>Exacto:</strong> registros, flags, memoria, buses y resultados siguen al pie de la
+          letra una arquitectura educativa propia de 32 bits. No es la de un procesador comercial.
+        </li>
+        <li>
+          <strong>Modelo temporal:</strong> los ciclos y las microfases ordenan lo que ocurre; no miden
+          tiempos reales.
+        </li>
+        <li>
+          <strong>Conceptual:</strong> la forma, el tamaño y la posición de las piezas. Las animaciones
+          muestran datos lógicos, no electrones.
+        </li>
+      </ul>
+    </dialog>
+  );
+}

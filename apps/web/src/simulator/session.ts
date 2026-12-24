@@ -1,0 +1,338 @@
+import { useSyncExternalStore } from 'react';
+import type {
+  Command,
+  Diagnostic,
+  MachineConfig,
+  Speed,
+  StateMessage,
+  StepUnit,
+  StopReason,
+} from '../workers/protocol';
+import { MAX_PHASE_SPEED } from '../workers/engine';
+import { activeComponents, latestEvents } from './activity';
+import { SimulatorClient, type WorkerLike } from './client';
+import type { ComponentId } from './components';
+import { decodeEvents, decodeState, type MachineState, type SimulatorEvent } from './decode';
+import { EXAMPLES } from './examples';
+import type { Base } from './format';
+
+export const MEMORY_WINDOW = 256;
+export const RAM_SIZES = [4096, 65536, 1048576];
+
+/** What the machine looks like after an update. */
+export interface Snapshot {
+  machine: MachineState;
+  events: SimulatorEvent[];
+  /** Events that the views must show as current. */
+  recent: SimulatorEvent[];
+  active: Set<ComponentId>;
+  /** At high speed `recent` summarises many cycles instead of a microphase. */
+  aggregated: boolean;
+  memory: { address: number; bytes: Uint8Array };
+  instruction: string | null;
+}
+
+export interface SessionState {
+  phase: 'loading' | 'ready' | 'crashed';
+  /** Last error, for the user. */
+  error: string | null;
+  source: string;
+  exampleId: string | null;
+  /** Changes when the editor must be rebuilt with another text. */
+  documentId: number;
+  /** The loaded program is not the one in the editor. */
+  dirty: boolean;
+  diagnostics: Diagnostic[];
+  /** Source line of each address, and first address of each line. */
+  lineOf: Map<number, number>;
+  addressOf: Map<number, number>;
+  breakpointLines: number[];
+  snapshot: Snapshot | null;
+  running: boolean;
+  stop: StopReason | null;
+  speed: Speed;
+  config: MachineConfig;
+  memoryAddress: number;
+  selected: ComponentId;
+  base: Base;
+}
+
+export interface Storage {
+  getItem(key: string): string | null;
+  setItem(key: string, value: string): void;
+}
+
+const STORAGE_KEY = 'asturia-silicon:program';
+
+export class Session {
+  private state: SessionState;
+  private client: SimulatorClient | null = null;
+  private readonly listeners = new Set<() => void>();
+  /** Identifies the latest load, so that older ones are discarded. */
+  private loads = 0;
+  private inFlight: {
+    client: SimulatorClient;
+    source: string;
+    config: MachineConfig;
+    result: Promise<boolean>;
+  } | null = null;
+
+  constructor(
+    private readonly createWorker: () => WorkerLike,
+    private readonly storage: Storage | null = null,
+  ) {
+    const example = EXAMPLES[0]!;
+    const saved = this.restore();
+    this.state = {
+      phase: 'loading',
+      error: null,
+      source: saved ?? example.source,
+      exampleId: saved === null ? example.id : null,
+      documentId: 0,
+      dirty: true,
+      diagnostics: [],
+      lineOf: new Map(),
+      addressOf: new Map(),
+      breakpointLines: [],
+      snapshot: null,
+      running: false,
+      stop: null,
+      speed: 2,
+      config: { ramSize: 65536, waitStates: 0 },
+      memoryAddress: 0,
+      selected: 'cpu',
+      base: 'hex',
+    };
+  }
+
+  readonly getState = (): SessionState => this.state;
+
+  readonly subscribe = (listener: () => void): (() => void) => {
+    this.listeners.add(listener);
+    return () => this.listeners.delete(listener);
+  };
+
+  /** Starts the worker, or replaces one that failed. */
+  async start(): Promise<void> {
+    this.client?.dispose();
+    this.set({ phase: 'loading', error: null, snapshot: null, running: false, stop: null });
+    const client = new SimulatorClient(this.createWorker(), {
+      state: (message) => {
+        if (this.client === client) this.receive(message);
+      },
+      crashed: (error) => {
+        if (this.client === client) this.set({ phase: 'crashed', error, running: false });
+      },
+    });
+    this.client = client;
+    const { config, speed, memoryAddress } = this.state;
+    try {
+      await client.send({ type: 'initialize', config });
+      await client.send({ type: 'setSpeed', speed });
+      await client.send({
+        type: 'watchMemory',
+        window: { address: memoryAddress, length: MEMORY_WINDOW },
+      });
+      await this.load();
+      if (this.client === client && this.state.phase === 'loading') this.set({ phase: 'ready' });
+    } catch {
+      // `crashed` has already informed about it, or the session was closed.
+    }
+  }
+
+  dispose(): void {
+    this.client?.dispose();
+    this.client = null;
+  }
+
+  /** Assembles the editor's text and loads it. Returns whether it could. */
+  load(): Promise<boolean> {
+    const client = this.client;
+    if (!client) return Promise.resolve(false);
+    const { source, config } = this.state;
+    const current = this.inFlight;
+    // Quick consecutive actions share a load instead of cancelling it.
+    if (current?.client === client && current.source === source && current.config === config) {
+      return current.result;
+    }
+    const result = this.loadInto(client).finally(() => {
+      if (this.inFlight?.result === result) this.inFlight = null;
+    });
+    this.inFlight = { client, source, config, result };
+    return result;
+  }
+
+  private async loadInto(client: SimulatorClient): Promise<boolean> {
+    const ticket = ++this.loads;
+    const { source } = this.state;
+    const isCurrent = () =>
+      this.client === client && ticket === this.loads && source === this.state.source;
+    try {
+      const { words, lines, diagnostics } = await client.assemble(source);
+      if (!isCurrent()) return false;
+      if (diagnostics.length > 0) {
+        this.set({ diagnostics, error: null });
+        return false;
+      }
+      await client.send({ type: 'load', words });
+      if (!isCurrent()) return false;
+      const lineOf = new Map<number, number>();
+      const addressOf = new Map<number, number>();
+      for (let i = 0; i < lines.length; i += 2) {
+        const address = lines[i]!;
+        const line = lines[i + 1]!;
+        lineOf.set(address, line);
+        if (!addressOf.has(line)) addressOf.set(line, address);
+      }
+      this.set({ diagnostics, lineOf, addressOf, dirty: false, error: null });
+      await this.sendBreakpoints();
+      return isCurrent();
+    } catch (error) {
+      if (isCurrent()) this.report(error);
+      return false;
+    }
+  }
+
+  async run(): Promise<void> {
+    if (await this.ensureLoaded()) await this.command({ type: 'run' });
+  }
+
+  pause(): Promise<void> {
+    return this.command({ type: 'pause' });
+  }
+
+  toggleRun(): Promise<void> {
+    return this.state.running ? this.pause() : this.run();
+  }
+
+  async step(unit: StepUnit): Promise<void> {
+    if (await this.ensureLoaded()) await this.command({ type: 'step', unit });
+  }
+
+  /** Reset also loads pending changes, which is what the user expects. */
+  async reset(): Promise<void> {
+    if (this.state.dirty) await this.load();
+    else await this.command({ type: 'reset' });
+  }
+
+  setSpeed(speed: Speed): void {
+    this.set({ speed });
+    void this.command({ type: 'setSpeed', speed });
+  }
+
+  async setConfig(config: MachineConfig): Promise<void> {
+    this.set({ config, dirty: true });
+    await this.command({ type: 'initialize', config });
+    await this.load();
+  }
+
+  setSource(source: string): void {
+    if (source === this.state.source) return;
+    this.set({ source, dirty: true, diagnostics: [] });
+    try {
+      this.storage?.setItem(STORAGE_KEY, source);
+    } catch {
+      // Saving is optional: storage can be full or disabled.
+    }
+  }
+
+  setBreakpointLines(breakpointLines: number[]): void {
+    this.set({ breakpointLines });
+    if (!this.state.dirty) void this.sendBreakpoints().catch((error) => this.report(error));
+  }
+
+  async openExample(id: string): Promise<void> {
+    const example = EXAMPLES.find((item) => item.id === id);
+    if (!example) return;
+    this.set({
+      source: example.source,
+      exampleId: id,
+      documentId: this.state.documentId + 1,
+      breakpointLines: example.breakpointLines,
+      dirty: true,
+      diagnostics: [],
+    });
+    await this.load();
+  }
+
+  showMemory(address: number): void {
+    const last = this.state.config.ramSize - MEMORY_WINDOW;
+    const memoryAddress = Math.min(Math.max(0, Math.floor(address / 16) * 16), last);
+    this.set({ memoryAddress });
+    void this.command({
+      type: 'watchMemory',
+      window: { address: memoryAddress, length: MEMORY_WINDOW },
+    });
+  }
+
+  select(selected: ComponentId): void {
+    this.set({ selected });
+  }
+
+  setBase(base: Base): void {
+    this.set({ base });
+  }
+
+  private async ensureLoaded(): Promise<boolean> {
+    return !this.state.dirty || (await this.load());
+  }
+
+  private async sendBreakpoints(): Promise<void> {
+    const { breakpointLines, addressOf } = this.state;
+    const addresses = breakpointLines.flatMap((line) => addressOf.get(line) ?? []);
+    await this.client?.send({ type: 'setBreakpoints', addresses });
+  }
+
+  private async command(command: Command): Promise<void> {
+    try {
+      await this.client?.send(command);
+    } catch (error) {
+      this.report(error);
+    }
+  }
+
+  private report(error: unknown): void {
+    if (this.state.phase !== 'crashed') {
+      this.set({ error: error instanceof Error ? error.message : String(error) });
+    }
+  }
+
+  private receive(message: StateMessage): void {
+    const machine = decodeState(message.state);
+    const events = decodeEvents(message.events);
+    const { speed } = this.state;
+    const aggregated = message.running && (speed === 'max' || speed > MAX_PHASE_SPEED);
+    const recent = aggregated ? events : latestEvents(events, machine);
+    this.set({
+      running: message.running,
+      stop: message.stop,
+      snapshot: {
+        machine,
+        events,
+        recent,
+        active: activeComponents(recent),
+        aggregated,
+        memory: message.memory,
+        instruction: message.instruction,
+      },
+    });
+  }
+
+  private restore(): string | null {
+    try {
+      return this.storage?.getItem(STORAGE_KEY) ?? null;
+    } catch {
+      return null;
+    }
+  }
+
+  private set(change: Partial<SessionState>): void {
+    this.state = { ...this.state, ...change };
+    for (const listener of this.listeners) listener();
+  }
+}
+
+/** Subscribes to one part of the session, which must be a stable value. */
+export function useSession<T>(session: Session, select: (state: SessionState) => T): T {
+  return useSyncExternalStore(session.subscribe, () => select(session.getState()));
+}

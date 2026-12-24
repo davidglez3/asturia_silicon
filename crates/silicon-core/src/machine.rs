@@ -46,12 +46,13 @@ pub enum ConfigError {
     ProgramTooLarge,
 }
 
+/// In Spanish, because it is shown to the user.
 impl fmt::Display for ConfigError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(match self {
-            Self::InvalidRamSize => "RAM size must be a non-zero multiple of 4 up to 1 MiB",
-            Self::TraceTooLarge => "trace capacity is too large",
-            Self::ProgramTooLarge => "the program does not fit in RAM",
+            Self::InvalidRamSize => "el tamaño de la RAM debe ser un múltiplo de 4 entre 4 bytes y 1 MiB",
+            Self::TraceTooLarge => "el historial es demasiado grande",
+            Self::ProgramTooLarge => "el programa no cabe en la RAM",
         })
     }
 }

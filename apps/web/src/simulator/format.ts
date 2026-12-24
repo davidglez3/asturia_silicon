@@ -1,0 +1,95 @@
+import type { Fault, Lines, SimulatorEvent } from './decode';
+import { level, value } from './decode';
+
+export type Base = 'hex' | 'dec' | 'bin';
+
+export const hex = (word: number, digits = 8) =>
+  `0x${(word >>> 0).toString(16).toUpperCase().padStart(digits, '0')}`;
+
+/** Binary in groups of 8 bits. */
+export const bin = (word: number, digits = 32) =>
+  (word >>> 0)
+    .toString(2)
+    .padStart(digits, '0')
+    .replace(/\B(?=(\d{8})+$)/g, ' ');
+
+/** Signed decimal, with the unsigned value when it differs. */
+export function dec(word: number): string {
+  const signed = word | 0;
+  return signed < 0 ? `${signed} (${word >>> 0} sin signo)` : String(signed);
+}
+
+export function word(value: number, base: Base): string {
+  return base === 'hex' ? hex(value) : base === 'bin' ? bin(value) : String(value | 0);
+}
+
+export const count = (value: number) => value.toLocaleString('es-ES', { useGrouping: 'always' });
+
+/** A group of lines: its number, or its individual levels if it has none. */
+export function lines(group: Lines, width = 32): string {
+  const number = width === 32 ? value(group) : null;
+  if (number !== null) return hex(number);
+  const levels = Array.from({ length: width }, (_, i) => level(group, width - 1 - i));
+  return levels.every((item) => item === 'Z') ? 'Z (sin señal)' : levels.join('');
+}
+
+export function describeFault({ kind, detail }: Fault): string {
+  switch (kind) {
+    case 'FetchMisaligned':
+      return `el PC (${hex(detail)}) no es múltiplo de 4`;
+    case 'FetchOutOfRange':
+      return `el PC (${hex(detail)}) está fuera de la memoria`;
+    case 'IllegalInstruction':
+      return detail === 0
+        ? 'se ha intentado ejecutar memoria vacía; ¿falta un HALT?'
+        : `${hex(detail)} no es una instrucción válida`;
+    case 'DataMisaligned':
+      return `la dirección ${hex(detail)} no es múltiplo de 4`;
+    case 'DataOutOfRange':
+      return `la dirección ${hex(detail)} está fuera de la memoria`;
+  }
+}
+
+const STAGE_TEXT = {
+  Fetch: 'Fetch: leer la instrucción',
+  Decode: 'Decode: interpretar la instrucción',
+  Execute: 'Execute: operar',
+  Memory: 'Memory: acceder a la RAM',
+  Writeback: 'Writeback: guardar el resultado',
+};
+
+const flagText = (flags: { z: boolean; n: boolean; c: boolean; v: boolean }) =>
+  `Z=${+flags.z} N=${+flags.n} C=${+flags.c} V=${+flags.v}`;
+
+export function describeEvent(event: SimulatorEvent): string {
+  switch (event.kind) {
+    case 'stage':
+      return `Comienza ${STAGE_TEXT[event.stage]}`;
+    case 'busReleased':
+      return 'El bus queda libre';
+    case 'read':
+      return `La CPU pide leer ${hex(event.address)}`;
+    case 'write':
+      return `La CPU pide escribir en ${hex(event.address)}`;
+    case 'data':
+      return `${event.driver === 'cpu' ? 'La CPU' : 'La RAM'} pone ${hex(event.data)} en el bus de datos`;
+    case 'fetched':
+      return `IR ← ${hex(event.word)}`;
+    case 'decoded':
+      return `Instrucción reconocida: ${hex(event.word)}`;
+    case 'result':
+      return `Resultado de Execute: ${hex(event.result)}`;
+    case 'register':
+      return `R${event.register}: ${hex(event.old)} → ${hex(event.new)}`;
+    case 'flags':
+      return `Flags: ${flagText(event.new)}`;
+    case 'memory':
+      return `Memoria ${hex(event.address)}: ${hex(event.old)} → ${hex(event.new)}`;
+    case 'pc':
+      return `PC: ${hex(event.old)} → ${hex(event.new)}`;
+    case 'halted':
+      return 'HALT: la máquina se detiene';
+    case 'faulted':
+      return `Fallo: ${describeFault(event.fault)}`;
+  }
+}
