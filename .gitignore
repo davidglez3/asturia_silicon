@@ -1,0 +1,11 @@
+target/
+node_modules/
+dist/
+pkg/
+.env
+.env.*
+.vercel/
+.claude/settings.local.json
+.claude/worktrees/
+test-results/
+playwright-report/

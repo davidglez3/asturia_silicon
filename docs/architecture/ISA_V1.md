@@ -1,0 +1,132 @@
+# ISA v1
+
+Arquitectura educativa propia de 32 bits. No es RISC-V. Categoría: simulación lógica exacta respecto a este documento; el recuento de ciclos es un modelo temporal digital.
+
+## 1. Estado visible
+
+| Elemento | Definición |
+|---|---|
+| `R0`–`R7` | 8 registros generales de 32 bits. `R0` no es constante |
+| `PC` | 32 bits, dirección en bytes |
+| `Z N C V` | Flags: cero, negativo, acarreo, desbordamiento con signo |
+| Estado | `Running`, `Halted` o `Faulted(causa)` |
+| Memoria | Direccionable por byte, little-endian; en v1 solo hay accesos de 32 bits alineados a 4 |
+
+**Reset:** registros, flags y PC a 0; RAM a 0 y programa cargado desde la dirección 0. RAM por defecto: 64 KiB; máximo del MVP: 1 MiB; tamaño múltiplo de 4.
+
+Toda la aritmética, incluido el cálculo de direcciones, es módulo 2³².
+
+## 2. Codificación
+
+Un único formato de 32 bits:
+
+```text
+31      26 25   23 22   20 19   17  16  15              0
++---------+-------+-------+-------+----+-----------------+
+| opcode  |  rd   |  ra   |  rb   | M  |      imm16      |
++---------+-------+-------+-------+----+-----------------+
+```
+
+- `M=0`: el operando `src` es `rb`, e `imm16` debe ser 0.
+- `M=1`: el operando `src` es `imm16`, y `rb` debe ser 0.
+- Todo campo no utilizado por la instrucción debe ser 0. Si no lo es, o si el opcode o el modo no están definidos, se produce `IllegalInstruction`.
+- La palabra `0x00000000` es ilegal a propósito: detecta la ejecución de memoria vacía.
+
+## 3. Instrucciones
+
+`sx` = extensión de signo; `zx` = extensión con ceros.
+
+| Opcode | Sintaxis | M | Semántica | Flags |
+|---|---|---|---|---|
+| `0x01` | `NOP` | 0 | Sin efecto | — |
+| `0x02` | `HALT` | 0 | Estado `Halted` | — |
+| `0x03` | `MOV rd, src` | 0/1 | `rd = src` (`sx`) | — |
+| `0x04` | `MOVHI rd, #imm` | 1 | `rd = (imm << 16) \| (rd & 0xFFFF)` | — |
+| `0x08` | `LOAD rd, [ra + #imm]` | 1 | `rd = mem32[ra + sx(imm)]` | — |
+| `0x09` | `STORE rs, [ra + #imm]` | 1 | `mem32[ra + sx(imm)] = rs`; `rs` ocupa el campo `rd` | — |
+| `0x10` | `ADD rd, ra, src` | 0/1 | `rd = ra + src` (`sx`) | ZNCV |
+| `0x11` | `SUB rd, ra, src` | 0/1 | `rd = ra - src` (`sx`) | ZNCV |
+| `0x12` | `AND rd, ra, src` | 0/1 | `rd = ra & src` (`zx`) | ZN, C=V=0 |
+| `0x13` | `OR rd, ra, src` | 0/1 | `rd = ra \| src` (`zx`) | ZN, C=V=0 |
+| `0x14` | `XOR rd, ra, src` | 0/1 | `rd = ra ^ src` (`zx`) | ZN, C=V=0 |
+| `0x15` | `NOT rd, ra` | 0 | `rd = ~ra` | ZN, C=V=0 |
+| `0x16` | `SHL rd, ra, src` | 0/1 | Desplazamiento lógico a la izquierda | ZNC, V=0 |
+| `0x17` | `SHR rd, ra, src` | 0/1 | Desplazamiento lógico a la derecha | ZNC, V=0 |
+| `0x18` | `SAR rd, ra, src` | 0/1 | Desplazamiento aritmético a la derecha | ZNC, V=0 |
+| `0x19` | `CMP ra, src` | 0/1 | Calcula `ra - src` (`sx`) sin guardar el resultado | ZNCV |
+| `0x20` | `JMP destino` | 0/1 | M=1: relativo; M=0: `PC = rb` | — |
+| `0x21` | `JEQ destino` | 1 | Salta si `Z=1` | — |
+| `0x22` | `JNE destino` | 1 | Salta si `Z=0` | — |
+| `0x23` | `JLT destino` | 1 | Salta si `N≠V` (con signo) | — |
+| `0x24` | `JGE destino` | 1 | Salta si `N=V` (con signo) | — |
+| `0x25` | `JLTU destino` | 1 | Salta si `C=0` (sin signo) | — |
+| `0x26` | `JGEU destino` | 1 | Salta si `C=1` (sin signo) | — |
+| `0x27` | `JVS destino` | 1 | Salta si `V=1` | — |
+| `0x28` | `JVC destino` | 1 | Salta si `V=0` | — |
+
+**Instrucciones añadidas al mínimo pedido:** `MOVHI` permite construir constantes de 32 bits, y `JVS`/`JVC` permiten el ejemplo de desbordamiento. Se aplazan `CALL`/`RET`, la pila y los accesos de 8 y 16 bits.
+
+### Flags
+- `Z` = resultado igual a 0; `N` = bit 31 del resultado.
+- `ADD`: `C` = acarreo de salida; `V=1` si los operandos tienen el mismo signo y el resultado, el contrario.
+- `SUB`/`CMP`: `C=1` si **no** hay préstamo (`ra ≥ src` sin signo); `V=1` si los operandos tienen signos distintos y el del resultado difiere del de `ra`.
+- El desbordamiento no detiene la ejecución.
+
+### Desplazamientos
+- Por registro se usan los 5 bits bajos. Un inmediato mayor que 31 es una instrucción ilegal, y el ensamblador lo rechaza.
+- `C` = último bit expulsado. Con cantidad 0, el valor no cambia y `C=0`.
+
+### Saltos relativos
+`PC = dirección_de_la_instrucción + 4 + sx(imm16) × 4`. Alcance: −32768 a +32767 instrucciones respecto a la siguiente.
+
+## 4. Temporización
+
+CPU multiciclo sin pipeline. Un **ciclo** es un periodo de reloj y se divide en tres **microfases**: `Drive` (se activan señales), `Settle` (se resuelve la lógica) y `Latch` (se actualizan registros o memoria).
+
+`W` = wait states de memoria por acceso; 0 por defecto.
+
+| Instrucciones | Etapas | Ciclos |
+|---|---|---|
+| `NOP`, `HALT`, `CMP`, saltos | Fetch, Decode, Execute | `3 + W` |
+| `MOV`, `MOVHI`, ALU, desplazamientos | + Writeback | `4 + W` |
+| `STORE` | Fetch, Decode, Execute, Memory | `4 + 2W` |
+| `LOAD` | + Writeback | `5 + 2W` |
+
+El coste de un salto no depende de si se toma. `PC` se actualiza en el último `Latch` de la instrucción.
+
+## 5. Fallos
+
+Son precisos: la instrucción que falla no modifica registros, flags ni memoria; `PC` conserva su dirección y la máquina pasa a `Faulted`. Solo se sale con un reset.
+
+Orden de comprobación:
+
+1. `FetchMisaligned`
+2. `FetchOutOfRange`
+3. `IllegalInstruction`
+4. `DataMisaligned`
+5. `DataOutOfRange`
+
+- Un acceso es válido si sus 4 bytes están dentro de la memoria; la comprobación se hace sin desbordamiento.
+- Un salto a una dirección inválida termina con normalidad; falla el fetch siguiente, con `PC` en el destino.
+- Avanzar una máquina `Halted` o `Faulted` no tiene efecto ni incrementa contadores.
+- `HALT` cuenta como instrucción completada y deja `PC` en su propia dirección. Una instrucción fallida no cuenta como completada, pero sí sus ciclos ya consumidos, incluido el del fallo.
+
+## 6. Ensamblador
+
+- Una instrucción por línea; comentarios con `;`; mnemónicos y registros sin distinción de mayúsculas; etiquetas `nombre:` con distinción.
+- Inmediatos con `#`: decimal, `0x` o `0b`, con signo opcional.
+- Rango: −32768 a 32767 con `sx`; 0 a 65535 con `zx` y `MOVHI`. Fuera de rango es un error; nunca se trunca.
+- `[ra]` equivale a `[ra + #0]`; también se admite `[ra - #imm]`.
+- Directivas: `.org dirección` (solo hacia delante, alineada) y `.word valor`.
+- Pseudoinstrucción: `LI rd, valor32` genera siempre `MOV` + `MOVHI` (8 bytes). Admite etiquetas.
+- Errores con línea, columna y mensaje. Una etiqueta duplicada o no definida es un error.
+
+## 7. Codificaciones de referencia
+
+| Ensamblador | Palabra |
+|---|---|
+| `HALT` | `0x08000000` |
+| `MOV R1, #5` | `0x0C810005` |
+| `ADD R1, R2, R3` | `0x40A60000` |
+| `STORE R1, [R2 + #8]` | `0x24A10008` |
+| `JMP` a sí misma | `0x8001FFFF` |
