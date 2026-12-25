@@ -2110,3 +2110,10 @@ dialog li {
 .labels3d .title[data-on='true'] {
   color: var(--copper);
 }
+
+/* Only in the published preview. */
+.preview-note {
+  margin: 0;
+  font-size: 0.75rem;
+  white-space: nowrap;
+}

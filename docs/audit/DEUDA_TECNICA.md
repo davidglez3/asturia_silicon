@@ -36,7 +36,7 @@ Ver [[AUDITORIA_INTEGRAL]] e [[INVENTARIO_COMPONENTES]]. Gravedad respecto al al
 |---|---|---|---|
 | D-17 | `silicon-wasm` no hereda los lints del workspace (`unsafe_code`, coma flotante) | `crates/silicon-wasm/Cargo.toml` | Documentar la excepción o heredar |
 | D-18 | Dependencias sin uso: `@testing-library/react`, `jsdom` | `apps/web/package.json` | Retirar con autorización |
-| D-19 | Toolchain Rust sin fijar; instalación por `curl \| sh` | `.github/workflows/ci.yml`; `scripts/vercel-install.sh` | `rust-toolchain.toml` |
+| D-19 | Toolchain Rust sin fijar | `.github/workflows/` | `rust-toolchain.toml` |
 | D-20 | Consola: caracteres no Latin-1 pasan a `?`, se truncan a 256 y el exceso de 1024 se pierde en silencio | `web/workers/engine.ts:86-89`; `core/devices.rs:16` | Avisar en la UI |
 | D-21 | Sin auditoría de vulnerabilidades ni de licencias en CI | `ci.yml` | Añadir `cargo deny`/equivalente (dependencia a justificar) |
 | D-22 | Documentación desfasada o contradictoria (fase 6, contrato de componentes, presentación sin sombras) | `docs/project/PROGRESS.md`; `docs/architecture/ARCHITECTURE.md:58,74` | Actualizar (sesión propietaria de `docs/`) |

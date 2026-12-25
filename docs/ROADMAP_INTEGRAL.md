@@ -153,7 +153,7 @@ Diez recorridos de software a hardware, interfaz completa y proyectos con estado
 
 ## Bloque H — Consolidación
 
-Optimización, pruebas en Firefox y Safari, auditoría de dependencias y avisos de licencia, revisión independiente, documentación y preparación para Vercel. **Publicar requiere autorización expresa.**
+Optimización, pruebas en Firefox y Safari, auditoría de dependencias y avisos de licencia, revisión independiente, documentación y preparación del despliegue ([[INFRAESTRUCTURA]]). **Publicar requiere autorización expresa.**
 
 ## Aplazado
 

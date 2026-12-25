@@ -34,4 +34,4 @@ Cada fase termina con pruebas superadas, revisión de `silicon-reviewer` sin hal
 | Diferencias entre nativo y WASM | Alto | Núcleo sin coma flotante y comparación de hash |
 | Rendimiento en móviles | Medio | Renderizado bajo demanda y esquema 2D |
 | Versiones muy recientes (TypeScript 7, Vite 8, React 19.3) | Medio | Fijar versiones y comprobar compatibilidad en la fase 4 |
-| Dominio `asturi.es` no operativo | Medio | Publicar primero en la URL de Vercel |
+| Dominio `asturi.es` no operativo | Medio | Publicar primero en GitHub Pages |

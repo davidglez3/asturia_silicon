@@ -89,5 +89,5 @@
 - Prompt maestro definitivo guardado y clasificado en [[ROADMAP_MAESTRO]]. Nada de él implementado todavía.
 
 ## Pendiente del usuario
-1. Importar el repositorio en Vercel (`docs/deployment/VERCEL.md`).
+1. ~~Importar el repositorio en Vercel.~~ Sustituido por GitHub Pages: [[INFRAESTRUCTURA]].
 2. Resolver el dominio `asturi.es` y crear `sim.asturi.es`.

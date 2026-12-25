@@ -96,8 +96,8 @@ Respuesta a la tarea obligatoria (§32) de [[PROMPT_MAESTRO_DEFINITIVO]]. Fija e
 
 | Requisito | Clase | Qué hay y qué falta |
 |---|---|---|
-| Retirar Vercel | N | Uso real: `vercel.json`, dos scripts, un trabajo de CI y `vite.config.ts`, que lee de ahí las cabeceras. Lo demás es documentación. Sin SDK ni funciones |
-| GitHub Pages | N | La web es estática: 2,1 MB, sin backend, sin rutas de servidor y sin `SharedArrayBuffer` (ADR-006). Falta la base configurable |
+| Retirar Vercel | I | ADR-023. Quedan referencias históricas |
+| GitHub Pages | P | Preparado y probado en local: [[INFRAESTRUCTURA]] |
 | `silicon.asturia.es` | Pl | |
 
 ## 3. Contradicciones y huecos
@@ -124,7 +124,7 @@ Complejidad relativa, sin plazos.
 |---|---|---|---|
 | 0. Auditoría | — | Baja | Hecha en este documento |
 | 1. Consolidación | — | Media | Casi completa. Faltan: aceptar eventos, editor y espacios; auditoría de importaciones; historial y papelera; D-07 |
-| 11a. Pages y retirada de Vercel | Decisión 1 | Baja | Autorizada, sin empezar |
+| 11a. Pages y retirada de Vercel | Decisión 1 | Baja | En curso |
 | 2. Modelo de máquina | 1 (D-07) | Alta | **Propuesta como siguiente** |
 | 3. Configurador | 2 | Muy alta | Una pieza del motor cada vez: caché, mapa de memoria, periféricos y buses |
 | 4. Inspector y trazabilidad | Eventos aceptados | Media | |

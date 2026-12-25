@@ -43,6 +43,7 @@ export function TopBar({ session, spaces, onHelp }: Props) {
       <h1>
         AsturIA <span>Silicon</span>
       </h1>
+      {import.meta.env.VITE_PREVIEW && <p className="preview-note">Vista previa</p>}
       {(!computer || panels.includes('scene')) && (
         <div className="scales" role="group" aria-label="Escala">
           {SCALES.map(([value, name, size]) => (

@@ -53,6 +53,13 @@ export function HelpDialog({ open, onClose }: { open: boolean; onClose(): void }
         <h2 id="ayuda">Ayuda</h2>
         <button onClick={onClose}>Cerrar</button>
       </header>
+      {import.meta.env.VITE_PREVIEW && (
+        <p>
+          <strong>Esto es una vista previa.</strong> Es una versión de prueba, sin terminar. Tus
+          proyectos solo se guardan en este navegador y no pasarán a la dirección definitiva:
+          expórtalos si quieres conservarlos.
+        </p>
+      )}
       <h3>Cómo empezar</h3>
       <p>
         Abre un ejemplo y pulsa «Microfase» varias veces: verás qué parte de la máquina actúa en cada

@@ -164,3 +164,11 @@ La propuesta original queda **sustituida** por esta:
 ### Resolución del usuario, 2026-12-24: aceptada
 - **Condiciones:** establecer límites de responsabilidad entre módulos y criterios objetivos para reorganizar en el futuro. Sin refactorización general preventiva.
 - **Qué cambia:** ambos quedan escritos en [[ARQUITECTURA_INTEGRAL]].
+
+## ADR-023 — Alojamiento sin proveedor
+
+- **Decisión:** la web se compila con rutas relativas y sirve igual en local, en una carpeta y en la raíz de un dominio. Las cabeceras de seguridad están en `apps/web/security-headers.json`; la política de contenidos va también dentro de la página. Vercel deja de usarse, lo que sustituye la parte de alojamiento de ADR-001.
+- **Motivo:** ninguna función necesitaba Vercel. GitHub Pages, provisional, no admite cabeceras propias.
+- **Alternativas:** una base distinta para cada destino: obliga a compilar y probar cada uno por separado.
+- **Consecuencias:** en Pages no hay `frame-ancestors`, `nosniff`, `Permissions-Policy` ni caché larga, y los workers no heredan la política. Otro alojamiento puede enviar las cabeceras del archivo.
+- **Límite:** si la web llegara a tener rutas propias, la base relativa dejaría de servir.

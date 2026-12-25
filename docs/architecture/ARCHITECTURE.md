@@ -89,4 +89,4 @@ La página envía comandos y el worker responde con estados compactos. El format
 
 ## Despliegue
 
-Archivos estáticos en un proyecto Vercel propio. Sin backend, SSR, funciones ni base de datos.
+Archivos estáticos en cualquier alojamiento (ADR-023). Sin backend, SSR, funciones ni base de datos.
