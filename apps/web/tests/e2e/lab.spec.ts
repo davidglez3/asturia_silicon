@@ -139,6 +139,13 @@ for (const [name, width, height] of [['desktop', 1440, 900], ['phone', 390, 844]
         () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
       );
       expect(wide).toBeLessThanOrEqual(0);
+      // Its contrast is measured when it can be read, not while it fades.
+      await page.locator('.jump').evaluate((text) => {
+        for (const fade of text.getAnimations()) {
+          fade.pause();
+          fade.currentTime = 2000;
+        }
+      });
       const { violations } = await new AxeBuilder({ page }).analyze();
       expect(violations.map(({ id, nodes }) => `${id}: ${nodes[0]?.html}`)).toEqual([]);
     });
