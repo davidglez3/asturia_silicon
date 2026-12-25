@@ -16,7 +16,9 @@ Provisional, para probar en móviles reales. Se publica solo al subir algo a la 
 2. Compila con el aviso de vista previa y prueba esos mismos archivos en una carpeta y sin cabeceras.
 3. Publica. Solo este paso tiene permiso para hacerlo, y no usa tokens personales.
 
-**Configuración necesaria en GitHub, una vez:**
+Dirección: <https://davidglez3.github.io/asturia_silicon/>.
+
+**Configuración de GitHub, ya hecha:**
 1. Settings → Pages → Source: **GitHub Actions**.
 2. Settings → Environments → `github-pages` → Deployment branches: añadir `deploy/mobile-preview`.
 
