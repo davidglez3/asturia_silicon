@@ -86,7 +86,7 @@ export class BoardView {
   /** Throws if WebGL2 is not available. */
   constructor(
     host: HTMLElement,
-    private readonly events: ViewEvents,
+    private events: ViewEvents,
     detail: Detail = 'system',
     key: HTMLElement | null = null,
     last: Place | null = null,
@@ -101,11 +101,11 @@ export class BoardView {
       pickable: () => this.board.pickable(),
       pick: ({ userData }) => {
         const id: unknown = userData.component;
-        if (typeof id === 'string' && isComponentId(id)) events.select(id);
+        if (typeof id === 'string' && isComponentId(id)) this.events.select(id);
       },
       camera: () => this.onCamera(),
       animate: (now) => this.board.animate(now),
-      lost: () => events.lost(),
+      lost: () => this.events.lost(),
     });
     this.addLabels();
     this.stage.fit();
@@ -114,7 +114,7 @@ export class BoardView {
     // Until here the camera was nowhere: its distance meant nothing.
     this.changing = false;
     this.construct(host).catch(() => {
-      if (!this.disposed) events.lost();
+      if (!this.disposed) this.events.lost();
     });
   }
 
@@ -190,6 +190,26 @@ export class BoardView {
 
   get place(): Place {
     return { detail: this.heading, pose: this.changing ? this.pose(this.heading) : this.stage.aimed() };
+  }
+
+  /** Leaves the page, but can come back at once. */
+  hide(lost: () => void): void {
+    this.events = { select: () => {}, detail: () => {}, lost };
+    this.stage.setHidden(true);
+    this.stage.setRunning(false);
+    this.board.clearPulses();
+    this.lastSequence = null;
+  }
+
+  /** Comes back as if it had just been opened. */
+  reopen(events: ViewEvents, detail: Detail, last: Place | null): void {
+    this.events = events;
+    this.changing = true;
+    this.approaching = false;
+    this.stage.setHidden(false);
+    this.change(detail);
+    this.stage.moveTo(last?.detail === detail ? last.pose : this.pose(detail), false);
+    this.changing = false;
   }
 
   dispose(): void {

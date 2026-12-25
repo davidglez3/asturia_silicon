@@ -1,16 +1,15 @@
-import { useEffect, useRef, useState, type RefObject } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { Detail } from '../rendering/model';
-import { BoardView, type Place } from '../rendering/view';
+import { Vector3 } from 'three';
+import { BoardView, type Place, type ViewEvents } from '../rendering/view';
+import type { Kept } from '../spaces/spaces';
 import { useSession, type Session } from '../simulator/session';
 
-/** What the user had chosen, for when the view is opened again. */
-export interface Kept {
-  labels: boolean;
-  isolated: boolean;
-  place: Place | null;
-  /** The request that was being shown. A later one starts afresh. */
-  jump: object | null;
-}
+const placeOf = ({ place }: Kept): Place | null => {
+  if (!place) return null;
+  const { position, target } = place.pose;
+  return { detail: place.detail, pose: { position: new Vector3().copy(position), target: new Vector3().copy(target) } };
+};
 
 interface Props {
   session: Session;
@@ -23,7 +22,8 @@ interface Props {
   onInspect(): void;
   /** 3D cannot be shown; the reason is for the user. */
   onUnavailable(reason: string): void;
-  kept: RefObject<Kept>;
+  /** What the user had chosen, for when the view is opened again. */
+  kept: { current: Kept };
 }
 
 /** What each view is, so that nobody takes an illustration for data. */
@@ -33,9 +33,49 @@ const NOTES: Record<Detail, string> = {
   cpu: 'Esquema funcional. Bits, buses y conexiones salen del motor; el tamaño no significa nada. «Resultado» guarda lo que sale de la ALU o de la memoria hasta que se escribe; en el pipeline representa los registros que separan las etapas. La comparación de un salto y la dirección a la que lleva no se dibujan; tampoco de dónde sale el dato de un STORE cuando llega por forwarding.',
 };
 
+/** A view and what it draws on. */
+interface Drawing {
+  view: BoardView | null;
+  host: HTMLElement;
+  key: HTMLElement;
+}
+
+/** Building the board takes a second: the last one waits to be used again, but
+ * does not hold the memory of the graphics card for ever. */
+const IDLE_MS = 120_000;
+let idle: Drawing | null = null;
+let expiry = 0;
+
+function take(): Drawing {
+  clearTimeout(expiry);
+  const drawing = idle;
+  idle = null;
+  if (drawing) return drawing;
+  const host = document.createElement('div');
+  host.className = 'canvas3d';
+  host.dataset.testid = 'canvas3d';
+  const key = document.createElement('ol');
+  key.className = 'callouts';
+  key.setAttribute('aria-label', 'Partes y valores');
+  return { view: null, host, key };
+}
+
+function leave(drawing: Drawing): void {
+  drawing.host.remove();
+  drawing.key.remove();
+  if (!drawing.view) return;
+  const drop = () => {
+    clearTimeout(expiry);
+    idle = null;
+    drawing.view?.dispose();
+  };
+  drawing.view.hide(drop);
+  idle = drawing;
+  expiry = window.setTimeout(drop, IDLE_MS);
+}
+
 export default function Board3D({ session, jump, detail, onDetail, onInspect, onUnavailable, kept }: Props) {
-  const host = useRef<HTMLDivElement>(null);
-  const key = useRef<HTMLOListElement>(null);
+  const frame = useRef<HTMLDivElement>(null);
   const view = useRef<BoardView | null>(null);
   const events = useRef({ onDetail, onInspect, onUnavailable });
   const [labels, setLabels] = useState(kept.current.labels);
@@ -52,7 +92,10 @@ export default function Board3D({ session, jump, detail, onDetail, onInspect, on
   }, [onDetail, onInspect, onUnavailable]);
 
   useEffect(() => {
+    const drawing = take();
+    frame.current!.prepend(drawing.host, drawing.key);
     let created: BoardView | null = null;
+    let lost = false;
     let { snapshot: shown, running: moving } = session.getState();
     const show = () => {
       const { snapshot, speed, running } = session.getState();
@@ -62,20 +105,22 @@ export default function Board3D({ session, jump, detail, onDetail, onInspect, on
     };
     const open = () => {
       try {
-        created = new BoardView(
-          host.current!,
-          {
-            select: (id) => {
-              session.select(id);
-              events.current.onInspect();
-            },
-            detail: (next) => events.current.onDetail(next),
-            lost: () => events.current.onUnavailable('La tarjeta gráfica ha dejado de responder.'),
+        const answers: ViewEvents = {
+          select: (id) => {
+            session.select(id);
+            events.current.onInspect();
           },
-          chosen.current.detail,
-          key.current,
-          kept.current.jump === asked.current ? kept.current.place : null,
-        );
+          detail: (next) => events.current.onDetail(next),
+          lost: () => {
+            lost = true;
+            events.current.onUnavailable('La tarjeta gráfica ha dejado de responder.');
+          },
+        };
+        const { detail } = chosen.current;
+        const place = kept.current.jump === asked.current ? placeOf(kept.current) : null;
+        if (drawing.view) drawing.view.reopen(answers, detail, place);
+        else drawing.view = new BoardView(drawing.host, answers, detail, drawing.key, place);
+        created = drawing.view;
       } catch {
         events.current.onUnavailable('Este navegador no puede mostrar gráficos 3D (WebGL2).');
         return;
@@ -91,21 +136,29 @@ export default function Board3D({ session, jump, detail, onDetail, onInspect, on
     // Building the scene keeps the page busy: the simulator goes first.
     let timer = 0;
     const start = () => {
-      if (!timer && session.getState().phase !== 'loading') timer = window.setTimeout(open);
+      if (!created && !timer && session.getState().phase !== 'loading') timer = window.setTimeout(open);
     };
-    start();
+    if (drawing.view) open();
+    else start();
     const unsubscribe = session.subscribe(() => {
       start();
       const { snapshot, running } = session.getState();
       if (created && (snapshot !== shown || running !== moving)) show();
     });
+    const keep = () => {
+      const { labels, isolated } = chosen.current;
+      kept.current = { labels, isolated, place: created?.place ?? kept.current.place, jump: asked.current };
+    };
+    // The page may be closing.
+    document.addEventListener('visibilitychange', keep);
     return () => {
       clearTimeout(timer);
       unsubscribe();
+      document.removeEventListener('visibilitychange', keep);
       view.current = null;
-      const { labels, isolated } = chosen.current;
-      kept.current = { labels, isolated, place: created?.place ?? kept.current.place, jump: asked.current };
-      created?.dispose();
+      keep();
+      if (lost) created?.dispose();
+      else leave(drawing);
     };
   }, [session, kept]);
 
@@ -119,9 +172,7 @@ export default function Board3D({ session, jump, detail, onDetail, onInspect, on
   useEffect(() => view.current?.setLabels(labels), [labels]);
 
   return (
-    <div className="board3d">
-      <div className="canvas3d" ref={host} data-testid="canvas3d" />
-      <ol className="callouts" ref={key} aria-label="Partes y valores" />
+    <div className="board3d" ref={frame}>
       <div className="buttons camera" role="group" aria-label="Cámara y visibilidad">
         <button aria-label="Centrar selección" title="Centrar la selección" onClick={() => view.current?.focus(selected)}>
           Centrar

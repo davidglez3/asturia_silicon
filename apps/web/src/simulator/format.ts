@@ -125,6 +125,8 @@ export function describeEvent(event: SimulatorEvent): string {
       return `Fin de la interrupción: se vuelve a ${hex(event.pc)}`;
     case 'characterSent':
       return `La consola termina de enviar ${hex(event.code, 2)}`;
+    case 'characterReceived':
+      return `La consola recibe ${hex(event.code, 2)}${event.accepted ? '' : ', pero se pierde: hay demasiados sin leer'}`;
     case 'stalled':
       return `${event.during} ${STALL_TEXT[event.cause]}`;
     case 'flushed':
@@ -201,6 +203,7 @@ export const EVENT_TEXT: Record<EventKind, string> = {
   interruptTaken: 'Interrupciones atendidas',
   interruptFinished: 'Interrupciones terminadas',
   characterSent: 'Caracteres enviados',
+  characterReceived: 'Caracteres recibidos',
   registerRead: 'Registros leídos',
   branch: 'Saltos resueltos',
   loaded: 'Datos leídos',

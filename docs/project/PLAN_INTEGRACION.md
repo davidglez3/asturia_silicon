@@ -6,7 +6,7 @@ tags: [plan, arquitectura, auditoria]
 
 # Auditoría y plan de integración
 
-Respuesta a [[PROMPT_MAESTRO]]. Arquitectura completa: [[ARQUITECTURA_INTEGRAL]]. Deuda: [[DEUDA_TECNICA]].
+Respuesta a [[PROMPT_MAESTRO]]. **Desde el 2026-12-25 el orden lo fija [[ROADMAP_MAESTRO]].** Arquitectura completa: [[ARQUITECTURA_INTEGRAL]]. Deuda: [[DEUDA_TECNICA]].
 
 ## 1. Estado real
 
@@ -39,7 +39,8 @@ Respuesta a [[PROMPT_MAESTRO]]. Arquitectura completa: [[ARQUITECTURA_INTEGRAL]]
 | Linux sobre el motor educativo | X | Sin privilegios ni MMU, y unos 2 MIPS estimados |
 | Laboratorio de SO | N | Lo que Linux cuenta de sí mismo se midió en `linux-observabilidad.txt` |
 | Depurador | P | Breakpoints, pasos, registros, memoria y etapas. Faltan variables, puntos de observación y Linux |
-| Paneles | P | El del programa cambia de ancho y lo recuerda. Faltan paneles acoplables y espacios de trabajo |
+| Espacios de trabajo | P | Seis de diez ([[ESPACIOS]]): Ordenador, Electrónica, Procesador, Memoria, Programación y Depuración. Linux, Sistemas Operativos, Laboratorios y Evaluación no se muestran porque aún no tienen contenido |
+| Paneles | P | Se eligen y cambian de tamaño en cada espacio. No se pueden arrastrar a otro sitio |
 | Prácticas | N | Hay 20 ejemplos con objetivo y resultado, sin comprobación automática |
 | Explicaciones | N | Aplazadas (ADR-017) hasta que se apruebe la demostración del contrato |
 | Evaluación y progreso | N | |
@@ -57,13 +58,13 @@ Respuesta a [[PROMPT_MAESTRO]]. Arquitectura completa: [[ARQUITECTURA_INTEGRAL]]
 - **`poc/graphics`:** es otra escena. Integrarla exige una sola escena por capas y tu aprobación visual (ADR-015).
 
 ## 5. Desde cero
-Terminal, espacios de trabajo, laboratorio de SO, prácticas, evaluación, explicaciones, comparadores, tema claro, uso sin conexión y arranque.
+Terminal, laboratorio de SO, prácticas, evaluación, explicaciones, comparadores, tema claro, uso sin conexión y arranque.
 
 ## 6. Problemas arquitectónicos
 1. ~~Los eventos no decían quién, de dónde ni hacia dónde.~~ Resuelto.
 2. ~~El protocolo se escribía a mano en dos lados.~~ Resuelto para los eventos.
 3. El motor no admite un sistema operativo (D-05). No se intenta: Linux va aparte.
-4. `App.tsx` mezcla escala visual y disposición. Hay que separarlos antes de crear los diez espacios de trabajo.
+4. ~~`App.tsx` mezclaba escala visual y disposición.~~ Resuelto en `spaces/spaces.ts`.
 5. `app.css` tiene unas 1.900 líneas sin dividir, y un solo tema.
 6. La configuración se publica antes de que el motor la acepte (D-07).
 
@@ -102,11 +103,11 @@ flowchart TB
 | # | Entregable | Depende de | Estado |
 |---|---|---|---|
 | 1 | Auditoría y plan | — | Hecho |
-| 2 | Contrato de eventos | — | Implementado, **sin aceptar**: falta una revisión independiente, el coste supera el presupuesto y falta tu visto bueno |
+| 2 | Contrato de eventos | — | Implementado y revisado ([[REVISION_EVENTOS_V2]]), **sin aceptar**: el coste supera el presupuesto y falta tu visto bueno |
 | 3 | Editor y proyectos | — | Implementado, **sin aceptar**: falta la auditoría de seguridad de importaciones |
 | 3b | Editor: historial de versiones, papelera, recuperar borrados tras recargar y comparar archivos | 3 | Pendiente; no bloquea los espacios de trabajo |
 | 3c | Auditoría de seguridad de importaciones, por alguien que no escribió el código | 3 | Pendiente |
-| 4 | Espacios de trabajo y paneles | 3 | **Siguiente** |
+| 4 | Espacios de trabajo y paneles | 3 | Implementado, **sin aceptar**: falta tu visto bueno |
 | 5 | Terminal | 4 | Órdenes propias del proyecto y del motor; nunca fingirá ser Linux |
 | 6 | Depurador sobre RISC-V | 2, 4 | |
 | 7 | Linux | 4, 5 y licencias | |

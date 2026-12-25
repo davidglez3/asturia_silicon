@@ -110,6 +110,7 @@ pub enum EventKind {
         on: Option<Dependency>,
     },
     /// Pipeline only: consecutive instructions fetched by mistake were discarded.
+    /// If their numbers are not consecutive there is an event for each group.
     Flushed { count: u32, oldest: u32 },
     /// Pipeline only: Execute took a value from a later stage instead of the
     /// one read from the registers.
@@ -156,10 +157,13 @@ pub enum EventKind {
         bytes: u8,
         from: Component,
     },
+    /// Somebody typed a character: the only thing that comes from outside.
+    /// Without `accepted` it was lost, because too many were waiting.
+    CharacterReceived { byte: u8, accepted: bool },
 }
 
 /// Number of kinds of event.
-pub const KINDS: usize = 29;
+pub const KINDS: usize = 30;
 
 impl EventKind {
     /// Number of the kind in the protocol.
@@ -195,6 +199,7 @@ impl EventKind {
             Self::RegisterRead { .. } => 26,
             Self::BranchResolved { .. } => 27,
             Self::MemoryRead { .. } => 28,
+            Self::CharacterReceived { .. } => 29,
         }
     }
 }
@@ -299,6 +304,7 @@ impl Event {
                 _ => (C::Registers, C::Latch),
             },
             EventKind::MemoryRead { from, .. } => (from, C::Latch),
+            EventKind::CharacterReceived { accepted: true, .. } => (C::None, C::Devices),
             _ => (C::None, C::None),
         }
     }
@@ -322,6 +328,9 @@ pub(crate) struct Trace {
     level: TraceLevel,
     next_sequence: u64,
     counts: [u64; KINDS],
+    /// Something happened while nothing was recorded: now, and since reset.
+    missed: bool,
+    incomplete: bool,
     /// Once full, `oldest` is the position of the first one.
     events: Vec<Event>,
     oldest: usize,
@@ -338,6 +347,8 @@ impl Trace {
             },
             next_sequence: 0,
             counts: [0; KINDS],
+            missed: false,
+            incomplete: false,
             events: Vec::new(),
             oldest: 0,
         }
@@ -347,6 +358,8 @@ impl Trace {
     pub(crate) fn clear(&mut self) {
         self.next_sequence = 0;
         self.counts = [0; KINDS];
+        self.missed = false;
+        self.incomplete = false;
         self.forget();
     }
 
@@ -368,8 +381,9 @@ impl Trace {
     /// Old events are dropped: they would no longer match the state.
     pub(crate) fn set_level(&mut self, level: TraceLevel) {
         // Nobody knows how many were missed; the gap only says that some were.
-        if self.level == TraceLevel::Off && level != TraceLevel::Off {
+        if level != TraceLevel::Off && self.missed {
             self.next_sequence += 1;
+            self.missed = false;
         }
         self.level = level;
         if level != TraceLevel::Full {
@@ -380,6 +394,8 @@ impl Trace {
     #[inline(always)]
     pub(crate) fn record(&mut self, cycle: u64, at: At, phase: MicroPhase, kind: EventKind) {
         if !self.is_on() {
+            self.missed = true;
+            self.incomplete = true;
             return;
         }
         // Here the kind is known when compiling, so counting it is cheap.
@@ -410,6 +426,11 @@ impl Trace {
                 self.oldest = 0;
             }
         }
+    }
+
+    /// Whether everything since reset was at least counted.
+    pub(crate) fn is_complete(&self) -> bool {
+        !self.incomplete
     }
 
     pub(crate) fn counts(&self) -> &[u64; KINDS] {

@@ -201,6 +201,8 @@ export type EventBody =
   | { kind: 'interruptTaken'; pc: number; vector: number }
   | { kind: 'interruptFinished'; pc: number }
   | { kind: 'characterSent'; code: number }
+  /** Typed by the user. If it is not accepted, it was lost. */
+  | { kind: 'characterReceived'; code: number; accepted: boolean }
   /** `on`: number of the instruction that produces the value, and the register. */
   | { kind: 'stalled'; cause: StallCause; on: { instruction: number; name: string } | null }
   | { kind: 'flushed'; count: number; oldest: number }
@@ -274,6 +276,8 @@ function decodeBody(isa: Isa, kind: EventKind, inputs: Inputs, values: Uint32Arr
       return { kind, pc: a };
     case 'characterSent':
       return { kind, code: a };
+    case 'characterReceived':
+      return { kind, code: a, accepted: b === 1 };
     case 'registerRead':
       return { kind, operand: OPERANDS[a]!, register: b, name: registerName(isa, b), value: c };
     case 'branch': {

@@ -32,6 +32,7 @@ const SHORTCUTS: [string, string][] = [
   ['F9', 'Avanzar una microfase'],
   ['Mayús + F9', 'Avanzar un ciclo'],
   ['F10', 'Avanzar una instrucción'],
+  ['Alt + 1 a Alt + 6', 'Cambiar de espacio de trabajo'],
   ['Ctrl + Intro', 'Ensamblar'],
   ['Ctrl + F', 'Buscar y sustituir en el archivo'],
   ['Ctrl + Espacio', 'Ver sugerencias; Tab acepta una'],
@@ -57,6 +58,12 @@ export function HelpDialog({ open, onClose }: { open: boolean; onClose(): void }
         Abre un ejemplo y pulsa «Microfase» varias veces: verás qué parte de la máquina actúa en cada
         paso. Cuando lo entiendas, pulsa «Ejecutar». Selecciona cualquier componente para saber qué
         hace.
+      </p>
+      <h3>Espacios de trabajo</h3>
+      <p>
+        Cada espacio ordena la misma máquina para una tarea y recuerda sus paneles, tamaños, vista y cámara. El
+        programa, la ejecución y el componente elegido son comunes a todos. «Paneles» añade o quita partes, y los
+        separadores cambian su tamaño con el ratón o con las flechas.
       </p>
       <h3>Atajos de teclado</h3>
       <dl className="pairs">

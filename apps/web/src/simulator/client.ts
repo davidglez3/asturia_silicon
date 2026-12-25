@@ -3,6 +3,7 @@ import {
   type Isa,
   type Assembly,
   type Command,
+  type ExecutionPoint,
   type Request,
   type Response,
   type Result,
@@ -58,6 +59,17 @@ export class SimulatorClient {
     const result = await this.send({ type: 'assemble', source, isa });
     if (!result || !('words' in result)) throw new Error('Respuesta inesperada del simulador');
     return result;
+  }
+
+  async fingerprint(): Promise<ExecutionPoint> {
+    const result = await this.send({ type: 'fingerprint' });
+    if (!result || !('hash' in result)) throw new Error('Respuesta inesperada del simulador');
+    return result;
+  }
+
+  async replay(point: ExecutionPoint): Promise<boolean> {
+    const result = await this.send({ type: 'replay', point });
+    return result !== null && 'replayed' in result && result.replayed;
   }
 
   async listExecutable(file: Uint8Array): Promise<string> {

@@ -193,10 +193,15 @@ impl Devices {
         is_new.then_some(Tick::Requested(source))
     }
 
+    /// There is room for another character.
+    pub(crate) fn can_receive(&self) -> bool {
+        self.input.len() < CONSOLE_CAPACITY
+    }
+
     /// A character arrives from outside. Returns the request that it causes.
     /// It is lost if too many are waiting.
     pub(crate) fn receive(&mut self, byte: u8) -> Option<Tick> {
-        if self.input.len() == CONSOLE_CAPACITY {
+        if !self.can_receive() {
             return None;
         }
         self.input.push_back(byte);

@@ -1,0 +1,10 @@
+Chrome 159.0.8154.113, 1440 × 900, sin ventana; medianas
+ahora: listo 369 ms, con la placa 1756 ms, multiciclo 6.17 Mciclos/s (6.10-6.18)
+antes: listo 358 ms, con la placa 1751 ms, multiciclo 6.15 Mciclos/s (6.10-6.22)
+Ordenador     visible 14 ms, primera imagen 14 ms, completo 14 ms (máximo 14)
+Electrónica   visible 5 ms, primera imagen 5 ms, completo 5 ms (máximo 7)
+Procesador    visible 22 ms, primera imagen 22 ms, completo 22 ms (máximo 24)
+Memoria       visible 8 ms, primera imagen 8 ms, completo 8 ms (máximo 9)
+Programación  visible 12 ms, primera imagen 12 ms, completo 12 ms (máximo 13)
+Depuración    visible 8 ms, primera imagen 8 ms, completo 8 ms (máximo 9)
+Memoria de JavaScript: 13.3 MB tras 12 cambios, 13.9 MB tras 48

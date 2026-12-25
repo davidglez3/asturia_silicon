@@ -38,6 +38,7 @@ export function EventsPanel({ session }: { session: Session }) {
           <p className="empty">Aquí aparecerá cuántas veces ocurre cada cosa.</p>
         ) : (
           <div className="scroll" tabIndex={0} role="region" aria-label="Totales de eventos">
+            {!snapshot!.countsEverything && <p className="dim">Falta lo que ocurrió con la traza apagada. Reinicia para contarlo todo.</p>}
             <dl className="totals">
               {totals.map((kind) => (
                 <div key={kind}>

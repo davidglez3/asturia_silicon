@@ -6,6 +6,7 @@ import type { Session, SessionState } from '../simulator/session';
 import { breakpointLines, breakpoints } from './breakpoints';
 import { assembly } from './assembly';
 import { languages } from './language';
+import { positions } from './positions';
 import { reveal } from './reveal';
 import { setup, States } from './setup';
 
@@ -45,7 +46,10 @@ export function Editor({ session, readOnly = false }: { session: Session; readOn
 
   // The editor owns the text while it is mounted; `documentId` remounts it.
   useEffect(() => {
-    const { source, file, breakpointLines: initial, config } = session.getState();
+    const { source, breakpointLines: initial, config, documentId } = session.getState();
+    let { file } = session.getState();
+    // The loose program of each architecture is a different text.
+    const place = () => file ?? `*${config.isa}`;
     let checking: ReturnType<typeof setTimeout> | undefined;
     const view = new EditorView({
       parent: host.current!,
@@ -57,6 +61,7 @@ export function Editor({ session, readOnly = false }: { session: Session; readOn
           setup('Código ensamblador', readOnly),
           languages[config.isa],
           currentLine,
+          positions.extension(place),
           EditorView.updateListener.of((update) => {
             // The text goes first: the new lines do not match the loaded program.
             if (update.docChanged) {
@@ -73,14 +78,16 @@ export function Editor({ session, readOnly = false }: { session: Session; readOn
       }),
     });
 
-    const saved = file === null ? null : states.take(file, source);
+    const saved = states.take(place(), source);
     if (saved && breakpointLines(saved).join() === initial.join()) view.setState(saved);
-    const release = reveal.attach(file, view);
+    const forget = positions.attach(view, place);
+    const release = reveal.attach(() => file, view);
 
     let shownLine: number | null = null;
     let shownDiagnostics: SessionState['diagnostics'] = [];
     const sync = () => {
       const state = session.getState();
+      if (state.documentId === documentId) file = state.file; // It may have another name.
       const line = runningLine(state);
       if (line !== shownLine) {
         shownLine = line;
@@ -112,11 +119,10 @@ export function Editor({ session, readOnly = false }: { session: Session; readOn
       alive = false;
       clearTimeout(checking);
       release();
+      forget();
       unsubscribe();
-      if (file !== null) {
-        view.dispatch(setDiagnostics(view.state, []), { effects: setCurrentLine.of(null) });
-        states.save(file, view.state);
-      }
+      view.dispatch(setDiagnostics(view.state, []), { effects: setCurrentLine.of(null) });
+      states.save(place(), view.state);
       view.destroy();
     };
   }, [session, readOnly]);

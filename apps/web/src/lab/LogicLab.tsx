@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useSession, type Session } from '../simulator/session';
+import { useSpaces, type Spaces } from '../spaces/spaces';
 import { LOGIC } from './texts';
 import {
   decodeChanges,
@@ -42,16 +43,17 @@ const NAMES: Record<Gate['kind'], string> = {
   AND: 'AND', OR: 'OR', NAND: 'NAND', NOR: 'NOR', XOR: 'XOR', NOT: 'NOT', TRI: 'triestado',
 };
 
-export default function LogicLab({ session }: { session: Session }) {
+export default function LogicLab({ session, spaces }: { session: Session; spaces: Spaces }) {
   const ready = useSession(session, (state) => state.phase === 'ready');
-  const [id, setId] = useState<string>(LOGIC[0]!.id);
+  const chosen = useSpaces(spaces, (state) => state.labs.logic);
+  const info = LOGIC.find((item) => item.id === chosen) ?? LOGIC[0]!;
+  const id: string = info.id;
   const [loaded, setState] = useState<State | null>(null);
   // After choosing another one, the previous one no longer matches its texts.
   const state = loaded?.id === id ? loaded : null;
   const [error, setError] = useState<string | null>(null);
   /** Inputs as last requested: the reply may still be on its way. */
   const wanted = useRef<boolean[]>([]);
-  const info = LOGIC.find((item) => item.id === id)!;
 
   useEffect(() => {
     if (!ready) return;
@@ -89,7 +91,7 @@ export default function LogicLab({ session }: { session: Session }) {
     const { circuit } = state;
     const high = !wanted.current[input];
     wanted.current[input] = high;
-    session.setLabInput(input, high).then(
+    session.setLabInput('logic', input, high).then(
       ({ trace }) => {
         const { stable, changes: next } = decodeChanges(trace);
         setState((previous) =>
@@ -107,7 +109,7 @@ export default function LogicLab({ session }: { session: Session }) {
       <section className="panel lab-text" aria-label="Circuito">
         <label>
           Circuito
-          <select value={id} onChange={({ target }) => setId(target.value)}>
+          <select value={id} onChange={({ target }) => spaces.chooseLab({ logic: target.value })}>
             {LOGIC.map(({ id: value, title }) => (
               <option key={value} value={value}>
                 {title}

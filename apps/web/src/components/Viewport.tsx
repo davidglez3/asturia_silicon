@@ -1,6 +1,5 @@
-import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
-import type { Detail } from '../rendering/model';
-import type { Kept } from './Board3D';
+import { lazy, Suspense, useCallback, useEffect, useState } from 'react';
+import { isLab, useSpaces, type SpaceId, type Spaces } from '../spaces/spaces';
 import { describeEvent } from '../simulator/format';
 import { useSession, type Session } from '../simulator/session';
 import { Boundary } from './Boundary';
@@ -9,6 +8,8 @@ import { PipelineView } from './PipelineView';
 
 /** `lazy` remembers a failed download, so each attempt needs a new one. */
 const loadBoard = () => lazy(() => import('./Board3D'));
+/** The same one for every space: a new one would make React wait again. */
+let board = loadBoard();
 
 /** Text equivalent of what the views show. */
 function Narration({ session }: { session: Session }) {
@@ -38,53 +39,51 @@ function Narration({ session }: { session: Session }) {
 
 interface Props {
   session: Session;
-  /** Scale that the user has asked for. */
-  jump: { detail: Detail };
-  detail: Detail;
-  onDetail(detail: Detail): void;
-  /** Something has been selected in the scene. */
-  onInspect(): void;
+  spaces: Spaces;
+  /** It does not change: each space has its own view. */
+  space: SpaceId;
 }
 
-export function Viewport({ session, jump, detail, onDetail, onInspect }: Props) {
+export function Viewport({ session, spaces, space }: Props) {
+  const { scale, view: machineMode, stages } = useSpaces(spaces, (state) => state.spaces[space]);
+  const jump = useSpaces(spaces, (state) => state.jumps[space]);
+  const detail = isLab(scale) ? 'system' : scale;
+  const onInspect = useCallback(() => spaces.show('hardware', true), [spaces]);
+  const onDetail = useCallback((next: typeof detail) => spaces.followScale(next), [spaces]);
   const pipelined = useSession(session, (state) => state.config.cpu !== 'multicycle');
-  const [machineMode, setMode] = useState<'2d' | '3d'>('3d');
-  /** Shown by default as soon as that processor is chosen. */
-  const [stages, setStages] = useState(true);
+  // Shown by default as soon as that processor is chosen.
   useEffect(() => {
-    if (!pipelined) setStages(true);
-  }, [pipelined]);
+    if (!pipelined && !stages) spaces.change({ stages: true });
+  }, [pipelined, stages, spaces]);
   const mode = pipelined && stages ? 'pipeline' : machineMode;
-  const [Board3D, setBoard3D] = useState(loadBoard);
-  const kept = useRef<Kept>({ labels: true, isolated: false, place: null, jump: null });
+  const [Board3D, setBoard3D] = useState(() => board);
+  const [kept] = useState(() => spaces.camera(space));
   const [notice, setNotice] = useState<string | null>(null);
 
   // Asking for a scale of the computer shows it, whatever was on screen.
   const [seen, setSeen] = useState(jump);
   if (seen !== jump) {
     setSeen(jump);
-    if (notice) setBoard3D(loadBoard);
+    if (notice) setBoard3D(() => board);
     setNotice(null);
-    if (pipelined) setStages(false);
-    setMode('3d');
   }
 
   const fallBack = useCallback((reason: string) => {
-    setMode('2d');
+    board = loadBoard();
+    spaces.change({ view: '2d' });
     setNotice(`${reason} Se muestra el esquema, que contiene la misma información.`);
-  }, []);
+  }, [spaces]);
   const choose = (next: '2d' | '3d') => {
-    if (notice) setBoard3D(loadBoard);
+    if (notice) setBoard3D(() => board);
     setNotice(null);
-    if (pipelined) setStages(false);
-    setMode(next);
+    spaces.change({ view: next, ...(pipelined && { stages: false }) });
   };
 
   return (
     <section className="viewport" data-mode={mode} aria-label="Vista de la máquina">
       <div className="group views" role="group" aria-label="Tipo de vista">
         {pipelined && (
-          <button aria-pressed={mode === 'pipeline'} onClick={() => setStages(true)}>
+          <button aria-pressed={mode === 'pipeline'} onClick={() => spaces.change({ stages: true })}>
             Etapas
           </button>
         )}

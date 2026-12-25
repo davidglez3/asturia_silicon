@@ -1,6 +1,7 @@
 import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import { Boundary } from '../components/Boundary';
 import { useSession, type Session } from '../simulator/session';
+import { useSpaces, type Spaces } from '../spaces/spaces';
 import { CMOS } from './texts';
 import { decodeSamples, type Cell, type Sample } from './model';
 import { Player, usePlayer } from './player';
@@ -38,19 +39,21 @@ function band(voltage: number, supply: number): 'low' | 'high' | 'middle' {
 }
 const BAND_TEXT = { low: '0', high: '1', middle: 'intermedio' };
 
-export default function CmosLab({ session }: { session: Session }) {
+export default function CmosLab({ session, spaces }: { session: Session; spaces: Spaces }) {
   const ready = useSession(session, (state) => state.phase === 'ready');
   const [Cell3D, setCell3D] = useState(loadCell);
-  const [id, setId] = useState<string>(CMOS[0]!.id);
+  const labs = useSpaces(spaces, (state) => state.labs);
+  const info = CMOS.find((item) => item.id === labs.cmos) ?? CMOS[0]!;
+  const id: string = info.id;
   const [loaded, setState] = useState<State | null>(null);
   // After choosing another one, the previous one no longer matches its texts.
   const state = loaded?.id === id ? loaded : null;
   const [error, setError] = useState<string | null>(null);
-  const [view, setView] = useState<View>('planar');
+  const view: View = VIEWS.find(([value]) => value === labs.view)?.[0] ?? 'planar';
+  const setView = (next: View) => spaces.chooseLab({ view: next });
   const [notice, setNotice] = useState<string | null>(null);
   /** Inputs as last requested: the reply may still be on its way. */
   const wanted = useRef<boolean[]>([]);
-  const info = CMOS.find((item) => item.id === id)!;
 
   useEffect(() => {
     if (!ready) return;
@@ -82,7 +85,7 @@ export default function CmosLab({ session }: { session: Session }) {
     const { cell } = state;
     const high = !wanted.current[input];
     wanted.current[input] = high;
-    session.setLabInput(input, high).then(
+    session.setLabInput('cmos', input, high).then(
       ({ trace, charge }) =>
         setState((previous) =>
           previous?.cell === cell
@@ -109,7 +112,7 @@ export default function CmosLab({ session }: { session: Session }) {
       <section className="panel lab-text" aria-label="Celda">
         <label>
           Celda
-          <select value={id} onChange={({ target }) => setId(target.value)}>
+          <select value={id} onChange={({ target }) => spaces.chooseLab({ cmos: target.value })}>
             {CMOS.map(({ id: value, title }) => (
               <option key={value} value={value}>
                 {title}

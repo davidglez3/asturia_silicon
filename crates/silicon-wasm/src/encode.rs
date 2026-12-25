@@ -16,7 +16,7 @@ pub const EVENT_WORDS: usize = 13;
 const NO_REGISTER: u32 = 255;
 
 /// Version of the numeric formats.
-pub const PROTOCOL: u32 = 5;
+pub const PROTOCOL: u32 = 6;
 
 /// Names of the kinds of event in the page, by number.
 pub const EVENT_NAMES: [&str; KINDS] = [
@@ -49,6 +49,7 @@ pub const EVENT_NAMES: [&str; KINDS] = [
     "registerRead",
     "branch",
     "loaded",
+    "characterReceived",
 ];
 
 /// Components of a route, by number; the first one means that there is none.
@@ -337,6 +338,7 @@ pub fn event(event: &Event, cached: bool) -> [u32; EVENT_WORDS] {
             bytes,
             ..
         } => [address, value, bytes.into(), 0, 0],
+        EventKind::CharacterReceived { byte, accepted } => [byte.into(), accepted.into(), 0, 0, 0],
     };
     let [sequence_low, sequence_high] = split(event.sequence);
     let [cycle_low, cycle_high] = split(event.cycle);

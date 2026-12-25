@@ -83,6 +83,10 @@
 - Las pruebas encontraron un defecto propio, ya corregido: deshacer una importación no devolvía el nombre ni los breakpoints.
 - La revisión previa al commit encontró por lectura cuatro casos en que el editor podía perder o pisar archivos del usuario: deshacer un borrado revertía todo el proyecto, deshacer no tenía vuelta atrás, renombrar o borrar seguían adelante tras un guardado fallido, y escribir durante un cambio de nombre dejaba un archivo duplicado. Reproducidos con pruebas y corregidos.
 - Falta la revisión de seguridad independiente de la importación.
+- **Seis espacios de trabajo** ([[ESPACIOS]]), con su propio estado, tamaños, cámara y recuperación al volver a abrir.
+- La primera medición de los cambios de espacio daba 6 ms porque no esperaba a la imagen. Bien medida eran 1.250 ms. La vista 3D ahora se reutiliza y son 22 ms (`docs/audit/datos/espacios.txt`).
+- **Revisión del contrato de eventos** ([[REVISION_EVENTOS_V2]]): cuatro defectos corregidos. Protocolo 6.
+- Prompt maestro definitivo guardado y clasificado en [[ROADMAP_MAESTRO]]. Nada de él implementado todavía.
 
 ## Pendiente del usuario
 1. Importar el repositorio en Vercel (`docs/deployment/VERCEL.md`).

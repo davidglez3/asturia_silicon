@@ -1,10 +1,7 @@
-import { useEffect, useRef } from 'react';
-import type { Detail } from '../rendering/model';
+import { useEffect, useRef, type ReactNode } from 'react';
+import { isLab, PANELS, useSpaces, type PanelId, type Scale, type Spaces } from '../spaces/spaces';
 import type { CpuModel } from '../workers/protocol';
 import { RAM_SIZES, useSession, type Session } from '../simulator/session';
-
-/** What is being looked at, from the largest to the smallest. */
-export type Scale = Detail | 'logic' | 'cmos';
 
 const SCALES: [Scale, name: string, size: string][] = [
   ['system', 'Placa', '24 cm'],
@@ -16,12 +13,7 @@ const SCALES: [Scale, name: string, size: string][] = [
 
 interface Props {
   session: Session;
-  scale: Scale;
-  onScale(scale: Scale): void;
-  program: boolean;
-  inspector: boolean;
-  onProgram(): void;
-  onInspector(): void;
+  spaces: Spaces;
   onHelp(): void;
 }
 
@@ -33,32 +25,41 @@ const MODELS: [CpuModel, string][] = [
 
 const WAIT_STATES = [0, 1, 2, 4, 8];
 
-export function TopBar(props: Props) {
-  const { session, scale, program, inspector, onScale, onProgram, onInspector, onHelp } = props;
-  const computer = scale !== 'logic' && scale !== 'cmos';
+const PANEL_NAMES: Record<Exclude<PanelId, 'program' | 'hardware'>, string> = {
+  scene: 'Vista de la máquina',
+  registers: 'Registros',
+  memory: 'Memoria',
+  events: 'Eventos',
+  devices: 'Periféricos',
+  cache: 'Caché',
+};
+
+export function TopBar({ session, spaces, onHelp }: Props) {
+  const { scale, panels } = useSpaces(spaces, (state) => state.spaces[state.active]);
+  const computer = !isLab(scale);
+  const toggle = (panel: PanelId) => ({ 'aria-pressed': panels.includes(panel), onClick: () => spaces.show(panel, !panels.includes(panel)) });
   return (
     <header className="topbar">
       <h1>
         AsturIA <span>Silicon</span>
       </h1>
-      <div className="scales" role="group" aria-label="Escala">
-        {SCALES.map(([value, name, size]) => (
-          <button key={value} aria-pressed={scale === value} onClick={() => onScale(value)}>
-            {name}
-            <small aria-hidden="true">{size}</small>
-          </button>
-        ))}
-      </div>
+      {(!computer || panels.includes('scene')) && (
+        <div className="scales" role="group" aria-label="Escala">
+          {SCALES.map(([value, name, size]) => (
+            <button key={value} aria-pressed={scale === value} onClick={() => spaces.showScale(value)}>
+              {name}
+              <small aria-hidden="true">{size}</small>
+            </button>
+          ))}
+        </div>
+      )}
       <div className="topbar-actions">
         {computer && (
           <>
             <Configuration session={session} />
-            <button aria-pressed={program} onClick={onProgram}>
-              Programa
-            </button>
-            <button aria-pressed={inspector} onClick={onInspector}>
-              Hardware
-            </button>
+            <button {...toggle('program')}>Programa</button>
+            <button {...toggle('hardware')}>Hardware</button>
+            <Panels session={session} spaces={spaces} />
           </>
         )}
         <button onClick={onHelp}>Ayuda</button>
@@ -67,7 +68,8 @@ export function TopBar(props: Props) {
   );
 }
 
-function Configuration({ session }: { session: Session }) {
+/** A list of settings that closes when the user goes elsewhere. */
+function Menu({ className, title, children }: { className: string; title: ReactNode; children: ReactNode }) {
   const menu = useRef<HTMLDetailsElement>(null);
   useEffect(() => {
     // The canvas does not take the focus, so losing it is not enough.
@@ -77,12 +79,10 @@ function Configuration({ session }: { session: Session }) {
     document.addEventListener('pointerdown', close);
     return () => document.removeEventListener('pointerdown', close);
   }, []);
-  const config = useSession(session, (state) => state.config);
-  const current = MODELS.find(([value]) => value === config.cpu)![1];
   return (
     <details
       ref={menu}
-      className="settings"
+      className={`menu ${className}`}
       onKeyDown={(event) => {
         if (event.key === 'Escape') event.currentTarget.open = false;
       }}
@@ -91,10 +91,49 @@ function Configuration({ session }: { session: Session }) {
         if (event.relatedTarget && !event.currentTarget.contains(event.relatedTarget)) event.currentTarget.open = false;
       }}
     >
-      <summary>
-        Máquina <span>{current}</span>
-      </summary>
-      <div>
+      <summary>{title}</summary>
+      <div>{children}</div>
+    </details>
+  );
+}
+
+/** Which parts of the space are in sight. */
+function Panels({ session, spaces }: { session: Session; spaces: Spaces }) {
+  const panels = useSpaces(spaces, (state) => state.spaces[state.active].panels);
+  const cache = useSession(session, (state) => state.config.cache);
+  return (
+    <Menu className="panels" title="Paneles">
+      {PANELS.map((panel) =>
+        panel === 'program' || panel === 'hardware' ? null : (
+          <label key={panel} className="check">
+            {PANEL_NAMES[panel]}
+            {panel === 'cache' && !cache && ' (la máquina no tiene)'}
+            <input
+              type="checkbox"
+              disabled={panel === 'cache' && !cache}
+              checked={panels.includes(panel)}
+              onChange={(event) => spaces.show(panel, event.target.checked)}
+            />
+          </label>
+        ),
+      )}
+      <button onClick={() => spaces.restore()}>Restaurar este espacio</button>
+    </Menu>
+  );
+}
+
+function Configuration({ session }: { session: Session }) {
+  const config = useSession(session, (state) => state.config);
+  const current = MODELS.find(([value]) => value === config.cpu)![1];
+  return (
+    <Menu
+      className="settings"
+      title={
+        <>
+          Máquina <span>{current}</span>
+        </>
+      }
+    >
         <label>
           Procesador
           <select
@@ -152,7 +191,6 @@ function Configuration({ session }: { session: Session }) {
             ))}
           </select>
         </label>
-      </div>
-    </details>
+    </Menu>
   );
 }

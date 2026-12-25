@@ -12,7 +12,9 @@ import type {
   StopReason,
   TraceLevel,
 } from '../workers/protocol';
+import { MAX_REPLAY, type ExecutionPoint } from '../workers/protocol';
 import { MAX_PHASE_SPEED } from '../workers/engine';
+import { readLoose, readMachine, type Loose, type Machine } from './saved';
 import { activeComponents, lastStep, latestEvents, type Step } from './activity';
 import { SimulatorClient, type WorkerLike } from './client';
 import { isInstalled, type ComponentId } from './components';
@@ -35,7 +37,7 @@ import { EVENT_KINDS } from './protocol.generated';
 import type { Base } from './format';
 
 export const MEMORY_WINDOW = 256;
-export const RAM_SIZES = [4096, 65536, 1048576];
+export { RAM_SIZES } from './saved';
 
 /** What the machine looks like after an update. */
 export interface Snapshot {
@@ -43,6 +45,8 @@ export interface Snapshot {
   events: SimulatorEvent[];
   /** How many of each kind since reset. */
   counts: Record<EventKind, number>;
+  /** Those totals include everything since the start. */
+  countsEverything: boolean;
   /** Events that the views must show as current. */
   recent: SimulatorEvent[];
   active: Set<ComponentId>;
@@ -100,6 +104,12 @@ const STORAGE_KEYS: Record<Isa, string> = {
   rv32i: 'asturia-silicon:program-rv32i',
 };
 const ISA_KEY = 'asturia-silicon:isa';
+const MACHINE_KEY = 'asturia-silicon:machine';
+/** Which example is open and its breakpoints, for the program out of the project. */
+const LOOSE_KEYS: Record<Isa, string> = {
+  v1: 'asturia-silicon:loose',
+  rv32i: 'asturia-silicon:loose-rv32i',
+};
 const MAX_FILE = 4 * 1024 * 1024;
 
 const firstExample = (isa: Isa) => EXAMPLES.find((example) => example.isa === isa)!;
@@ -110,7 +120,9 @@ export class Session {
   private readonly listeners = new Set<() => void>();
   /** Identifies the latest load, so that older ones are discarded. */
   private loads = 0;
-  /** The same for the files being opened. */
+  /** Something was typed since the start, so repeating the program is not enough. */
+  private typed = false;
+  /** The same as `loads`, for the files being opened. */
   private openings = 0;
   /** The loose program, while a file is the one in use. */
   private loose: (Pick<SessionState, 'source' | 'exampleId' | 'breakpointLines'> & { isa: Isa }) | null = null;
@@ -126,26 +138,23 @@ export class Session {
     private readonly storage: Storage | null = null,
   ) {
     const isa: Isa = this.stored(ISA_KEY) === 'rv32i' ? 'rv32i' : 'v1';
-    const example = firstExample(isa);
-    const saved = this.stored(STORAGE_KEYS[isa]);
+    const { speed, trace, ...machine } = readMachine(this.stored(MACHINE_KEY));
     this.state = {
       phase: 'loading',
       error: null,
-      source: saved ?? example.source,
+      ...this.looseProgram(isa),
       file: null,
-      exampleId: saved === null ? example.id : null,
       documentId: 0,
       dirty: true,
       diagnostics: [],
       lineOf: new Map(),
       addressOf: new Map(),
-      breakpointLines: [],
       snapshot: null,
       running: false,
       stop: null,
-      speed: 2,
-      trace: 'full',
-      config: { isa, ramSize: 65536, waitStates: 0, cpu: 'multicycle', cache: false },
+      speed,
+      trace,
+      config: { isa, ...machine },
       memoryAddress: 0,
       selected: 'cpu',
       base: 'hex',
@@ -232,6 +241,7 @@ export class Session {
         lineOf.set(address, line);
         if (!addressOf.has(line)) addressOf.set(line, address);
       }
+      this.typed = false;
       // From here on, opening the same program again needs another load.
       this.inFlight = null;
       this.set({ diagnostics, lineOf, addressOf, dirty: false, error: null });
@@ -263,22 +273,48 @@ export class Session {
   async reset(): Promise<void> {
     if (this.state.dirty && (await this.load())) return;
     // With errors in the text, the program already loaded starts again.
+    this.typed = false;
     await this.command({ type: 'reset' });
+  }
+
+  /** The present moment of the loaded program, if repeating it leads here. */
+  async point(): Promise<ExecutionPoint | null> {
+    if (!this.client || this.typed || this.state.dirty) return null;
+    const { loads } = this;
+    const point = await this.client.fingerprint();
+    return loads === this.loads && !this.typed && !this.state.dirty && point.cycles <= MAX_REPLAY ? point : null;
+  }
+
+  /** Repeats the loaded program up to a moment. Only when the user asks. */
+  async replay(point: ExecutionPoint): Promise<boolean> {
+    if (!this.client || !(await this.ensureLoaded())) return false;
+    this.typed = false;
+    try {
+      const replayed = await this.client.replay(point);
+      await this.sendBreakpoints();
+      return replayed;
+    } catch (error) {
+      this.report(error);
+      return false;
+    }
   }
 
   /** Sends text to the console, as a keyboard would. */
   type(text: string): Promise<void> {
+    this.typed = true;
     return this.command({ type: 'type', text });
   }
 
   setSpeed(speed: Speed): void {
     this.set({ speed });
+    this.storeMachine();
     void this.command({ type: 'setSpeed', speed });
   }
 
   /** Changes what is recorded. Execution is the same with any level. */
   setTrace(trace: TraceLevel): Promise<void> {
     this.set({ trace });
+    this.storeMachine();
     return this.command({ type: 'setTrace', level: trace });
   }
 
@@ -289,6 +325,7 @@ export class Session {
       dirty: true,
       selected: isInstalled(selected, config.isa, config.cache) ? selected : 'cpu',
     });
+    this.storeMachine();
     await this.command({ type: 'initialize', config });
     this.showMemory(this.state.memoryAddress);
     await this.load();
@@ -298,17 +335,8 @@ export class Session {
   async setIsa(isa: Isa): Promise<void> {
     const { config, documentId } = this.state;
     if (isa === config.isa) return;
-    const example = firstExample(isa);
-    const saved = this.stored(STORAGE_KEYS[isa]);
     this.loose = null;
-    this.set({
-      source: saved ?? example.source,
-      file: null,
-      exampleId: saved === null ? example.id : null,
-      documentId: documentId + 1,
-      breakpointLines: [],
-      diagnostics: [],
-    });
+    this.set({ ...this.looseProgram(isa), file: null, documentId: documentId + 1, diagnostics: [] });
     this.store(ISA_KEY, isa);
     await this.setConfig({ ...config, isa });
   }
@@ -347,6 +375,7 @@ export class Session {
     });
     this.store(STORAGE_KEYS[isa], source);
     this.store(ISA_KEY, isa);
+    this.storeLoose(isa);
     if (isa === config.isa) await this.load();
     else await this.setConfig({ ...config, isa });
   }
@@ -355,7 +384,9 @@ export class Session {
     if (source === this.state.source) return;
     this.set({ source, dirty: true, diagnostics: [] });
     // The project saves its own files.
-    if (this.state.file === null) this.store(STORAGE_KEYS[this.state.config.isa], source);
+    if (this.state.file !== null) return;
+    this.store(STORAGE_KEYS[this.state.config.isa], source);
+    this.storeLoose();
   }
 
   /** Problems in a text, without loading it. */
@@ -407,6 +438,7 @@ export class Session {
 
   setBreakpointLines(breakpointLines: number[]): void {
     this.set({ breakpointLines });
+    if (this.state.file === null) this.storeLoose();
     if (!this.state.dirty) void this.sendBreakpoints().catch((error) => this.report(error));
   }
 
@@ -423,6 +455,7 @@ export class Session {
       dirty: true,
       diagnostics: [],
     });
+    this.storeLoose();
     await this.load();
   }
 
@@ -436,13 +469,13 @@ export class Session {
     });
   }
 
-  /** Opens a circuit in the worker, which keeps only the last one. */
+  /** Opens a circuit in the worker, which keeps the last one of each kind. */
   openLab(lab: LabKind, circuit: string): Promise<LabReply> {
     return this.sendLab({ type: 'openLab', lab, circuit });
   }
 
-  setLabInput(input: number, high: boolean): Promise<LabReply> {
-    return this.sendLab({ type: 'setLabInput', input, high });
+  setLabInput(lab: LabKind, input: number, high: boolean): Promise<LabReply> {
+    return this.sendLab({ type: 'setLabInput', lab, input, high });
   }
 
   private async sendLab(command: Command): Promise<LabReply> {
@@ -504,6 +537,7 @@ export class Session {
         machine,
         events,
         counts: Object.fromEntries(EVENT_KINDS.map((kind, index) => [kind, message.counts[index]!])) as Record<EventKind, number>,
+        countsEverything: message.countsEverything,
         recent,
         active: activeComponents(recent),
         last: lastStep(events, machine, trace === 'full'),
@@ -525,6 +559,29 @@ export class Session {
           : message.instruction,
       },
     });
+  }
+
+  /** The program out of the project, as it was left. */
+  private looseProgram(isa: Isa): Pick<SessionState, 'source' | 'exampleId' | 'breakpointLines'> {
+    const own = this.stored(STORAGE_KEYS[isa]);
+    const saved = readLoose(this.stored(LOOSE_KEYS[isa]));
+    // An example that was opened later does not hide what the user wrote.
+    if (own !== null) return { source: own, exampleId: null, breakpointLines: saved.own ? saved.breakpointLines : [] };
+    const example = EXAMPLES.find((item) => item.id === saved.exampleId && item.isa === isa);
+    if (example) return { source: example.source, exampleId: example.id, breakpointLines: saved.breakpointLines };
+    const first = firstExample(isa);
+    return { source: first.source, exampleId: first.id, breakpointLines: [] };
+  }
+
+  private storeLoose(isa = this.state.config.isa): void {
+    const { source, exampleId, breakpointLines } = this.state;
+    const own = this.stored(STORAGE_KEYS[isa]) === source;
+    this.store(LOOSE_KEYS[isa], JSON.stringify({ exampleId, breakpointLines, own } satisfies Loose));
+  }
+
+  private storeMachine(): void {
+    const { config: { isa: _, ...machine }, speed, trace } = this.state;
+    this.store(MACHINE_KEY, JSON.stringify({ ...machine, speed, trace } satisfies Machine));
   }
 
   private stored(key: string): string | null {

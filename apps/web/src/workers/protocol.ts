@@ -50,7 +50,23 @@ export type Command =
   /** Characters for the console. */
   | { type: 'type'; text: string }
   | { type: 'openLab'; lab: LabKind; circuit: string }
-  | { type: 'setLabInput'; input: number; high: boolean };
+  /** The last circuit of each kind stays open. */
+  | { type: 'setLabInput'; lab: LabKind; input: number; high: boolean }
+  /** Identifies the present state, to come back to it another day. */
+  | { type: 'fingerprint' }
+  /** Repeats the loaded program up to a point. Breakpoints are removed. */
+  | { type: 'replay'; point: ExecutionPoint };
+
+/** A moment of an execution: whole cycles, microphases of the next one, and
+ * the hash of the state. */
+export interface ExecutionPoint {
+  cycles: number;
+  phase: number;
+  hash: string;
+}
+
+/** The longest execution that is repeated. */
+export const MAX_REPLAY = 10_000_000;
 
 /** Gate-level circuits and transistor-level cells, apart from the computer. */
 export type LabKind = 'logic' | 'cmos';
@@ -64,7 +80,7 @@ export interface LabReply {
   charge: number;
 }
 
-export type Result = Assembly | Listing | LabReply | null;
+export type Result = Assembly | Listing | LabReply | ExecutionPoint | { replayed: boolean } | null;
 
 export interface Diagnostic {
   line: number;
@@ -93,6 +109,8 @@ export interface StateMessage {
   events: Uint32Array;
   /** Events of each kind since reset, in the order of `EVENT_KINDS`. */
   counts: Float64Array;
+  /** Those totals include everything since the start. */
+  countsEverything: boolean;
   memory: { address: number; bytes: Uint8Array };
   /** Assembly text of the instruction register, once decoded. */
   instruction: string | null;

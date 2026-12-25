@@ -3,7 +3,10 @@ import { createRoot } from 'react-dom/client';
 import { App } from './app/App';
 import { openProject } from './project/open';
 import { Workspace } from './project/workspace';
+import { positions } from './editor/positions';
+import { Recovery } from './simulator/recovery';
 import { Session } from './simulator/session';
+import { Spaces } from './spaces/spaces';
 import './styles/app.css';
 
 function localStorageOrNull() {
@@ -19,11 +22,20 @@ const session = new Session(
   localStorageOrNull(),
 );
 const workspace = new Workspace(session, openProject, localStorageOrNull());
-void session.start().then(() => workspace.start());
+const spaces = new Spaces(session, localStorageOrNull());
+const recovery = new Recovery(session, localStorageOrNull());
+void session
+  .start()
+  .then(() => workspace.start())
+  .then(() => recovery.start());
 
 // The page can disappear without another notice.
 document.addEventListener('visibilitychange', () => {
   if (document.visibilityState === 'hidden') void workspace.save();
+});
+window.addEventListener('pagehide', () => {
+  positions.flush();
+  spaces.flush();
 });
 window.addEventListener('beforeunload', (event) => {
   if (workspace.getState().unsaved.length === 0) return;
@@ -33,6 +45,6 @@ window.addEventListener('beforeunload', (event) => {
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
-    <App session={session} workspace={workspace} />
+    <App session={session} workspace={workspace} spaces={spaces} recovery={recovery} />
   </StrictMode>,
 );

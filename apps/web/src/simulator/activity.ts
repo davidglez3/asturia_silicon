@@ -58,6 +58,7 @@ export function componentsOf(event: SimulatorEvent): ComponentId[] {
     case 'device':
     case 'interruptRequested':
     case 'characterSent':
+    case 'characterReceived':
       return ['devices'];
     case 'cacheHit':
     case 'cacheMiss':

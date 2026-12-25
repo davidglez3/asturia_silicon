@@ -1,6 +1,6 @@
 # Contrato de eventos v2
 
-Norma de lo que el motor educativo dice que ha ocurrido (ADR-014). Implementado en `crates/silicon-core/src/trace.rs`; su codificación está en [[WASM_PROTOCOL]].
+Norma de lo que el motor educativo dice que ha ocurrido (ADR-014). Revisión: [[REVISION_EVENTOS_V2]]. Implementado en `crates/silicon-core/src/trace.rs`; su codificación está en [[WASM_PROTOCOL]].
 
 **Regla principal:** quien muestra un evento no deduce nada. Si un dato no está en el evento ni en el estado, no se conoce y así se dice.
 
@@ -10,7 +10,7 @@ Norma de lo que el motor educativo dice que ha ocurrido (ADR-014). Implementado 
 |---|---|
 | `sequence` | Número consecutivo desde el reinicio. Un salto significa eventos perdidos o no guardados |
 | `cycle`, `phase` | Ciclo desde 0 y microfase. Es tiempo lógico, no real |
-| `stage` | Etapa en la que ocurre |
+| `stage` | Etapa en la que está la instrucción que lo causa. Sin instrucción no significa nada |
 | `instruction` | Número de la instrucción, en orden de lectura. Ausente si no lo causa ninguna, como en un periférico |
 | `pc` | Dirección de esa instrucción |
 | `source`, `target` | Componentes entre los que va el dato. Ausentes si no hay un recorrido que contar |
@@ -46,7 +46,7 @@ Los 26 de la versión 1 conservan número y significado. **Novedades en negrita.
 | 11 PC escrito | anterior y nuevo. **Pertenece a la instrucción que lo cambia** | — |
 | 12 fin, 13 fallo | código y detalle | — |
 | 14 etapa detenida | causa. **Si espera un dato: de qué instrucción y qué registro, o los flags** | — |
-| 15 descarte | cantidad y **la más antigua descartada**. Pertenece a la instrucción que lo provoca | — |
+| 15 descarte | cantidad y **la más antigua descartada**. Pertenece a la instrucción que lo provoca. Si los números no son seguidos, hay un evento por cada grupo | — |
 | 16 forwarding | operando, etapa de origen, **valor e instrucción que lo produjo** | `Latch` → `Alu` |
 | 17 flags calculados | flags y **entradas**. Ahora también en el multiciclo | `Alu` → `Latch` |
 | 18 periférico escrito | dirección y valor | `Bus` → `Devices` |
@@ -57,6 +57,7 @@ Los 26 de la versión 1 conservan número y significado. **Novedades en negrita.
 | **26 registro leído** | operando, número y valor. En el pipeline puede quedar anticuado: si se adelanta otro, un evento 16 lo dice | `Registers` → `Alu`, `Latch` o `Bus` |
 | **27 salto resuelto** | si se toma, dirección siguiente y las entradas de la condición | — |
 | **28 lectura terminada** | dirección, valor ya extendido, bytes y quién respondió | `Ram`, `Cache` o `Devices` → `Latch` |
+| **29 carácter recibido** | código y si se acepta. Es lo único que viene de fuera del motor | → `Devices` |
 
 Una **entrada** es un valor y su origen: `Registers`, `Latch` (forwarding), `Ir` (inmediato), `Pc`, `Flags` o `Control` (una constante). Sin origen, no se usa.
 
@@ -68,11 +69,11 @@ Se cambian en caliente. **Ninguno altera la ejecución**: la huella de estado es
 
 | Nivel | Guarda | Se puede mostrar |
 |---|---|---|
-| `off` | Nada, ni se calcula. Al salir, `sequence` salta un número: hubo eventos y no se sabe cuántos | El estado |
+| `off` | Nada, ni se calcula. Al salir, `sequence` salta un número si ocurrió algo, sin decir cuánto | El estado |
 | `summary` | Un contador por tipo | Totales, rotulados como resumen. Ni conexiones ni explicaciones |
 | `full` | Lo anterior y los últimos eventos, hasta 65.536 | Todo |
 
-Al dejar `full` se borran los eventos guardados, para no juntarlos con un estado posterior. Los contadores van desde el último reinicio; si se estuvo en `off`, faltan esos eventos.
+Al dejar `full` se borran los eventos guardados, para no juntarlos con un estado posterior. Los contadores van desde el último reinicio; si se estuvo en `off`, faltan esos eventos y `countsEverything` lo dice.
 
 ## Garantías y cómo se comprueban
 
@@ -103,6 +104,13 @@ Millones de ciclos por segundo (`docs/audit/datos/eventos-v2.txt` y `eventos-app
 - `JMP Rn` de la ISA V1 dice que Execute usó el registro, y el esquema ilumina el cable hasta la ALU aunque no opere con él.
 
 - Un evento no dice **por qué** existe una política: eso es texto educativo.
-- `Flushed` da la cantidad y la más antigua. Las descartadas son consecutivas.
+- **Solo se puede ir hacia atrás** en registros, flags, PC y memoria. No en periféricos, cachés ni bus: sus eventos no llevan el valor anterior.
+- Un `STORE` también actualiza las copias de las cachés, y no hay evento que lo diga.
+- Escribir en la consola mientras envía pierde el carácter; se ve la escritura (18), pero no la pérdida.
+- En el pipeline no hay evento de «instrucción terminada»: las que no cambian nada, como `NOP`, terminan en silencio.
+- Una lectura que esperaba el bus cuando un salto la abandona consume número, sin evento de descarte.
+- El evento 20 cuenta los fallos que empiezan; el panel de caché, los que terminan.
+- `instruction` tiene 32 bits. A velocidad máxima da la vuelta tras una media hora en el pipeline y una hora en el multiciclo (calculado, no probado). `sequence` no.
+- En el pipeline, escribir los flags ilumina el cable ALU → flags, aunque el valor salga del registro intermedio.
 - Traer una línea de caché emite un evento por palabra en el bus y otro al completarla.
 - Las puertas y los transistores tienen su propia simulación y no emiten estos eventos.

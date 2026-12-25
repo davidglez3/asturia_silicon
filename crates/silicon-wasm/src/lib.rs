@@ -278,6 +278,12 @@ impl Simulator {
         counts.iter().map(|count| *count as f64).collect()
     }
 
+    /// Whether those totals include everything since reset.
+    #[wasm_bindgen(js_name = countsEverything)]
+    pub fn counts_everything(&self) -> bool {
+        self.get().counts_everything()
+    }
+
     /// The last cycles of the pipeline, oldest first; empty in other models.
     pub fn pipeline(&self) -> Vec<u32> {
         match &self.0 {

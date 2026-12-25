@@ -1,9 +1,11 @@
 import {
   CPU_MODELS,
   ISAS,
+  MAX_REPLAY,
   TRACE_LEVELS,
   type Assembly,
   type Command,
+  type ExecutionPoint,
   type LabReply,
   type MemoryWindow,
   type Result,
@@ -27,6 +29,10 @@ const STOPS: (StopReason | null)[] = [null, 'breakpoint', 'halted', 'faulted'];
 const STATUS_WORD = 10;
 const INSTRUCTION_WORD = 14;
 const DECODED_WORD = 15;
+const PHASE_WORD = 13;
+const CYCLES_WORD = 16;
+/** End of a replay that is recorded, so that there is something to show. */
+const REPLAY_TAIL = 256;
 /** Position of the first instruction word in the encoded cycles, and distance
  * to the next ones. */
 const CYCLE_WORDS = 23;
@@ -49,7 +55,7 @@ export class Engine {
   /** Survives a change of machine. */
   private trace = TRACE_LEVELS.indexOf('full');
   private running = false;
-  private lab: Wasm.LogicLab | Wasm.CmosLab | null = null;
+  private readonly labs: { logic?: Wasm.LogicLab; cmos?: Wasm.CmosLab } = {};
   private stop: StopReason = 'paused';
   /** Invalidates timers scheduled by previous runs. */
   private generation = 0;
@@ -96,7 +102,7 @@ export class Engine {
       case 'openLab':
         return this.openLab(command.lab, command.circuit);
       case 'setLabInput': {
-        const lab = this.lab;
+        const lab = this.labs[command.lab];
         if (!lab) throw new Error('No hay ningún circuito abierto');
         const trace = lab.setInput(command.input, command.high);
         return { description: null, trace, charge: 'charge' in lab ? lab.charge() : 0 };
@@ -151,6 +157,14 @@ export class Engine {
       case 'setBreakpoints':
         this.required().setBreakpoints(Uint32Array.from(command.addresses));
         return null;
+      case 'fingerprint':
+        return this.fingerprint(this.required());
+      case 'replay': {
+        const replayed = this.replay(this.required(), command.point);
+        this.halt('paused');
+        this.update();
+        return { replayed };
+      }
       case 'watchMemory': {
         const { address, length } = command.window;
         this.window = {
@@ -165,11 +179,41 @@ export class Engine {
   }
 
   private openLab(kind: string, id: string): LabReply {
-    const lab = kind === 'logic' ? new this.wasm.LogicLab(id) : new this.wasm.CmosLab(id);
-    this.lab?.free();
-    this.lab = lab;
-    const trace = 'levels' in lab ? lab.levels() : lab.sample();
-    return { description: lab.describe(), trace, charge: 0 };
+    if (kind === 'logic') {
+      const lab = new this.wasm.LogicLab(id);
+      this.labs.logic?.free();
+      this.labs.logic = lab;
+      return { description: lab.describe(), trace: lab.levels(), charge: 0 };
+    }
+    const lab = new this.wasm.CmosLab(id);
+    this.labs.cmos?.free();
+    this.labs.cmos = lab;
+    return { description: lab.describe(), trace: lab.sample(), charge: 0 };
+  }
+
+  private fingerprint(machine: Wasm.Simulator): ExecutionPoint {
+    const state = machine.state();
+    const cycles = state[CYCLES_WORD + 1]! * 2 ** 32 + state[CYCLES_WORD]!;
+    return { cycles, phase: state[PHASE_WORD]!, hash: machine.stateHash() };
+  }
+
+  /** The machine is deterministic, so repeating the same cycles gives the same
+   * state. It is checked: otherwise the program is left at its start. */
+  private replay(machine: Wasm.Simulator, { cycles, phase, hash }: ExecutionPoint): boolean {
+    if (!Number.isInteger(cycles) || cycles < 0 || cycles > MAX_REPLAY || ![0, 1, 2].includes(phase)) {
+      throw new Error('Punto de ejecución no válido');
+    }
+    machine.setBreakpoints(new Uint32Array());
+    machine.reset();
+    const tail = Math.min(cycles, REPLAY_TAIL);
+    machine.setTraceLevel(Math.min(this.trace, TRACE_LEVELS.indexOf('summary')));
+    machine.run(cycles - tail);
+    machine.setTraceLevel(this.trace);
+    machine.run(tail);
+    for (let i = 0; i < phase; i++) machine.stepPhase();
+    if (machine.stateHash() === hash) return true;
+    machine.reset();
+    return false;
   }
 
   private required(): Wasm.Simulator {
@@ -258,6 +302,7 @@ export class Engine {
       state,
       events: machine.events(EVENT_LIMIT),
       counts: machine.eventCounts(),
+      countsEverything: machine.countsEverything(),
       memory: { address, bytes: machine.readMemory(address, length) },
       instruction: state[DECODED_WORD]
         ? (this.wasm.disassemble(this.isa, state[INSTRUCTION_WORD]!) ?? null)

@@ -239,6 +239,7 @@ export class Stage {
   private opened = false;
   private completed = false;
   private disposed = false;
+  private hidden = false;
   /** Programs that have already been asked for their uniforms. */
   private readonly known = new WeakSet<object>();
   private flight: { from: Pose; to: Pose; start: number; end: () => void } | null = null;
@@ -343,6 +344,21 @@ export class Stage {
     if (running === this.running) return;
     this.running = running;
     this.request();
+  }
+
+  /** Out of the page nothing is drawn, but everything stays ready. */
+  setHidden(hidden: boolean): void {
+    this.hidden = hidden;
+    if (hidden) {
+      this.cancel();
+      cancelAnimationFrame(this.frame);
+      clearTimeout(this.pause);
+      this.frame = 0;
+      this.streaming = false;
+    } else {
+      this.fit();
+      this.restart();
+    }
   }
 
   /** The data changed, but not the point of view. */
@@ -561,6 +577,7 @@ export class Stage {
   }
 
   private request(): void {
+    if (this.hidden) return;
     this.frame ||= requestAnimationFrame(this.draw);
   }
 

@@ -721,50 +721,52 @@ impl Pipeline {
     /// Discards the instructions from Fetch to `last` and continues at `target`,
     /// because of the instruction in `cause`.
     fn flush(&mut self, last: Stage, target: u32, cause: Stage) {
-        let at = At {
-            stage: last,
-            ..self.at(cause)
-        };
-        let mut count = 0;
-        let mut oldest = self.next_id;
-        match self.activity(Stage::Fetch) {
-            Activity::Empty => {}
-            // Nothing was being read, but its address is abandoned.
-            Activity::Stalled(StallCause::Bus) => self.next_id = self.next_id.wrapping_add(1),
-            _ => {
-                self.mark(Stage::Fetch, Activity::Flushed);
-                self.next_id = self.next_id.wrapping_add(1);
-                count += 1;
-            }
-        }
-        if last as usize >= Stage::Decode as usize
-            && let Some(slot) = self.decode.take()
-        {
-            oldest = slot.id;
-            self.mark(Stage::Decode, Activity::Flushed);
-            count += 1;
-        }
-        if last as usize >= Stage::Execute as usize
-            && let Some(slot) = self.execute.take()
-        {
-            oldest = slot.id;
-            self.mark(Stage::Execute, Activity::Flushed);
-            count += 1;
-        }
+        let at = self.at(cause);
+        // From the oldest to the youngest.
+        let mut discarded = [None; 4];
         if last == Stage::Memory {
             self.common.abandon(Stage::Memory);
-            if let Some(slot) = self.memory.take() {
-                oldest = slot.id;
-                self.mark(Stage::Memory, Activity::Flushed);
-                count += 1;
+            discarded[0] = self.memory.take().map(|slot| (Stage::Memory, slot.id));
+        }
+        if last as usize >= Stage::Execute as usize {
+            discarded[1] = self.execute.take().map(|slot| (Stage::Execute, slot.id));
+        }
+        if last as usize >= Stage::Decode as usize {
+            discarded[2] = self.decode.take().map(|slot| (Stage::Decode, slot.id));
+        }
+        let fetching = self.activity(Stage::Fetch);
+        if fetching != Activity::Empty {
+            // While waiting for the bus nothing was being read, but its address
+            // is abandoned.
+            if fetching != Activity::Stalled(StallCause::Bus) {
+                discarded[3] = Some((Stage::Fetch, self.next_id));
             }
+            self.next_id = self.next_id.wrapping_add(1);
         }
         self.common.abandon(Stage::Fetch);
-        if count > 0 {
-            self.stats.flushed += u64::from(count);
+        // Those discarded before leave holes in the numbers.
+        let mut run: Option<(u32, u32)> = None;
+        for (stage, id) in discarded.into_iter().flatten() {
+            self.mark(stage, Activity::Flushed);
+            self.stats.flushed += 1;
+            run = match run {
+                Some((oldest, count)) if oldest.wrapping_add(count) == id => {
+                    Some((oldest, count + 1))
+                }
+                previous => {
+                    self.report_flushed(at, previous);
+                    Some((id, 1))
+                }
+            };
+        }
+        self.report_flushed(at, run);
+        self.move_pc(at, target);
+    }
+
+    fn report_flushed(&mut self, at: At, run: Option<(u32, u32)>) {
+        if let Some((oldest, count)) = run {
             self.common.emit(at, EventKind::Flushed { count, oldest });
         }
-        self.move_pc(at, target);
     }
 }
 

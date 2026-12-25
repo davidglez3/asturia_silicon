@@ -3,10 +3,11 @@ import { EditorView } from '@codemirror/view';
 
 /** Takes the reader to a line of a file, now or when its editor appears. */
 class Reveal {
-  private shown: { path: string | null; view: EditorView } | null = null;
+  private shown: { path: () => string | null; view: EditorView } | null = null;
   private wanted: { path: string | null; line: number; column: number } | null = null;
 
-  attach(path: string | null, view: EditorView): () => void {
+  /** `path` may change with the name of the file. */
+  attach(path: () => string | null, view: EditorView): () => void {
     this.shown = { path, view };
     this.apply();
     return () => {
@@ -21,7 +22,7 @@ class Reveal {
 
   private apply(): void {
     const { shown, wanted } = this;
-    if (!shown || !wanted || shown.path !== wanted.path) return;
+    if (!shown || !wanted || shown.path() !== wanted.path) return;
     this.wanted = null;
     const { doc } = shown.view.state;
     const { from, to } = doc.line(Math.min(Math.max(1, wanted.line), doc.lines));

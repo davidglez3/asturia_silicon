@@ -1,4 +1,4 @@
-# Protocolo WASM v5
+# Protocolo WASM v6
 
 Implementado en `crates/silicon-wasm/src/encode.rs`, `apps/web/src/workers/` y `apps/web/src/simulator/decode.ts`. Cambiar un formato exige subir la versión, que se comprueba al arrancar.
 
@@ -22,7 +22,9 @@ Cada petición lleva `version`, `id` y un comando; recibe un `reply` o un `error
 | `watchMemory {window}` | Rango de memoria incluido en cada estado, hasta 4 KiB |
 | `type {text}` | Caracteres para la consola, hasta 256 |
 | `openLab {lab, circuit}` | Abre un circuito de puertas o de transistores. Devuelve su descripción y su estado |
-| `setLabInput {input, high}` | Cambia una entrada y devuelve todo lo que ocurre después |
+| `setLabInput {lab, input, high}` | Cambia una entrada y devuelve todo lo que ocurre después. Se conserva un circuito abierto de cada clase |
+| `fingerprint` | Devuelve `{cycles, phase, hash}` del estado actual |
+| `replay {point}` | Reinicia y repite hasta ese punto, sin parar en breakpoints. Devuelve si el hash coincide; si no, deja el programa al principio. Hasta 10 millones de ciclos |
 
 El worker envía por iniciativa propia `ready` y `state`. Un `error` sin `id` es irrecuperable.
 
@@ -89,8 +91,9 @@ Componentes: 0 ninguno, 1 PC, 2 IR, 3 control, 4 registros, 5 flags, 6 ALU, 7 ca
 | 26 registro leído | operando, número, valor |
 | 27 salto resuelto | 1 si se toma, entrada A, entrada B, dirección siguiente. En la ISA V1, la entrada A son los flags |
 | 28 lectura terminada | dirección, valor, bytes |
+| 29 carácter recibido | código, 1 si se acepta o 0 si se pierde |
 
-Cada estado incluye además `counts`: cuántos eventos de cada tipo desde el reinicio.
+Cada estado incluye además `counts`, cuántos eventos de cada tipo desde el reinicio, y `countsEverything`, falso si la traza estuvo apagada mientras ocurría algo.
 
 ## Ciclo del pipeline: 23 palabras `u32`
 

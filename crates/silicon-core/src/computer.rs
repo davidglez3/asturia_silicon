@@ -354,10 +354,13 @@ pub trait Computer {
         if common.status != Status::Running {
             return;
         }
-        let tick = common
-            .devices
-            .as_mut()
-            .and_then(|devices| devices.receive(byte));
+        let Some(devices) = &mut common.devices else {
+            return;
+        };
+        let accepted = devices.can_receive();
+        let tick = devices.receive(byte);
+        let kind = EventKind::CharacterReceived { byte, accepted };
+        common.emit(At::nobody(stage), kind);
         if let Some(tick) = tick {
             common.report(stage, tick);
         }
@@ -402,6 +405,11 @@ pub trait Computer {
     /// happened with the level [`TraceLevel::Off`].
     fn event_counts(&self) -> &[u64; KINDS] {
         self.common().trace.counts()
+    }
+
+    /// Whether [`Computer::event_counts`] includes everything since reset.
+    fn counts_everything(&self) -> bool {
+        self.common().trace.is_complete()
     }
 
     /// The last `limit` events, oldest first.

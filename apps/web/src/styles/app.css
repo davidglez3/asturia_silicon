@@ -145,6 +145,7 @@ input {
   flex-wrap: wrap;
   align-items: center;
   gap: 6px 28px;
+  min-height: 53px;
   padding: 6px 14px;
   border-bottom: 1px solid var(--line);
   background: var(--panel);
@@ -215,7 +216,72 @@ input {
   color: var(--error);
 }
 
+.body {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+}
+
+/* Workspaces */
+
+.spaces {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  width: 104px;
+  border-right: 1px solid var(--line);
+  background: var(--panel);
+  overflow: auto;
+}
+
+.spaces button {
+  min-height: 44px;
+  padding: 4px 10px;
+  border: 0;
+  border-left: 3px solid transparent;
+  border-radius: 0;
+  background: none;
+  color: var(--dim);
+  font-size: 13px;
+  text-align: left;
+}
+
+.spaces button:hover,
+.spaces button[aria-current] {
+  background: var(--raised);
+  color: var(--text);
+}
+
+.spaces button[aria-current] {
+  border-left-color: var(--copper);
+}
+
+.spaces button:focus-visible {
+  outline-offset: -2px;
+}
+
+.last-time {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+  padding: 6px 14px;
+  border-bottom: 1px solid var(--line);
+  background: var(--raised);
+}
+
+.menu .check {
+  color: var(--text);
+}
+
+.menu .check input {
+  min-height: 0;
+}
+
 .layout {
+  /* In a smaller window the centre does not disappear; the chosen width is kept. */
+  --program: min(var(--program-width), 100% - 346px);
+
   display: grid;
   flex: 1;
   grid-template-columns: minmax(0, 1fr);
@@ -223,15 +289,15 @@ input {
 }
 
 .layout[data-program='true'] {
-  grid-template-columns: var(--program-width, 310px) 6px minmax(0, 1fr);
+  grid-template-columns: var(--program) 6px minmax(0, 1fr);
 }
 
 .layout[data-inspector='true'] {
-  grid-template-columns: minmax(0, 1fr) 280px;
+  grid-template-columns: minmax(0, 1fr) 6px var(--hardware-width);
 }
 
 .layout[data-program='true'][data-inspector='true'] {
-  grid-template-columns: var(--program-width, 310px) 6px minmax(0, 1fr) 280px;
+  grid-template-columns: var(--program) 6px minmax(0, 1fr) 6px var(--hardware-width);
 }
 
 .program,
@@ -245,6 +311,17 @@ input {
 
 .side {
   border-left: 1px solid var(--line);
+}
+
+/* Where a list is what is being studied, it takes the height that there is. */
+.layout[data-space='memory'] .memory .scroll,
+.layout[data-space='processor'] .events .scroll,
+.layout[data-space='debugging'] .events .scroll {
+  max-height: 60vh;
+}
+
+.layout[data-space='programming'] .editor {
+  max-height: none;
 }
 
 .side .panel + .panel {
@@ -281,8 +358,12 @@ input {
   display: flex;
   flex: 0 0 auto;
   flex-direction: column;
-  height: calc(100% - 46px);
+  height: var(--scene-height, calc(100% - 46px));
   min-height: 460px;
+}
+
+.scene[data-sized='true'] {
+  min-height: 260px;
 }
 
 /* First for the keyboard, but drawn under the scene. */
@@ -296,6 +377,10 @@ input {
   padding: 9px 14px;
   border-block: 1px solid var(--line);
   background: var(--panel);
+}
+
+.stage > .controls {
+  order: 0;
 }
 
 .status {
@@ -350,6 +435,12 @@ input {
   cursor: col-resize;
   background: var(--line);
   touch-action: none;
+}
+
+.splitter[data-part='scene'] {
+  flex: none;
+  height: 6px;
+  cursor: row-resize;
 }
 
 .splitter:hover,
@@ -716,11 +807,11 @@ input {
   border-bottom-color: var(--copper);
 }
 
-.settings {
+.menu {
   position: relative;
 }
 
-.settings summary {
+.menu summary {
   padding: 5px 10px;
   border: 1px solid var(--edge);
   border-radius: 4px;
@@ -728,11 +819,11 @@ input {
   cursor: pointer;
 }
 
-.settings summary span {
+.menu summary span {
   color: var(--dim);
 }
 
-.settings > div {
+.menu > div {
   position: absolute;
   top: calc(100% + 6px);
   right: 0;
@@ -746,7 +837,7 @@ input {
   background: var(--panel);
 }
 
-.settings label {
+.menu label {
   justify-content: space-between;
 }
 
@@ -757,6 +848,27 @@ input {
 
 .diagram {
   overflow-x: auto;
+}
+
+/* In a low scene only the drawing moves: what happens is always in sight. */
+.scene[data-sized='true'] .viewport[data-mode='2d'] {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.scene[data-sized='true'] .diagram {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+}
+
+.scene[data-sized='true'] .diagram svg {
+  max-height: max(360px, 100%);
+}
+
+.scene[data-sized='true'] .viewport[data-mode='2d'] .narration {
+  min-height: 1.5em;
 }
 
 .diagram svg {
@@ -869,7 +981,7 @@ input {
   display: grid;
   flex: 1;
   --registers: 230px;
-  grid-template-columns: var(--registers) minmax(480px, 1.4fr) minmax(240px, 1fr);
+  grid-template-columns: var(--columns);
   gap: 1px;
   border-top: 1px solid var(--line);
   background: var(--line);
@@ -1063,7 +1175,7 @@ dialog li {
 
 @container (width < 980px) {
   .data {
-    grid-template-columns: var(--registers) minmax(0, 1fr);
+    grid-template-columns: var(--columns-narrow);
   }
 
   .events {
@@ -1085,13 +1197,40 @@ dialog li {
     display: none;
   }
 
+  .body {
+    flex-direction: column;
+  }
+
+  .spaces {
+    flex-direction: row;
+    width: auto;
+    border: 0;
+    border-bottom: 1px solid var(--line);
+  }
+
+  .spaces button {
+    flex: none;
+    border-left: 0;
+    border-bottom: 3px solid transparent;
+  }
+
+  .spaces button[aria-current] {
+    border-bottom-color: var(--copper);
+  }
+
   .stage {
     order: -1;
     overflow: visible;
   }
 
-  .scene {
+  /* There, writing goes first. */
+  .layout[data-space='programming'] .stage {
+    order: 0;
+  }
+
+  .scene.scene.scene {
     height: auto;
+    min-height: 460px;
   }
 
   .viewport[data-mode='3d'] {
@@ -1139,12 +1278,12 @@ dialog li {
   }
 
   .scales small,
-  .settings summary span,
+  .menu summary span,
   .status dl div:nth-child(2) {
     display: none;
   }
 
-  .settings > div {
+  .menu > div {
     right: auto;
     left: -80px;
   }

@@ -2,6 +2,7 @@ import { Compartment, EditorState, type Extension } from '@codemirror/state';
 import { EditorView } from '@codemirror/view';
 import { useEffect, useRef } from 'react';
 import type { Workspace } from '../project/workspace';
+import { positions } from './positions';
 import { reveal } from './reveal';
 import { setup, States } from './setup';
 
@@ -28,6 +29,7 @@ export function TextEditor({ workspace, path }: { workspace: Workspace; path: st
         extensions: [
           setup(`Contenido de ${path}`, workspace.getState().phase !== 'ready'),
           language.of([]),
+          positions.extension(() => path),
           EditorView.updateListener.of((update) => {
             if (update.docChanged) workspace.edit(path, update.state.doc.toString());
           }),
@@ -43,9 +45,11 @@ export function TextEditor({ workspace, path }: { workspace: Workspace; path: st
         () => undefined,
       );
     }
-    const release = reveal.attach(path, view);
+    const forget = positions.attach(view, () => path);
+    const release = reveal.attach(() => path, view);
     return () => {
       release();
+      forget();
       states.save(path, view.state);
       view.destroy();
     };

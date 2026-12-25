@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type CSSProperties } from 'react';
 import { OnDemand } from '../components/Boundary';
 import { Controls } from '../components/Controls';
 import { CachePanel } from '../components/CachePanel';
@@ -9,13 +9,16 @@ import { Hierarchy } from '../components/Hierarchy';
 import { Inspector } from '../components/Inspector';
 import { MemoryPanel } from '../components/MemoryPanel';
 import { ProgramPanel } from '../components/ProgramPanel';
-import { Splitter } from '../components/Splitter';
+import { sizesOf, Splitter } from '../components/Splitter';
 import { RegistersPanel } from '../components/RegistersPanel';
-import { TopBar, type Scale } from '../components/TopBar';
+import { TopBar } from '../components/TopBar';
 import { Viewport } from '../components/Viewport';
-import type { Detail } from '../rendering/model';
 import type { Workspace } from '../project/workspace';
+import { useRecovery, type Recovery } from '../simulator/recovery';
 import { useSession, type Session } from '../simulator/session';
+import { SpaceNav } from '../spaces/SpaceNav';
+import { isLab, SPACES, useSpaces, type PanelId, type Scale, type Spaces } from '../spaces/spaces';
+import { count } from '../simulator/format';
 
 const logicLab = () => import('../lab/LogicLab');
 const cmosLab = () => import('../lab/CmosLab');
@@ -52,41 +55,69 @@ const JUMPS: Record<Scale, string> = {
   cmos: 'Transistores: más de cien mil veces menores que el chip.',
 };
 
-export function App({ session, workspace }: { session: Session; workspace: Workspace }) {
-  const [scale, setScale] = useState<Scale>('system');
-  /** Last scale of the computer that was asked for: a new object each time. */
-  const [jump, setJump] = useState<{ detail: Detail }>({ detail: 'system' });
-  const lab = scale === 'logic' || scale === 'cmos';
+/** Columns of the data for the panels in sight: registers, memory and events. */
+function columns(panels: PanelId[]): CSSProperties {
+  const has = (panel: PanelId) => panels.includes(panel);
+  const wide = [has('registers') && 'var(--registers)', has('memory') && 'minmax(480px, 1.4fr)', has('events') && 'minmax(240px, 1fr)'].filter(Boolean);
+  const alone = wide.length < 2;
+  return {
+    '--columns': alone ? 'minmax(0, 1fr)' : wide.join(' '),
+    '--columns-narrow': has('registers') && !alone ? 'var(--registers) minmax(0, 1fr)' : 'minmax(0, 1fr)',
+  } as CSSProperties;
+}
+
+/** Offers to go back to where the program was the last time. */
+function LastTime({ recovery }: { recovery: Recovery }) {
+  const { offer, phase } = useRecovery(recovery);
+  if (phase === 'failed') {
+    return <p className="last-time" role="alert">No se ha podido volver a aquel punto: el resultado no coincide. El programa está al principio.</p>;
+  }
+  if (offer === null) return null;
+  return (
+    <div className="last-time" role="status">
+      <p>{phase === 'replaying' ? 'Repitiendo la ejecución…' : `La última vez, este programa quedó en el ciclo ${count(offer)}.`}</p>
+      <button disabled={phase === 'replaying'} onClick={() => void recovery.accept()}>
+        Repetir hasta ahí
+      </button>
+      <button disabled={phase === 'replaying'} onClick={() => recovery.dismiss()}>
+        Descartar
+      </button>
+    </div>
+  );
+}
+
+interface Props {
+  session: Session;
+  workspace: Workspace;
+  spaces: Spaces;
+  recovery: Recovery;
+}
+
+export function App({ session, workspace, spaces, recovery }: Props) {
+  const active = useSpaces(spaces, (state) => state.active);
+  const { scale, panels, sizes } = useSpaces(spaces, (state) => state.spaces[state.active]);
+  const moved = useSpaces(spaces, (state) => state.moved);
+  const lab = isLab(scale) ? scale : null;
+  /** The laboratories already opened go on where they were. */
+  const [labs, setLabs] = useState({ logic: false, cmos: false });
+  if (lab && !labs[lab]) setLabs({ ...labs, [lab]: true });
   useShortcuts(session, !lab);
   const [help, setHelp] = useState(false);
-  const [program, setProgram] = useState(true);
-  const [inspector, setInspector] = useState(false);
   const phase = useSession(session, (state) => state.phase);
   const error = useSession(session, (state) => state.error);
   const cache = useSession(session, (state) => state.config.cache);
+  const has = (panel: PanelId) => panels.includes(panel);
+  const data = has('registers') || has('memory') || has('events') || has('devices') || (has('cache') && cache);
 
   return (
     <div className="app">
       <a className="skip" href="#ejecucion">
         Saltar a los controles
       </a>
-      <TopBar
-        session={session}
-        scale={scale}
-        onScale={(next) => {
-          // Nobody would see the computer advance.
-          if (next === 'logic' || next === 'cmos') void session.pause();
-          else setJump({ detail: next });
-          setScale(next);
-        }}
-        program={program}
-        inspector={inspector}
-        onProgram={() => setProgram(!program)}
-        onInspector={() => setInspector(!inspector)}
-        onHelp={() => setHelp(true)}
-      />
+      <TopBar session={session} spaces={spaces} onHelp={() => setHelp(true)} />
       <div aria-live="polite">
-        {scale !== 'system' && (
+        <p className="sr-only">Espacio: {SPACES[active].name}</p>
+        {moved && scale !== 'system' && (
           <p key={scale} className="jump">
             {JUMPS[scale]}
           </p>
@@ -106,40 +137,60 @@ export function App({ session, workspace }: { session: Session; workspace: Works
           </div>
         )
       )}
-      {lab ? (
-        <main id="ejecucion" tabIndex={-1} className="lab-main">
-          <OnDemand key={scale} load={scale === 'logic' ? logicLab : cmosLab} props={{ session }} />
-        </main>
-      ) : (
-      <main
-        className="layout"
-        data-program={program}
-        data-inspector={inspector}
-        aria-busy={phase === 'loading'}
-      >
-        {program && <ProgramPanel session={session} workspace={workspace} />}
-        {program && <Splitter />}
-        <div className="stage">
-          <div className="scene">
-            <Controls session={session} />
-            <Viewport session={session} jump={jump} detail={scale} onDetail={setScale} onInspect={() => setInspector(true)} />
-          </div>
-          <div className="data">
-            <RegistersPanel session={session} />
-            <MemoryPanel session={session} />
-            <EventsPanel session={session} />
-            <DevicesPanel session={session} />
-            {cache && <CachePanel session={session} />}
-          </div>
-        </div>
-        {inspector && (
-          <aside className="side" aria-label="Hardware">
-            <Hierarchy session={session} />
-            <Inspector session={session} />
-          </aside>
+      <div className="body">
+        <SpaceNav spaces={spaces} />
+        {(['logic', 'cmos'] as const).map(
+          (kind) =>
+            (labs[kind] || lab === kind) && (
+              <main key={kind} id={lab === kind ? 'ejecucion' : undefined} hidden={lab !== kind} tabIndex={-1} className="lab-main">
+                <OnDemand load={kind === 'logic' ? logicLab : cmosLab} props={{ session, spaces }} />
+              </main>
+            ),
         )}
-      </main>
-      )}
+        {!lab && (
+          <main
+            className="layout"
+            data-space={active}
+            data-program={has('program')}
+            data-inspector={has('hardware')}
+            style={sizesOf(sizes) as CSSProperties}
+            aria-busy={phase === 'loading'}
+          >
+            {has('program') && <ProgramPanel session={session} workspace={workspace} />}
+            {has('program') && <Splitter spaces={spaces} part="program" />}
+            <div className="stage">
+              <LastTime recovery={recovery} />
+              {has('scene') ? (
+                <div className="scene" data-sized={sizes.scene !== null}>
+                  <Controls session={session} />
+                  <Viewport key={active} session={session} spaces={spaces} space={active} />
+                </div>
+              ) : (
+                <Controls session={session} />
+              )}
+              {has('scene') && data && <Splitter spaces={spaces} part="scene" />}
+              {data ? (
+                <div className="data" style={columns(panels)}>
+                  {has('registers') && <RegistersPanel session={session} />}
+                  {has('memory') && <MemoryPanel session={session} />}
+                  {has('events') && <EventsPanel session={session} />}
+                  {has('devices') && <DevicesPanel session={session} />}
+                  {has('cache') && cache && <CachePanel session={session} />}
+                </div>
+              ) : (
+                !has('scene') && <p className="panel dim">No hay paneles a la vista. Elige alguno en «Paneles».</p>
+              )}
+            </div>
+            {has('hardware') && <Splitter spaces={spaces} part="hardware" />}
+            {has('hardware') && (
+              <aside className="side" aria-label="Hardware">
+                <Hierarchy session={session} />
+                <Inspector session={session} />
+              </aside>
+            )}
+          </main>
+        )}
+      </div>
       <HelpDialog open={help} onClose={() => setHelp(false)} />
     </div>
   );
