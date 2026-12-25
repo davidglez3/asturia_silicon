@@ -172,3 +172,12 @@ La propuesta original queda **sustituida** por esta:
 - **Alternativas:** una base distinta para cada destino: obliga a compilar y probar cada uno por separado.
 - **Consecuencias:** en Pages no hay `frame-ancestors`, `nosniff`, `Permissions-Policy` ni caché larga, y los workers no heredan la política. Otro alojamiento puede enviar las cabeceras del archivo.
 - **Límite:** si la web llegara a tener rutas propias, la base relativa dejaría de servir.
+
+## ADR-019 — Modelo declarativo de máquina
+
+**Propuesta, 2026-12-25. Pendiente del usuario.** Diseño, ya revisado: [[CONFIGURADOR_HARDWARE]].
+
+- **Contexto:** la configuración son cinco valores sin versión, con sus límites repetidos en tres sitios de la web, y la web puede mostrar una que el motor ha rechazado.
+- **Alternativas:** esquema JSON validado en la web, que separa los límites del motor que los cumple; un documento genérico de componentes y conexiones, que permitiría describir máquinas que el motor no sabe ejecutar.
+- **Decisión propuesta:** catálogo y validador únicos en el motor; documento versionado y cerrado; la web muestra la configuración aplicada que devuelve el motor.
+- **Consecuencias:** cada capacidad nueva empieza por el motor. Conexiones y placa libres quedan fuera hasta que el motor las modele. El protocolo pasa a la versión 7 y el proyecto, a la 2.

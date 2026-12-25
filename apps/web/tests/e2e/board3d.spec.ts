@@ -274,6 +274,67 @@ test('the light does not tremble while the machine runs', async ({ page }) => {
   for (const image of images.slice(1)) expect((await compare(page, images[0]!, image)).largest).toBeLessThanOrEqual(1);
 });
 
+// The letters of Linux and Android are wider than those of Windows: with them,
+// each step changed the size of the drawing, and emptied it for a moment.
+test('neither the size nor the drawing jump with long sentences and wide letters', async ({ page }) => {
+  await page.goto('/');
+  await page.addStyleTag({ content: '* { font-family: Verdana, "DejaVu Sans", sans-serif !important }' });
+  await page.getByLabel('Abrir un ejemplo').selectOption('04-bucle');
+  await finished(page);
+  const host = page.locator('.canvas3d');
+  await host.evaluate((element) => {
+    const seen = { heights: new Set<number>(), sentences: new Set<number>() };
+    Object.assign(window, { seen });
+    const look = () => {
+      seen.heights.add(element.clientHeight);
+      const text = document.querySelector('.narration')!;
+      const range = document.createRange();
+      range.selectNodeContents(text);
+      seen.sentences.add(new Set([...range.getClientRects()].map(({ top }) => Math.round(top))).size);
+      requestAnimationFrame(look);
+    };
+    look();
+  });
+  for (let i = 0; i < 12; i++) {
+    await button(page, 'Ciclo').click();
+    await expect(page.getByTestId('cycles')).toHaveText(String(i + 1));
+    await page.waitForTimeout(100);
+  }
+  const seen = await page.evaluate(() => {
+    const { heights, sentences } = (window as unknown as { seen: { heights: Set<number>; sentences: Set<number> } }).seen;
+    return { heights: heights.size, sentences: Math.max(...sentences) };
+  });
+  // Otherwise nothing would have been proved.
+  expect(seen.sentences).toBeGreaterThan(1);
+  expect(seen.heights).toBe(1);
+});
+
+test('the canvas is never empty while its size changes', async ({ page }) => {
+  await open(page);
+  await finished(page);
+  const empty = await page.locator('.canvas3d').evaluate(async (host) => {
+    const canvas = host.querySelector('canvas')!;
+    const context = new OffscreenCanvas(4, 4).getContext('2d', { willReadFrequently: true })!;
+    let count = 0;
+    // The size of a canvas empties it: whoever changes it has to draw at once.
+    const observer = new MutationObserver(() => {
+      context.clearRect(0, 0, 4, 4);
+      context.drawImage(canvas, 0, 0, 4, 4);
+      if (context.getImageData(0, 0, 4, 4).data.every((value, i) => i % 4 !== 3 || value === 0)) count++;
+    });
+    observer.observe(canvas, { attributes: true, attributeFilter: ['width', 'height'] });
+    const sizes = new Set<number>();
+    for (let i = 0; i < 12; i++) {
+      host.parentElement!.style.maxHeight = `${300 + (i % 2) * 60}px`;
+      await new Promise((done) => setTimeout(done, 400));
+      sizes.add(canvas.height);
+    }
+    return { count, sizes: sizes.size };
+  });
+  expect(empty.sizes).toBeGreaterThan(1);
+  expect(empty.count).toBe(0);
+});
+
 test('the rows of registers are never named wrongly', async ({ page }) => {
   for (const size of [{ width: 820, height: 1180 }, { width: 1366, height: 768 }]) {
     await page.setViewportSize(size);

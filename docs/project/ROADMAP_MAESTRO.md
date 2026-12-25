@@ -166,6 +166,8 @@ Comparador, laboratorios y observación de Linux tendrán la suya al llegar a su
 
 ## 6. Siguiente entregable propuesto: modelo de máquina, versión 1
 
+**Sustituido el 2026-12-25 por [[CONFIGURADOR_HARDWARE]]**, que añade la caché configurable a petición del usuario. Se conserva la propuesta original.
+
 **Alcance:** describir, validar y guardar las máquinas que el motor **ya** sabe ejecutar. Ninguna capacidad nueva.
 
 1. ADR-019 y formato JSON versionado: identificador, nombre, arquitectura, procesador, memoria, cachés, periféricos y conexiones.

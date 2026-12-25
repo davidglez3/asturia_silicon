@@ -16,6 +16,7 @@ Son opcionales. Hay dos iguales, una para las instrucciones y otra para los dato
 
 - La RAM siempre está al día. Un `STORE` también actualiza la caché de instrucciones, de modo que el código que se modifica a sí mismo da el mismo resultado.
 - El recuento de aciertos y fallos solo incluye lecturas terminadas; las que descarta un salto no cuentan.
+- Mientras se trae una línea, cualquier escritura en la RAM obliga a empezarla de nuevo, aunque sea de otra dirección. Ocurre en el pipeline; ver C-1 en [[CAPACIDADES_SIMULADOR]].
 - Con caché, el tamaño de la RAM debe ser múltiplo de 16.
 - Sin espera de la RAM, la caché puede costar ciclos: traer una línea entera no compensa si solo se usa una palabra.
 

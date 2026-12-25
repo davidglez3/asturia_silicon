@@ -250,6 +250,9 @@ export class Stage {
   private completed = false;
   private disposed = false;
   private hidden = false;
+  private resized = false;
+  /** The shadows are those of the still light and of what is shown. */
+  private shaded = false;
   /** Programs that have already been asked for their uniforms. */
   private readonly known = new WeakSet<object>();
   private flight: { from: Pose; to: Pose; start: number; end: () => void } | null = null;
@@ -348,13 +351,19 @@ export class Stage {
   fit(): void {
     const { clientWidth: width, clientHeight: height } = this.host;
     if (width === 0 || height === 0) return;
-    this.renderer.setSize(width, height);
-    const { width: w, height: h } = this.renderer.getDrawingBufferSize(new Vector2());
-    this.image.setSize(w, h);
-    this.average.setSize(w, h);
+    this.resized = true;
     this.camera.aspect = width / height;
     this.camera.updateProjectionMatrix();
     this.onCamera();
+  }
+
+  /** Together with the next image: changing the size empties the canvas. */
+  private applySize(): void {
+    this.resized = false;
+    this.renderer.setSize(this.host.clientWidth, this.host.clientHeight);
+    const { width, height } = this.renderer.getDrawingBufferSize(new Vector2());
+    this.image.setSize(width, height);
+    this.average.setSize(width, height);
   }
 
   /** While the machine runs the light stays still, and the image is refined
@@ -394,6 +403,11 @@ export class Stage {
 
   /** Something appeared or disappeared: the average is no longer valid. */
   restart(): void {
+    this.shaded = false;
+    this.again();
+  }
+
+  private again(): void {
     this.count = 0;
     this.eager = true;
     this.settled = 0;
@@ -491,7 +505,7 @@ export class Stage {
 
   /** Something was added: only the shadows depend on it. */
   added(): void {
-    this.renderer.shadowMap.needsUpdate = true;
+    this.shaded = false;
     if (this.opened) this.restart();
   }
 
@@ -622,7 +636,7 @@ export class Stage {
       this.camera.updateProjectionMatrix();
     }
     this.options.camera();
-    this.restart();
+    this.again();
   };
 
   /** Arrows turn the view and the signs change the distance. */
@@ -686,7 +700,9 @@ export class Stage {
     aim(this.dome, first ? new Vector3(0.25, 1, 0.35) : new Vector3(flat * Math.cos(d * 2 * Math.PI), height, flat * Math.sin(d * 2 * Math.PI)));
     this.dome.intensity = mood.dome;
     this.dome.shadow.radius = first ? 9 : 2;
-    this.renderer.shadowMap.needsUpdate = true;
+    // From the point of view of the light nothing changes when the camera moves.
+    this.renderer.shadowMap.needsUpdate = !first || !this.shaded;
+    this.shaded = first;
   }
 
   /** Asking for images faster than they are drawn would block the page. */
@@ -731,6 +747,7 @@ export class Stage {
       // Inertia; its changes ask for the next drawing.
       this.controls.update();
     }
+    if (this.resized) this.applySize();
     const moving = this.options.animate(now);
     if (moving) this.invalidate();
     this.eager = moving;

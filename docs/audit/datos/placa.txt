@@ -1,0 +1,11 @@
+ANTES (033d6c2, publicado)
+Medianas de 5 rondas alternadas. Tiempos en ms desde la navegación, servidor local. «móvil»: solo el tamaño de pantalla, en este mismo equipo.
+tarjeta      listo 383 · base 1455 · placa 2612 · todo 3309 · acabada 3309 · fps 111.2 · draws 264 · triangles 1809582 · textures 24 · buffers 56.0 · heap 11.5
+móvil        listo 670 · base 1417 · placa 2455 · todo 3007 · acabada 3007 · fps 123.5 · draws 264 · triangles 1809582 · textures 24 · buffers 56.0 · heap 11.5
+sin tarjeta  listo 787 · base 1920 · placa 3579 · todo 7765 · acabada 9482 · fps 2.5 · draws 264 · triangles 1809582 · textures 24 · buffers 56.0 · heap 11.1
+
+DESPUÉS (local)
+Medianas de 5 rondas alternadas. Tiempos en ms desde la navegación, servidor local. «móvil»: solo el tamaño de pantalla, en este mismo equipo.
+tarjeta      listo 371 · base 1408 · placa 2521 · todo 3192 · acabada 3192 · fps 164.8 · draws 106 · triangles 609980 · textures 26 · buffers 56.0 · heap 11.5
+móvil        listo 375 · base 1369 · placa 2428 · todo 2989 · acabada 2989 · fps 188.7 · draws 106 · triangles 609595 · textures 26 · buffers 56.0 · heap 11.4
+sin tarjeta  listo 729 · base 1989 · placa 3652 · todo 8031 · acabada 9646 · fps 3.3 · draws 126 · triangles 757286 · textures 26 · buffers 56.0 · heap 11.1
