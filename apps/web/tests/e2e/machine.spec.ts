@@ -161,8 +161,11 @@ for (const [name, width, height] of [['desktop', 1440, 900], ['phone', 390, 844]
       await text.focus();
       await page.keyboard.press('Enter');
     }
+    // Other systems have wider letters.
+    const spacing = await page.addStyleTag({ content: 'dialog * { letter-spacing: 0.08em }' });
     const wide = await dialog.evaluate((item) => [item, ...item.querySelectorAll('*')].filter((part) => part.scrollWidth > part.clientWidth + 1 && getComputedStyle(part).display !== 'inline').map((part) => part.className || part.tagName));
     expect(wide).toEqual([]);
+    await spacing.evaluate((style) => (style as Element).remove());
     const { violations } = await new AxeBuilder({ page }).include('dialog.machine').analyze();
     expect(violations.map(({ id, nodes }) => `${id}: ${nodes[0]?.html}`)).toEqual([]);
     await info.attach('machine', { body: await page.screenshot(), contentType: 'image/png' });
