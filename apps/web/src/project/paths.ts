@@ -4,7 +4,7 @@ export const MAX_PATH = 240;
 export const MAX_SEGMENT = 80;
 export const MAX_DEPTH = 16;
 
-const RESERVED = /^(con|prn|aux|nul|com[0-9¹²³]|lpt[0-9¹²³])(\..*)?$/i;
+const RESERVED = /^(con|prn|aux|nul|com[0-9¹²³]|lpt[0-9¹²³]|conin\$|conout\$)(\..*)?$/i;
 // oxlint-disable-next-line no-control-regex
 const FORBIDDEN = /[\x00-\x1f\x7f<>:"|?*\\]/;
 
@@ -33,4 +33,7 @@ export function pathError(path: string): string | null {
 export const parentOf = (path: string): string => path.slice(0, Math.max(0, path.lastIndexOf('/')));
 
 /** Collision key: two paths that differ only in case or Unicode form are the same file. */
-export const keyOf = (path: string): string => path.normalize('NFC').toLowerCase();
+export const keyOf = (path: string): string => path.normalize('NFC').toLowerCase().replaceAll('ς', 'σ');
+
+/** A name that is only shown, without what could deceive. */
+export const cleanName = (name: string): string => name.replace(new RegExp(`${DECEPTIVE.source}|\\p{Cc}`, 'gu'), '').trim();

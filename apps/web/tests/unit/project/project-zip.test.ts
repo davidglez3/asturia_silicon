@@ -5,7 +5,6 @@ import { exportProject, LIMITS, readProject } from '../../../src/project/project
 import { INITIAL, newIdentity, toDocument } from '../../../src/simulator/machine';
 import { CACHED } from '../wasm';
 import { MemoryVfs } from '../../../src/project/vfs-memory';
-import { contentsOf } from '../../../src/project/vfs';
 
 const EMPTY_SHA = 'e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855';
 
@@ -54,7 +53,7 @@ describe('.astur-silicon', () => {
       config: { ...INITIAL, isa: 'rv32i' as const, caches: { instruction: null, data: { bytes: 64, lineBytes: 8, ways: 4 } } },
       identity: { id: 'una', name: 'Rápida', description: 'Con vías' },
     };
-    const { name, machine: read, notes, ...contents } = await readProject(await exportProject(await contentsOf(source), 'demo', machine));
+    const { name, machine: read, notes, ...contents } = await readProject(await exportProject(await source.contents(), 'demo', machine));
     await target.replaceAll(contents);
     expect({ name, machine: read, notes }).toEqual({ name: 'demo', machine, notes: [] });
     expect((await target.list()).map((e) => e.path)).toEqual(['programs', 'programs/a.asm', 'vacía']);
@@ -64,7 +63,7 @@ describe('.astur-silicon', () => {
   it('round-trips highly repetitive content without tripping its own limits', async () => {
     const source = new MemoryVfs();
     await source.write('zeros', new Uint8Array(2 * 1024 * 1024));
-    const { files } = await readProject(await exportProject(await contentsOf(source), 'z'));
+    const { files } = await readProject(await exportProject(await source.contents(), 'z'));
     expect(files[0]?.data.length).toBe(2 * 1024 * 1024);
   });
 
@@ -75,6 +74,7 @@ describe('.astur-silicon', () => {
     ['C:/evil', /absoluta/],
     ['files\\..\\evil', /no permitido/],
     ['files/CON', /reservado/],
+    ['files/CONIN$', /reservado/],
     ['files/aux.txt', /reservado/],
   ])('rejects the ZIP entry %s', async (name, message) => {
     await rejects(zip({ 'manifest.json': manifest(), [name]: strToU8('x') }), message);
@@ -101,7 +101,7 @@ describe('.astur-silicon', () => {
     await rejects(zip({ 'files/big': new Uint8Array(LIMITS.file + 1) }), /demasiado grande|bomba/);
     await rejects(random(LIMITS.archive + 1), /El archivo es demasiado grande/);
     const many: Zippable = {};
-    for (let i = 0; i <= LIMITS.entries; i++) many[`files/${i}`] = new Uint8Array();
+    for (let i = 0; i <= LIMITS.entries + 1; i++) many[`files/${i}`] = new Uint8Array();
     await rejects(zip(many), /Demasiadas entradas/);
     // Five files under the per-file limit whose sum exceeds the total.
     const half = random(64 * 1024);
@@ -178,6 +178,31 @@ describe('.astur-silicon', () => {
     await rejects(zip({ 'manifest.json': manifest({ machine: document }) }), /mal formado/);
   });
 
+  // It compresses 20 MiB: a busy computer needs more than the usual time.
+  it('exports whatever the project accepts', { timeout: 30_000 }, async () => {
+    const files = Array.from({ length: LIMITS.entries }, (_, i) => ({ path: `${i}.md`, data: new Uint8Array() }));
+    expect((await readProject(await exportProject({ directories: [], files }, 'Lleno'))).files).toHaveLength(LIMITS.entries);
+    // What does not compress needs as much room as it has.
+    const data = new Uint8Array(4 * 1024 * 1024);
+    for (let i = 0; i < data.length; i += 65536) crypto.getRandomValues(data.subarray(i, i + 65536));
+    const big = Array.from({ length: 5 }, (_, i) => ({ path: `${i}.bin`, data }));
+    expect((await readProject(await exportProject({ directories: [], files: big }, 'Grande'))).files).toHaveLength(5);
+  });
+
+  it('exports many files with long paths', async () => {
+    const LONG = `${'a'.repeat(60)}/${'b'.repeat(60)}/${'c'.repeat(60)}`;
+    const files = Array.from({ length: LIMITS.entries - 3 }, (_, i) => ({ path: `${LONG}/${i}.md`, data: new Uint8Array() }));
+    const directories = [LONG.slice(0, 60), LONG.slice(0, 121), LONG];
+    expect((await readProject(await exportProject({ directories, files }, 'Largo'))).files).toHaveLength(files.length);
+  });
+
+  it('counts the folders of the archive, and cleans the name of the project', async () => {
+    const folders: Zippable = {};
+    for (let i = 0; i <= LIMITS.entries + 1; i++) folders[`${i}/`] = new Uint8Array();
+    await rejects(zip(folders), /Demasiadas entradas/);
+    await expect(readProject(zip({ 'manifest.json': manifest({ name: 'a\u202eb\u200b\u0000' }) }))).resolves.toMatchObject({ name: 'ab' });
+  });
+
   it('rejects a huge manifest and deceptive names', async () => {
     const padded = strToU8(new TextDecoder().decode(manifest()) + ' '.repeat(LIMITS.manifest));
     await rejects(zip({ 'manifest.json': padded }), /Manifiesto demasiado grande/);
@@ -191,7 +216,7 @@ describe('.astur-silicon', () => {
     const fs = new MemoryVfs();
     await fs.mkdir('d');
     await fs.write('d/a.asm', strToU8('MOV R1, #1\nHALT\n'.repeat(20)));
-    const whole = await exportProject(await contentsOf(fs), 'p');
+    const whole = await exportProject(await fs.contents(), 'p');
     let seed = 1;
     const below = (n: number) => (seed = (seed * 48271) % 2147483647) % n;
     let rejected = 0;

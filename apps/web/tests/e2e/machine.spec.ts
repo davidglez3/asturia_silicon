@@ -46,7 +46,7 @@ test('two ways avoid that two addresses expel each other', async ({ page }) => {
   await expect(data).toContainText('4 conjuntos de 2 vías');
   await applyMachine(dialog);
   await run(page);
-  await expect(caption(page, 'Datos')).toContainText('18 aciertos, 2 fallos (90 %)');
+  await expect(caption(page, 'Datos')).toContainText('18 aciertos, 2 fallos (90 % de aciertos, derivado)');
   await expect(caption(page, 'Datos')).toContainText('4 conjuntos de 2 vías');
 });
 
@@ -185,3 +185,80 @@ for (const [name, width, height] of [['desktop', 1440, 900], ['phone', 390, 844]
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
   });
 }
+
+for (const [width, height] of [[320, 568], [390, 844], [844, 390]] as const) {
+  test(`what has the focus is never under the footer: ${width}x${height}`, async ({ page }) => {
+    await page.setViewportSize({ width, height });
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBe(0);
+    const dialog = await openMachine(page);
+    for (const cache of await dialog.getByLabel('Instalada').all()) await cache.check();
+    for (const summary of await dialog.getByText(/^Avanzado|^Lo que no/).all()) await summary.click();
+    await dialog.getByRole('button', { name: 'Cancelar' }).focus();
+    let seen = 0;
+    for (;;) {
+      await page.keyboard.press('Tab');
+      const place = await page.evaluate(() => {
+        const footer = document.querySelector('.machine-form footer')!;
+        const item = document.activeElement!;
+        if (footer.contains(item)) return null;
+        const isOver = getComputedStyle(footer).position === 'sticky';
+        return { name: item.id || item.tagName, hidden: isOver && item.getBoundingClientRect().bottom > footer.getBoundingClientRect().top + 1 };
+      });
+      if (!place) break;
+      expect(place).toEqual({ name: place.name, hidden: false });
+      seen++;
+    }
+    expect(seen).toBeGreaterThan(12);
+  });
+}
+
+test('the focus goes to the setting that has been corrected', async ({ page }) => {
+  const dialog = await openMachine(page);
+  const data = dialog.getByRole('group', { name: 'Caché de datos' });
+  await data.getByLabel('Instalada').check();
+  await data.getByText('Avanzado').click();
+  await data.getByLabel('Línea').selectOption('64');
+  await data.getByLabel('Vías').selectOption('4');
+  await data.getByRole('button', { name: 'Poner 256 bytes' }).press('Enter');
+  await expect(data.getByLabel('Tamaño')).toBeFocused();
+});
+
+test('a program replaced by an example can be recovered', async ({ page }) => {
+  const code = page.getByRole('textbox', { name: 'Código ensamblador' });
+  await code.fill('; el mío\nMOV R1, #7\nHALT');
+  await page.getByLabel('Abrir un ejemplo').selectOption('02-resta');
+  await code.press('End');
+  await page.keyboard.type(' ');
+  await expect(page.locator('.banner.notice')).toContainText('«Programas anteriores»');
+  await page.reload();
+  await expect(page.getByText('Listo para ejecutar')).toBeVisible();
+  await page.getByText('Programas anteriores (1)').click();
+  await page.getByRole('button', { name: /^Recuperar «; el mío»/ }).click();
+  await expect(code).toContainText('MOV R1, #7');
+  await expect(code).toBeFocused();
+  await run(page);
+  await expect(page.getByTestId('r1')).toHaveText('0x00000007');
+  const { violations } = await new AxeBuilder({ page }).analyze();
+  expect(violations.map(({ id, nodes }) => `${id}: ${nodes[0]?.html}`)).toEqual([]);
+});
+
+for (const width of [320, 360]) {
+  test(`the page fits after running, and with little height the dialog can be used: ${width}`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 568 });
+    const excess = () => page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+    await run(page);
+    expect(await excess()).toBe(0);
+    await page.setViewportSize({ width: 667, height: width });
+    const dialog = await openMachine(page);
+    expect(await dialog.locator('footer').evaluate((node) => getComputedStyle(node).position)).toBe('static');
+  });
+}
+
+test('the dialog opens again right after closing it with Escape', async ({ page }) => {
+  for (let i = 0; i < 10; i++) {
+    const dialog = await openMachine(page);
+    await page.keyboard.press('Escape');
+    await expect(dialog).toBeHidden();
+  }
+  await openMachine(page);
+});

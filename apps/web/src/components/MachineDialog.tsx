@@ -82,7 +82,14 @@ function Field({ id, value, notices, onChange }: { id: ParameterId; value: numbe
         <p key={code} className="field-error" role="alert">
           {message}{' '}
           {proposal !== null && (
-            <button type="button" onClick={() => onChange(proposal)}>
+            <button
+              type="button"
+              onClick={() => {
+                onChange(proposal);
+                // This button disappears: the focus must not get lost.
+                document.getElementById(id)?.focus();
+              }}
+            >
               Poner {names ? names[proposal]![1] : write(proposal)}
             </button>
           )}
@@ -128,10 +135,12 @@ function MachineForm({ session, onClose, children }: { session: Session; onClose
   const identity = useSession(session, (state) => state.identity);
   const [draft, setDraft] = useState(config);
   const [names, setNames] = useState<Pick<Identity, 'name' | 'description'>>(identity);
-  const [notices, setNotices] = useState<Notice[]>([]);
+  const [found, setNotices] = useState<Notice[]>([]);
   const [failure, setFailure] = useState<string | null>(null);
   const change = (part: Partial<MachineConfig>) => setDraft({ ...draft, ...part });
   const incomplete = Number.isNaN(draft.waitStates);
+  // What was found is about the previous value.
+  const notices = incomplete ? [] : found;
 
   useEffect(() => {
     if (incomplete) return;
@@ -256,7 +265,7 @@ export function MachineDialog({ session, open, onClose }: { session: Session; op
     else dialog.current?.close();
   }, [open]);
   return (
-    <dialog ref={dialog} className="machine" onClose={onClose} aria-labelledby="maquina">
+    <dialog ref={dialog} className="machine" onCancel={onClose} onClose={() => !dialog.current?.open && onClose()} aria-labelledby="maquina">
       {open && (
         <MachineForm session={session} onClose={onClose}>
           <header>

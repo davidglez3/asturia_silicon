@@ -72,7 +72,7 @@ function Lines({ name, cache, events }: { name: string; cache: CacheState | null
       <table>
         <caption>
           {name}: {count(hits)} {hits === 1 ? 'acierto' : 'aciertos'}, {count(misses)} {misses === 1 ? 'fallo' : 'fallos'}
-          {total > 0 && ` (${Math.round((100 * hits) / total)} %)`}
+          {total > 0 && <span title="Derivado: aciertos entre aciertos y fallos">{` (${Math.round((100 * hits) / total)} % de aciertos, derivado)`}</span>}
           <span className="dim">
             {size(lines.length * lineBytes)}, líneas de {size(lineBytes)}, {sets} {sets === 1 ? 'conjunto' : 'conjuntos'} de {ways} {ways === 1 ? 'vía' : 'vías'}
           </span>

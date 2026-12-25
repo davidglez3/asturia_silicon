@@ -3,9 +3,9 @@ import type { Machine } from '../simulator/machine';
 import type { Session, Storage } from '../simulator/session';
 import type { Diagnostic, Isa } from '../workers/protocol';
 import type { ImportedProject } from './import';
-import { keyOf, MAX_SEGMENT, parentOf } from './paths';
+import { cleanName, keyOf, MAX_SEGMENT, parentOf, pathError } from './paths';
 import { exportProject, LIMITS } from './project-zip';
-import { contentsOf, isWithin, type Entry, type ProjectContents, type VirtualFileSystem } from './vfs';
+import { isWithin, VfsError, type Entry, type ProjectContents, type VirtualFileSystem } from './vfs';
 
 export interface Match {
   path: string;
@@ -37,6 +37,8 @@ export interface WorkspaceState {
   error: string | null;
   /** What `undo` would bring back. */
   undoable: string | null;
+  /** What `redo` would do again. */
+  redoable: string | null;
 }
 
 interface Saved {
@@ -52,6 +54,9 @@ const SAVE_MS = 400;
 /** Larger files are kept, but are not text to be written by hand. */
 const MAX_TEXT = 1024 * 1024;
 const MAX_MATCHES = 500;
+const MAX_UNDO = 100;
+/** Of all the copies together, except the last one. */
+const MAX_UNDO_BYTES = 64 * 1024 * 1024;
 
 /** Instruction set of a program, by its extension. Other files are only edited. */
 export function isaOf(path: string): Isa | null {
@@ -91,11 +96,16 @@ function readSaved(text: string | null): Saved {
 
 /** The project before an action, and the paths that the action changed. */
 interface Before {
+  /** Of the action, for the user. */
+  title: string;
+  /** Only the touched paths. */
   contents: ProjectContents;
   name: string;
   imported: boolean;
   breakpoints: Record<string, number[]>;
   touched: Set<string>;
+  /** The touched files as the action left them. */
+  left: Map<string, string>;
   /** Only if the action changed it. */
   machine?: Machine;
 }
@@ -114,19 +124,76 @@ function changedPaths(before: ProjectContents, after: ProjectContents): Set<stri
   return new Set([...old.keys(), ...now.keys()].filter((path) => !same(path)));
 }
 
-/** `now` with the touched paths as they were. The rest is not lost. */
-function revert(now: ProjectContents, { contents, touched }: Before): ProjectContents {
-  const pick = <T,>(present: T[], old: T[], path: (item: T) => string) => [
-    ...present.filter((item) => !touched.has(path(item))),
-    ...old.filter((item) => touched.has(path(item))),
-  ];
-  const files = pick(now.files, contents.files, ({ path }) => path);
-  const directories = new Set(pick(now.directories, contents.directories, (path) => path));
+/** To know whether a file is still what an action left, without a copy of it. */
+function fingerprint(data: Uint8Array): string {
+  let [a, b] = [0xdeadbeef, 0x41c6ce57];
+  for (const byte of data) {
+    a = Math.imul(a ^ byte, 2654435761);
+    b = Math.imul(b ^ byte, 1597334677);
+  }
+  return `${data.length}:${a >>> 0}:${b >>> 0}`;
+}
+
+/** `path` with a mark in its name, cut where needed for it to be valid. */
+function marked(path: string, mark: string, isFolder: boolean): string {
+  const parent = parentOf(path);
+  const name = path.slice(path.lastIndexOf('/') + 1);
+  const dot = isFolder ? -1 : name.lastIndexOf('.');
+  const [stem, end] = dot > 0 ? [name.slice(0, dot), name.slice(dot)] : [name, ''];
+  // By characters: half an emoji is not a name.
+  for (let letters = Array.from(stem); letters.length > 0; letters = letters.slice(0, -1)) {
+    const result = `${parent ? `${parent}/` : ''}${letters.join('')}${mark}${end}`;
+    if (pathError(result) === null) return result;
+  }
+  return `archivo${mark}`;
+}
+
+/** `now` with the touched paths as they were. Nothing written later is lost: a
+ * file with later changes stays with another name, and what comes back takes
+ * another one if its place is taken. */
+function revert(now: ProjectContents, { contents, touched, left }: Before): ProjectContents & { renamed: string[] } {
+  const files = now.files.filter(({ path }) => !touched.has(path));
+  const directories = new Set(now.directories.filter((path) => !touched.has(path)));
+  const old = new Map(contents.files.map(({ path, data }) => [path, data]));
+  const newer = now.files.filter(({ path, data }) => {
+    if (!touched.has(path) || left.get(path) === fingerprint(data)) return false;
+    const before = old.get(path);
+    return !before || !sameBytes(before, data);
+  });
   // Something created later may be in a folder that would disappear.
   for (const path of [...directories, ...files.map((file) => file.path)]) {
     for (let parent = parentOf(path); parent; parent = parentOf(parent)) directories.add(parent);
   }
-  return { directories: [...directories], files };
+  const taken = new Map<string, { path: string; isFolder: boolean }>([...files.map(({ path }) => [keyOf(path), { path, isFolder: false }] as const), ...[...directories].map((path) => [keyOf(path), { path, isFolder: true }] as const)]);
+  const folders = new Map<string, string>([['', '']]);
+  const renamed: string[] = [];
+  const place = (path: string, isFolder: boolean, word = 'recuperado'): string => {
+    const known = isFolder ? folders.get(path) : undefined;
+    if (known !== undefined) return known;
+    const parent = place(parentOf(path), true);
+    const name = path.slice(path.lastIndexOf('/') + 1);
+    const wanted = parent ? `${parent}/${name}` : name;
+    let result = wanted;
+    for (let n = 1; ; n++) {
+      const other = taken.get(keyOf(result));
+      if (isFolder && other?.isFolder) result = other.path;
+      if ((!other || (isFolder && other.isFolder)) && pathError(result) === null) break;
+      result = marked(wanted, ` (${word}${n > 1 ? ` ${n}` : ''})`, isFolder);
+      // Too deep or too long even so: at the top.
+      if (pathError(result) !== null || !result.startsWith(parent)) result = marked(name, ` (${word}${n > 1 ? ` ${n}` : ''})`, isFolder);
+    }
+    if (result !== path && parent === parentOf(path)) renamed.push(`«${path}» → «${result}»`);
+    taken.set(keyOf(result), { path: result, isFolder });
+    if (isFolder) {
+      folders.set(path, result);
+      directories.add(result);
+    }
+    return result;
+  };
+  for (const path of [...contents.directories].sort()) place(path, true);
+  for (const { path, data } of contents.files) files.push({ path: place(path, false), data });
+  for (const { path, data } of newer) files.push({ path: place(path, false, 'más reciente'), data });
+  return { directories: [...directories], files, renamed };
 }
 
 /** The files of the project and what is open. It never runs anything. */
@@ -136,9 +203,15 @@ export class Workspace {
   private fs: VirtualFileSystem | null = null;
   /** Text of the open files, with the changes not stored yet. */
   private readonly texts = new Map<string, string>();
+  /** Put aside and never stored: they cannot take the place of another file. */
+  private readonly fresh = new Set<string>();
   private breakpoints: Record<string, number[]>;
   private timer: ReturnType<typeof setTimeout> | undefined;
-  private before: Before | null = null;
+  /** What can be undone and what can be done again, the last one at the end. */
+  private undos: Before[] = [];
+  private redos: Before[] = [];
+  /** Imports and returns, which have several parts, go one after another. */
+  private big: Promise<unknown> = Promise.resolve();
   /** What changes the files goes one after another. */
   private turn: Promise<unknown> = Promise.resolve();
   /** The latest tab change wins. */
@@ -154,7 +227,7 @@ export class Workspace {
     const { breakpoints, tabs, active, name, imported } = readSaved(this.stored());
     this.breakpoints = breakpoints;
     this.state = {
-      phase: 'loading', name, entries: [], tabs, active, unsaved: [], revision: 0, imported, error: null, undoable: null,
+      phase: 'loading', name, entries: [], tabs, active, unsaved: [], revision: 0, imported, error: null, undoable: null, redoable: null,
     };
   }
 
@@ -183,6 +256,11 @@ export class Workspace {
   /** Text of an open file. */
   textOf(path: string): string {
     return this.texts.get(path) ?? '';
+  }
+
+  /** Whether it can be written: over a text that is not known, it would be lost. */
+  isEditable(path: string): boolean {
+    return this.state.phase === 'ready' && this.texts.has(path);
   }
 
   /** Opens a file, or the loose program with null. */
@@ -224,10 +302,14 @@ export class Workspace {
     const { tabs, active } = this.state;
     const index = tabs.indexOf(path);
     const rest = tabs.filter((tab) => tab !== path);
-    this.set({ tabs: rest });
     if (active === path) await this.activate(rest[Math.min(index, rest.length - 1)] ?? null);
     // Another kind of file does not replace the program: it goes on with no tab.
-    if (this.session.getState().file === path) await this.session.closeDocument();
+    if (this.state.active !== path && this.session.getState().file === path) await this.session.closeDocument();
+    // It may have been written while the next one was being read.
+    if (this.state.unsaved.includes(path)) await this.save();
+    // The next one could not be read, or this one is wanted again.
+    if (this.state.active === path || this.state.unsaved.includes(path)) return;
+    this.set({ tabs: this.state.tabs.filter((tab) => tab !== path) });
     this.texts.delete(path);
     this.remember();
   }
@@ -238,6 +320,10 @@ export class Workspace {
     this.texts.set(path, text);
     const { unsaved } = this.state;
     if (!unsaved.includes(path)) this.set({ unsaved: [...unsaved, path] });
+    this.saveSoon();
+  }
+
+  private saveSoon(): void {
     clearTimeout(this.timer);
     this.timer = setTimeout(() => void this.save(), SAVE_MS);
   }
@@ -252,22 +338,65 @@ export class Workspace {
     const pending = this.state.unsaved;
     if (pending.length === 0) return;
     await this.attempt(async () => {
-      for (const path of pending) {
+      const problems = new Set<string>();
+      for (let path of pending) {
         const text = this.texts.get(path);
-        if (text === undefined) continue;
-        await this.required().write(path, encode(text));
+        if (text === undefined) {
+          // There is nothing to store.
+          this.set({ unsaved: this.state.unsaved.filter((item) => item !== path) });
+          continue;
+        }
+        try {
+          const data = encode(text);
+          if (data.length > MAX_TEXT) throw new Error(`${path} supera 1 MiB`);
+          this.checkSpace(data.length, 0, path);
+          if (this.fresh.has(path)) path = await this.storeFresh(path, data);
+          else await this.required().write(path, data);
+        } catch (error) {
+          // The others can still be saved.
+          problems.add(message(error));
+          continue;
+        }
         // It may have changed while it was being stored.
         if (this.texts.get(path) === text) this.set({ unsaved: this.state.unsaved.filter((item) => item !== path) });
       }
       await this.refresh();
+      if (problems.size > 0) throw new Error([...problems].join('. '));
     });
+  }
+
+  /** Returns the name with which it has been stored. */
+  private async storeFresh(path: string, data: Uint8Array): Promise<string> {
+    for (let n = 1; ; n++) {
+      const to = n === 1 ? path : marked(path, ` ${n}`, false);
+      try {
+        await this.required().create(to, data);
+      } catch (error) {
+        if (error instanceof VfsError && error.code === 'exists') continue;
+        throw error;
+      }
+      this.fresh.delete(path);
+      if (to === path) return path;
+      const moved = (item: string) => (item === path ? to : item);
+      this.texts.set(to, this.texts.get(path)!);
+      this.texts.delete(path);
+      const { tabs, active, unsaved } = this.state;
+      this.opening = true;
+      if (this.session.getState().file === path) this.session.renameDocument(to);
+      this.opening = false;
+      this.set({ tabs: tabs.map(moved), active: active && moved(active), unsaved: unsaved.map(moved) });
+      this.session.addNotice(`«${path}» ya existía: lo que escribías está en «${to}».`);
+      return to;
+    }
   }
 
   create(path: string, text = ''): Promise<boolean> {
     return this.changing(async () => {
+      // The list may be old, if it could not be read after something.
+      await this.refresh();
       this.checkSpace(encode(text).length, 1);
       if (this.state.entries.some((entry) => keyOf(entry.path) === keyOf(path))) throw new Error(`Ya existe: ${path}`);
-      await this.required().write(path, encode(text));
+      await this.required().create(path, encode(text));
       await this.refresh();
       await this.activate(path);
     });
@@ -306,6 +435,10 @@ export class Workspace {
   remove(path: string): Promise<boolean> {
     return this.replacing(`el borrado de ${path}`, async () => {
       await this.required().remove(path);
+    }, 'new', undefined, path).then((done) => {
+      // There may be room now for what could not be stored.
+      if (done && this.state.unsaved.length > 0) this.saveSoon();
+      return done !== null;
     });
   }
 
@@ -331,7 +464,8 @@ export class Workspace {
     if (query === '') return changed;
     await this.replacing('la sustitución en todo el proyecto', async () => {
       const pattern = literal(query, matchCase);
-      const contents = await contentsOf(this.required());
+      const contents = await this.required().contents();
+      const sizes = new Map(contents.files.map(({ path, data }) => [path, data]));
       for (const file of contents.files) {
         const text = decode(file.data);
         // Not as a pattern: `$1` must stay as it is.
@@ -339,6 +473,11 @@ export class Workspace {
         if (result === undefined || result === text) continue;
         file.data = encode(result);
         changed++;
+      }
+      const total = contents.files.reduce((sum, { data }) => sum + data.length, 0);
+      if (total > LIMITS.total || contents.files.some(({ path, data }) => data.length > MAX_TEXT && decode(sizes.get(path)!) !== null)) {
+        changed = 0;
+        throw new Error('El proyecto sería demasiado grande');
       }
       await this.required().replaceAll(contents);
     });
@@ -361,16 +500,35 @@ export class Workspace {
   async exportArchive(): Promise<Uint8Array | null> {
     let archive: Uint8Array | null = null;
     await this.save();
+    // Not what is written from now on, which will be stored.
+    const failed = this.state.error === null ? [] : this.state.unsaved;
     await this.attempt(async () => {
       const { config, identity } = this.session.getState();
-      archive = await exportProject(await contentsOf(this.required()), this.state.name, { config, identity });
+      const contents = await this.required().contents();
+      // The copy has everything, also what the browser could not store.
+      for (const path of this.state.unsaved) {
+        const text = this.texts.get(path);
+        if (text === undefined) continue;
+        const data = encode(text);
+        const file = contents.files.find((item) => item.path === path);
+        if (file && !this.fresh.has(path)) {
+          file.data = data;
+          continue;
+        }
+        const taken = new Set([...contents.directories, ...contents.files.map((item) => item.path)].map(keyOf));
+        let name = path;
+        for (let n = 2; taken.has(keyOf(name)); n++) name = marked(path, ` ${n}`, false);
+        contents.files.push({ path: name, data });
+      }
+      archive = await exportProject(contents, this.state.name, { config, identity });
     });
+    if (archive && failed.length > 0) this.set({ error: `El archivo exportado está completo, pero el navegador no ha podido guardar ${failed.join(', ')}` });
     return archive;
   }
 
   /** Replaces the project with one already validated. Nothing of it is run. */
   adopt(project: ImportedProject): Promise<boolean> {
-    return this.session.together(() => this.replaceWith(project));
+    return this.serial(() => this.replaceWith(project));
   }
 
   private async replaceWith({ name, machine, notes, directories, files }: ImportedProject): Promise<boolean> {
@@ -378,55 +536,69 @@ export class Workspace {
     // must not take the place of this one.
     let error: string | undefined;
     try {
-      error = (await this.session.checkMachine(machine.config, 0)).find(({ severity }) => severity === 'error')?.message;
+      const problem = (await this.session.checkMachine(machine.config, 0)).find(({ severity }) => severity === 'error');
+      if (problem) error = `su máquina no es posible. ${problem.message}`;
     } catch (failure) {
-      error = message(failure);
+      error = `no se ha podido comprobar su máquina. ${message(failure)}`;
     }
     if (error !== undefined) {
-      this.set({ error: `El proyecto no se ha importado, porque su máquina no es posible. ${error}` });
+      this.set({ error: `El proyecto no se ha importado, porque ${error}` });
       return false;
     }
     const { config, identity } = this.session.getState();
-    const done = await this.replacing(`el proyecto «${this.state.name}»`, async () => {
+    const before = await this.replacing(`la importación que sustituyó a «${this.state.name}»`, async () => {
       await this.session.pause();
       await this.required().replaceAll({ directories, files });
       this.set({ name: name || 'Proyecto importado', imported: true, tabs: [], active: null });
       this.breakpoints = {};
     });
-    if (!done) return false;
+    if (!before) return false;
+    before.machine = { config, identity };
     await this.session.closeDocument();
     await this.session.setMachine(machine);
-    if (this.before) this.before.machine = { config, identity };
-    if (notes.length > 0) this.session.tell(notes.join(' '));
+    if (notes.length > 0) this.session.addNotice(notes.join(' '));
     const program = files.find(({ path }) => isaOf(path) === machine.config.isa) ?? files[0];
     if (program) await this.activate(program.path);
     return true;
   }
 
   /** Reverts what the last deletion, replacement or import changed, and nothing
-   * else: an import also changed the machine. It can be undone too. */
+   * else: an import also changed the machine. */
   undo(): Promise<void> {
-    return this.session.together(() => this.goBack());
+    return this.serial(() => this.goTo('undos', 'redos'));
   }
 
-  private async goBack(): Promise<void> {
-    const { before } = this;
+  /** Does again what `undo` reverted. */
+  redo(): Promise<void> {
+    return this.serial(() => this.goTo('redos', 'undos'));
+  }
+
+  private serial<T>(action: () => Promise<T>): Promise<T> {
+    const next = this.big.then(() => this.session.together(action));
+    this.big = next.catch(() => undefined);
+    return next;
+  }
+
+  private async goTo(from: 'undos' | 'redos', to: 'undos' | 'redos'): Promise<void> {
+    const before = this[from].at(-1);
     if (!before) return;
     const { config, identity } = this.session.getState();
-    const done = await this.replacing('la vuelta atrás', async () => {
-      await this.required().replaceAll(revert(await contentsOf(this.required()), before));
+    const now = await this.replacing(before.title, async () => {
+      const { renamed, ...contents } = revert(await this.required().contents(), before);
+      await this.required().replaceAll(contents);
+      if (renamed.length > 0) this.session.addNotice(`Para no perder nada, hay archivos con otro nombre: ${renamed.slice(0, 3).join(', ')}${renamed.length > 3 ? '…' : ''}.`);
       const { name, imported, breakpoints, touched } = before;
       const lines = (from: Record<string, number[]>, old: boolean) => Object.entries(from).filter(([path]) => touched.has(path) === old);
       this.breakpoints = Object.fromEntries([...lines(this.breakpoints, false), ...lines(breakpoints, true)]);
       this.set({ name, imported });
-    });
-    if (!done || !before.machine) return;
+    }, to, before);
+    if (!now || !before.machine) return;
+    now.machine = { config, identity };
     await this.session.setMachine(before.machine);
-    if (this.before) this.before.machine = { config, identity };
   }
 
   setName(name: string): void {
-    this.set({ name: name.trim().slice(0, MAX_SEGMENT) || this.state.name });
+    this.set({ name: cleanName(name).slice(0, MAX_SEGMENT) || this.state.name });
     this.remember();
   }
 
@@ -434,31 +606,111 @@ export class Workspace {
     this.set({ error: null });
   }
 
-  /** Keeps a copy of everything, does it and shows the result. */
-  private replacing(name: string, action: () => Promise<void>): Promise<boolean> {
+  /** Keeps a copy of what changes, does it and shows the result. Returns the
+   * copy, or null if nothing has been done. `done` leaves the other list. */
+  private async replacing(title: string, action: () => Promise<void>, to: 'new' | 'undos' | 'redos' = 'new', done?: Before, removed?: string): Promise<Before | null> {
+    let before: Before | null = null;
     const change = async () => {
-      await this.storeAll();
+      try {
+        await this.storeAll();
+      } catch (error) {
+        // Deleting another file may be what makes room.
+        if (removed === undefined || this.state.unsaved.some((path) => isWithin(path, removed))) throw error;
+      }
       const { name: project, imported } = this.state;
       const breakpoints = { ...this.breakpoints };
-      const contents = await contentsOf(this.required());
+      const contents = await this.required().contents();
       await action();
-      const touched = changedPaths(contents, await contentsOf(this.required()));
-      this.before = { contents, name: project, imported, breakpoints, touched };
-      this.set({ undoable: name });
-      await this.reload(touched);
+      // Already done: whatever fails from here on, it can be undone.
+      const read = await this.required().contents().catch(() => null);
+      const after = read ?? { directories: [], files: [] };
+      const touched = changedPaths(contents, after);
+      const old = { directories: contents.directories.filter((path) => touched.has(path)), files: contents.files.filter(({ path }) => touched.has(path)) };
+      before = { title, contents: old, name: project, imported, breakpoints, touched, left: new Map(after.files.filter(({ path }) => touched.has(path)).map(({ path, data }) => [path, fingerprint(data)])) };
+      if (to === 'new') this.redos = [];
+      this.undos = this.undos.filter((item) => item !== done);
+      this.redos = this.redos.filter((item) => item !== done);
+      this.keep(to === 'redos' ? 'redos' : 'undos', before);
+      await this.reload(before, read, to === 'redos');
     };
-    return this.session.together(() => this.changing(change));
+    await this.session.together(() => this.changing(change));
+    return before;
   }
 
-  /** Some files have changed: if they are open, they are read again. */
-  private async reload(touched: Set<string>): Promise<void> {
-    await this.refresh();
-    const { entries, tabs, active, revision, unsaved } = this.state;
-    const exists = (path: string) => entries.some((entry) => entry.type === 'file' && entry.path === path);
+  /** What was written during an import or a replacement, in files that are now
+   * others, goes to the copy: going back brings it too. */
+  private keepTyped({ contents, touched }: Before): void {
+    const kept = this.typed(touched).filter((path) => {
+      const file = contents.files.find((item) => item.path === path);
+      if (file) file.data = encode(this.texts.get(path)!);
+      return file;
+    });
+    if (kept.length > 0) this.session.addNotice(`Lo que escribías mientras tanto en ${kept.join(', ')} vuelve al pulsar «Deshacer».`);
+  }
+
+  private typed(touched: Set<string>): string[] {
+    return this.state.unsaved.filter((path) => touched.has(path) && this.texts.has(path));
+  }
+
+  /** What was written while something was being undone becomes another file,
+   * still to be stored: any new action empties what can be done again. */
+  private putAside({ contents, touched }: Before, after: ProjectContents | null): string[] {
+    const known = [...this.state.entries, ...contents.files, ...(after?.files ?? [])].map(({ path }) => path);
+    const taken = new Set([...known, ...(after?.directories ?? []), ...this.texts.keys()].map(keyOf));
+    const folders = new Set(['', ...(after?.directories ?? [])]);
+    const word = after ? 'más reciente' : 'sin guardar'; // Not a name that may be there without being known.
+    return this.typed(touched).map((path) => {
+      for (let n = 1; ; n++) {
+        const mark = ` (${word}${n > 1 ? ` ${n}` : ''})`;
+        let name = marked(path, mark, false);
+        if (!folders.has(parentOf(name))) name = marked(path.slice(path.lastIndexOf('/') + 1), mark, false);
+        if (taken.has(keyOf(name))) continue;
+        taken.add(keyOf(name));
+        this.texts.set(name, this.texts.get(path)!);
+        this.fresh.add(name);
+        return name;
+      }
+    });
+  }
+
+  private keep(list: 'undos' | 'redos', before: Before): void {
+    const all = [...this[list], before];
+    const size = ({ contents }: Before) => contents.files.reduce((sum, { data }) => sum + data.length, 0);
+    const kept = all.slice(-MAX_UNDO);
+    while (kept.length > 1 && kept.slice(0, -1).reduce((sum, item) => sum + size(item), 0) > MAX_UNDO_BYTES) kept.shift();
+    if (kept.length < all.length) this.session.addNotice('Los pasos más antiguos ya no se pueden deshacer.');
+    this[list] = kept;
+    this.showUndo();
+  }
+
+  private showUndo(): void {
+    this.set({ undoable: this.undos.at(-1)?.title ?? null, redoable: this.redos.at(-1)?.title ?? null });
+  }
+
+  /** Some files have changed: if they are open, they are read again. `after` is
+   * what there is now, or null if it could not be read. */
+  private async reload(before: Before, after: ProjectContents | null, isUndo: boolean): Promise<void> {
+    const { touched } = before;
+    let failure: unknown;
+    await this.refresh().catch((error: unknown) => (failure = error));
+    // From here to the end of the change nothing is waited for: an editor never
+    // sees a file without its text, and nothing can be written in between.
+    const aside = isUndo ? this.putAside(before, after) : [];
+    if (!isUndo) this.keepTyped(before);
+    if (aside.length > 0) this.session.addNotice(`Lo que escribías mientras tanto está en ${aside.map((name) => `«${name}»`).join(', ')}.`);
     for (const path of touched) this.texts.delete(path);
-    this.set({ tabs: tabs.filter(exists), unsaved: unsaved.filter((path) => !touched.has(path)), revision: revision + 1 });
+    const { active, entries, tabs, revision, unsaved } = this.state;
+    const data = after?.files.find(({ path }) => path === active)?.data;
+    const text = data && decode(data);
+    if (active !== null && touched.has(active) && typeof text === 'string') this.texts.set(active, text);
+    const next = active !== null && this.texts.has(active) ? active : null;
+    const pending = [...unsaved.filter((path) => !touched.has(path)), ...aside];
+    const exists = (path: string) => pending.includes(path) || entries.some((entry) => entry.type === 'file' && entry.path === path);
+    this.set({ tabs: [...tabs, ...aside].filter(exists), active: next, unsaved: pending, revision: revision + 1 });
+    if (aside.length > 0) this.saveSoon();
     if (this.session.getState().file !== null) await this.session.closeDocument();
-    await this.activate(active !== null && exists(active) ? active : null);
+    await this.activate(next);
+    if (failure !== undefined) throw failure;
   }
 
   private async refresh(): Promise<void> {
@@ -467,7 +719,7 @@ export class Workspace {
 
   private async allTexts(): Promise<{ path: string; text: string }[]> {
     const found = [];
-    for (const { path, data } of (await contentsOf(this.required())).files) {
+    for (const { path, data } of (await this.required().contents()).files) {
       const text = this.texts.get(path) ?? decode(data);
       if (text !== null) found.push({ path, text });
     }
@@ -499,10 +751,12 @@ export class Workspace {
   }
 
   /** What cannot be exported later is not accepted now. */
-  private checkSpace(size: number, entries: number): void {
-    const total = this.state.entries.reduce((sum, entry) => sum + entry.size, size);
+  private checkSpace(size: number, entries: number, replaced?: string): void {
+    // What does not grow can always be stored.
+    if (this.state.entries.some((entry) => entry.path === replaced && entry.size >= size)) return;
+    const total = this.state.entries.reduce((sum, entry) => (entry.path === replaced ? sum : sum + entry.size), size);
     if (size > LIMITS.file || total > LIMITS.total) throw new Error('El proyecto sería demasiado grande');
-    if (this.state.entries.length + entries > LIMITS.entries) throw new Error('El proyecto tiene demasiados archivos');
+    if (entries > 0 && this.state.entries.length + entries > LIMITS.entries) throw new Error('El proyecto tiene demasiados archivos');
   }
 
   private required(): VirtualFileSystem {

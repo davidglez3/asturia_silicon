@@ -74,7 +74,7 @@ Terminal, laboratorio de SO, prácticas, evaluación, explicaciones, comparadore
 |---|---|
 | Traza completa más lenta de lo previsto | Niveles seleccionables; medido en [[EVENTS]] |
 | El navegador borra IndexedDB | Exportar. Pedir almacenamiento persistente está pendiente |
-| Proyecto importado hostil | Validación cerrada, worker de 10 s y pruebas. **Falta una revisión de seguridad independiente** |
+| Proyecto importado hostil | Validación cerrada, worker de 10 s y pruebas. Revisión de seguridad independiente hecha el 2026-12-25 |
 | Confundir v86 con el motor | Vistas y rótulos separados, sin estado común |
 | Licencias de la imagen de Linux | No se distribuye hasta resolverlas |
 | Peso de la aplicación | C y Rust se descargan al usarlos; el 3D, aparte |
@@ -104,9 +104,9 @@ flowchart TB
 |---|---|---|---|
 | 1 | Auditoría y plan | — | Hecho |
 | 2 | Contrato de eventos | — | Implementado y revisado ([[REVISION_EVENTOS_V2]]), **sin aceptar**: el coste supera el presupuesto y falta tu visto bueno |
-| 3 | Editor y proyectos | — | Implementado, **sin aceptar**: falta la auditoría de seguridad de importaciones |
+| 3 | Editor y proyectos | — | Implementado, **sin aceptar**: falta tu visto bueno |
 | 3b | Editor: historial de versiones, papelera, recuperar borrados tras recargar y comparar archivos | 3 | Pendiente; no bloquea los espacios de trabajo |
-| 3c | Auditoría de seguridad de importaciones, por alguien que no escribió el código | 3 | Pendiente |
+| 3c | Auditoría de seguridad de importaciones, por alguien que no escribió el código | 3 | Hecha el 2026-12-25; hallazgos en [[CONFIGURADOR_HARDWARE]], sección 15 |
 | 4 | Espacios de trabajo y paneles | 3 | Implementado, **sin aceptar**: falta tu visto bueno |
 | 5 | Terminal | 4 | Órdenes propias del proyecto y del motor; nunca fingirá ser Linux |
 | 6 | Depurador sobre RISC-V | 2, 4 | |

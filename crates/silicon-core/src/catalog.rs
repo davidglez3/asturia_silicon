@@ -101,7 +101,7 @@ const fn of_cache(parameter: Parameter) -> Parameter {
 }
 
 const LINE_EFFECT: &str = "Bytes que se traen en cada fallo. Una línea larga aprovecha los datos vecinos, pero cada fallo tarda más y caben menos líneas.";
-const WAYS_EFFECT: &str = "Líneas distintas en las que puede estar una dirección. Con más vías, dos direcciones que coinciden en el conjunto no se expulsan.";
+const WAYS_EFFECT: &str = "Líneas distintas en las que puede estar una dirección. Con más vías, caben a la vez más direcciones del mismo conjunto.";
 
 /// Every parameter, in the order in which values travel.
 pub const PARAMETERS: [Parameter; COUNT] = [
@@ -153,7 +153,7 @@ pub const PARAMETERS: [Parameter; COUNT] = [
         "bytes",
         Accepted::Numbers(&SIZES),
         128,
-        "Instrucciones que caben sin volver a la RAM. Si un bucle cabe entero, solo falla la primera vuelta.",
+        "Instrucciones que caben sin volver a la RAM. Si un bucle cabe entero, casi siempre falla solo la primera vuelta; en el pipeline, lo que se lee tras un salto puede expulsar una línea.",
     )),
     of_cache(number(
         "caches.instruction.lineBytes",

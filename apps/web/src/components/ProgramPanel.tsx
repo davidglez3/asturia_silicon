@@ -5,6 +5,7 @@ import { useWorkspace, type Workspace } from '../project/workspace';
 import { ProjectPanel } from './ProjectPanel';
 import { EXAMPLES } from '../simulator/examples';
 import { useSession, type Session } from '../simulator/session';
+import { titleOf } from '../simulator/saved';
 import type { Isa } from '../workers/protocol';
 
 const ARCHITECTURES: [Isa, string][] = [
@@ -32,6 +33,27 @@ function Tabs({ workspace }: { workspace: Workspace }) {
         </span>
       ))}
     </nav>
+  );
+}
+
+/** Programs of the user that an example or a file replaced. */
+function Previous({ session }: { session: Session }) {
+  const previous = useSession(session, (state) => state.previous);
+  if (previous.length === 0) return null;
+  return (
+    <details className="project-files">
+      <summary>Programas anteriores ({previous.length})</summary>
+      <ul className="files">
+        {previous.map((program) => (
+          <li key={`${program.date}:${program.isa}`}>
+            <button className="file" title={program.source.slice(0, 400)} onClick={() => void session.recover(program).then(() => document.querySelector<HTMLElement>('.program .cm-content')?.focus())}>
+              Recuperar «{titleOf(program)}» ({program.isa === 'v1' ? 'AsturIA v1' : 'RISC-V'},{' '}
+              {new Date(program.date).toLocaleString('es-ES', { dateStyle: 'short', timeStyle: 'short' })})
+            </button>
+          </li>
+        ))}
+      </ul>
+    </details>
   );
 }
 
@@ -118,6 +140,7 @@ export function ProgramPanel({ session, workspace }: { session: Session; workspa
         <summary>Archivos del proyecto</summary>
         <ProjectPanel workspace={workspace} />
       </details>
+      <Previous session={session} />
       <Tabs workspace={workspace} />
       {text === null ? (
         <Editor key={documentId} session={session} readOnly={file !== null && !writable} />

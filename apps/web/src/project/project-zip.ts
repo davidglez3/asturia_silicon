@@ -1,7 +1,7 @@
 // The `.astur-silicon` format: a ZIP with a versioned manifest and `files/`.
 // An imported archive is untrusted: everything is checked before it is used.
 import { Unzip, UnzipInflate, zipSync, type Zippable } from 'fflate';
-import { keyOf, MAX_SEGMENT, parentOf, pathError } from './paths';
+import { cleanName, keyOf, MAX_SEGMENT, parentOf, pathError } from './paths';
 import { fromOldSettings, INITIAL, newIdentity, readDocument, toDocument, type Machine, type OldSettings } from '../simulator/machine';
 import { ISAS } from '../workers/protocol';
 import type { ProjectContents } from './vfs';
@@ -10,11 +10,14 @@ export const FORMAT = 'astur-silicon';
 export const VERSION = 2;
 
 export const LIMITS = {
-  archive: 10 * 1024 * 1024,
+  /** More than `total`: what does not compress must be exportable too. */
+  archive: 21 * 1024 * 1024,
   file: 5 * 1024 * 1024,
   total: 20 * 1024 * 1024,
+  /** Files and folders. */
   entries: 1000,
-  manifest: 256 * 1024,
+  /** Enough for `entries` with the longest paths. */
+  manifest: 2 * 1024 * 1024,
   /** Highest accepted expansion, applied above `ratioFloor` bytes. */
   ratio: 100,
   ratioFloor: 1024 * 1024,
@@ -105,7 +108,8 @@ function extract(archive: Uint8Array): Map<string, Uint8Array> {
   };
   const unzip = new Unzip((file) => {
     const { name } = file;
-    if (entries.size + open >= LIMITS.entries) reject('Demasiadas entradas');
+    // Folders too; one more, for the manifest.
+    if (keys.size > LIMITS.entries) reject('Demasiadas entradas');
     const isDirectory = name.endsWith('/');
     const error = pathError(isDirectory ? name.slice(0, -1) : name);
     if (error) reject(`Ruta rechazada «${name}»: ${error}`);
@@ -118,7 +122,8 @@ function extract(archive: Uint8Array): Map<string, Uint8Array> {
     file.ondata = (failure, chunk, final) => {
       if (failure) reject(`Entrada dañada: ${name}`);
       size += chunk.length;
-      total += chunk.length;
+      // The manifest has its own limit.
+      if (name !== MANIFEST) total += chunk.length;
       if (name === MANIFEST && size > LIMITS.manifest) reject('Manifiesto demasiado grande');
       if (size > LIMITS.file) reject(`Archivo demasiado grande: ${name}`);
       if (total > LIMITS.total) reject('El proyecto descomprimido es demasiado grande');
@@ -264,5 +269,5 @@ export async function readProject(
     files.push({ path, data });
   }
   if (entries.size !== files.length + 1) throw new ImportError('El ZIP contiene archivos no declarados');
-  return { name: manifest.name, machine, notes, directories: manifest.directories, files };
+  return { name: cleanName(manifest.name), machine, notes, directories: manifest.directories, files };
 }

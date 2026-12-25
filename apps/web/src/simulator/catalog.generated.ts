@@ -56,7 +56,7 @@ export const PARAMETERS = [
     initial: 128,
     optional: true,
     fidelity: 'timing',
-    effect: 'Instrucciones que caben sin volver a la RAM. Si un bucle cabe entero, solo falla la primera vuelta.',
+    effect: 'Instrucciones que caben sin volver a la RAM. Si un bucle cabe entero, casi siempre falla solo la primera vuelta; en el pipeline, lo que se lee tras un salto puede expulsar una línea.',
   },
   {
     id: 'caches.instruction.lineBytes',
@@ -76,7 +76,7 @@ export const PARAMETERS = [
     initial: 1,
     optional: true,
     fidelity: 'timing',
-    effect: 'Líneas distintas en las que puede estar una dirección. Con más vías, dos direcciones que coinciden en el conjunto no se expulsan.',
+    effect: 'Líneas distintas en las que puede estar una dirección. Con más vías, caben a la vez más direcciones del mismo conjunto.',
   },
   {
     id: 'caches.data.bytes',
@@ -106,6 +106,6 @@ export const PARAMETERS = [
     initial: 1,
     optional: true,
     fidelity: 'timing',
-    effect: 'Líneas distintas en las que puede estar una dirección. Con más vías, dos direcciones que coinciden en el conjunto no se expulsan.',
+    effect: 'Líneas distintas en las que puede estar una dirección. Con más vías, caben a la vez más direcciones del mismo conjunto.',
   },
 ] as const;

@@ -8,6 +8,7 @@ export async function readProjectFile(file: File, signal?: AbortSignal): Promise
   // Before reading it: a huge file must not reach the memory.
   if (file.size > LIMITS.archive) throw new ImportError('El archivo es demasiado grande');
   const bytes = new Uint8Array(await file.arrayBuffer());
+  if (signal?.aborted) throw new ImportError('Importación cancelada');
   const worker = new Worker(new URL('./import.worker.ts', import.meta.url), { type: 'module' });
   let timer: ReturnType<typeof setTimeout> | undefined;
   try {

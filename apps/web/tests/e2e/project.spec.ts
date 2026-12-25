@@ -119,7 +119,7 @@ test('exports, deletes, imports and goes back', async ({ page }) => {
   await expect(page.getByText('No se ha ejecutado nada')).toBeVisible();
   await page.waitForTimeout(300);
   await expect(page.getByTestId('cycles')).toHaveText('0');
-  await page.getByRole('button', { name: /^Deshacer el proyecto/ }).click();
+  await page.getByRole('button', { name: /^Deshacer la importación/ }).click();
   await expect(files(page).getByRole('button')).toHaveText(['otro.asm']);
 });
 
@@ -130,7 +130,7 @@ test('rejects hostile projects and keeps the present one', async ({ page }) => {
     [Buffer.from('no es un zip'), /Falta el manifiesto|dañado/],
     [zip({ 'manifest.json': strToU8('{}'), '../fuera.asm': strToU8('x') }), /Ruta rechazada/],
     [zip({ bomba: new Uint8Array(4 * 1024 * 1024) }), /bomba/],
-    [Buffer.alloc(11 * 1024 * 1024), /demasiado grande/],
+    [Buffer.alloc(22 * 1024 * 1024), /demasiado grande/],
   ];
   for (const [buffer, message] of cases) {
     await page.getByLabel('Proyecto que se importa').setInputFiles({ name: 'x.astur-silicon', mimeType: 'application/zip', buffer });
@@ -181,4 +181,65 @@ test('the panel can be resized and everything is accessible', async ({ page }) =
   await expect(splitter).toHaveAttribute('aria-valuenow', '410');
   await page.setViewportSize({ width: 390, height: 844 });
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+});
+
+test('the editor of a text shows it after replacing, going back and doing it again', async ({ page }) => {
+  const notes = page.getByRole('textbox', { name: 'Contenido de n.md' });
+  await create(page, 'n.md', 'gato, y mi trabajo', notes);
+  await page.getByText('Buscar en el proyecto').click();
+  await page.getByLabel('Texto', { exact: true }).fill('gato');
+  await button(page, 'Buscar').click();
+  await page.getByLabel('Sustituir por').fill('perro');
+  await button(page, 'Sustituir en todos').click();
+  await expect(notes).toHaveText('perro, y mi trabajo');
+  await page.getByRole('button', { name: /^Deshacer la sust/ }).click();
+  await expect(notes).toHaveText('gato, y mi trabajo');
+  await page.getByRole('button', { name: /^Rehacer la sust/ }).click();
+  await expect(notes).toHaveText('perro, y mi trabajo');
+  await page.getByRole('button', { name: /^Deshacer la sust/ }).click();
+  await expect(notes).toHaveText('gato, y mi trabajo');
+  // It used to be empty, and one key deleted the file.
+  await notes.click();
+  await page.keyboard.press('Control+End');
+  await page.keyboard.type('Z');
+  await expect(page.getByLabel('sin guardar')).toHaveCount(0);
+  await page.reload();
+  await expect(notes).toHaveText('gato, y mi trabajoZ');
+});
+
+test('the open file is seen after another one with its name comes back', async ({ page }) => {
+  const notes = page.getByRole('textbox', { name: 'Contenido de n.md' });
+  await create(page, 'n.md', 'el primero', notes);
+  await expect(page.getByLabel('sin guardar')).toHaveCount(0);
+  await files(page).getByRole('button', { name: 'n.md' }).click();
+  await button(page, 'Borrar').click();
+  await page.getByRole('group', { name: 'Borrar' }).getByRole('button', { name: 'Borrar' }).click();
+  await create(page, 'n.md', 'el segundo', notes);
+  await expect(page.getByLabel('sin guardar')).toHaveCount(0);
+  await page.getByRole('button', { name: /^Deshacer el borrado/ }).click();
+  await expect(files(page).getByRole('listitem')).toHaveCount(2);
+  await expect(notes).toHaveText('el primero');
+  await files(page).getByRole('button', { name: 'n (más reciente).md' }).click();
+  await expect(page.getByRole('textbox', { name: 'Contenido de n (más reciente).md' })).toHaveText('el segundo');
+});
+
+test('a project with many files does not block the page', async ({ page }) => {
+  const paths = Array.from({ length: 900 }, (_, i) => `f${i}.md`);
+  const data = strToU8('0123456789'.repeat(1000));
+  const sha256 = await page.evaluate(async (bytes) => {
+    const digest = await crypto.subtle.digest('SHA-256', new Uint8Array(bytes));
+    return [...new Uint8Array(digest)].map((byte) => byte.toString(16).padStart(2, '0')).join('');
+  }, [...data]);
+  const manifest = {
+    format: 'astur-silicon', version: 1, name: 'Muchos', architecture: 'v1',
+    configuration: { cpu: 'multicycle', ramSize: 65536, waitStates: 0, cache: false },
+    dependencies: [], resources: [], metadata: {}, directories: [],
+    files: paths.map((path) => ({ path, size: data.length, sha256 })),
+  };
+  const buffer = Buffer.from(zipSync({ 'manifest.json': strToU8(JSON.stringify(manifest)), ...Object.fromEntries(paths.map((path) => [`files/${path}`, [data, { level: 0 }]])) } as Parameters<typeof zipSync>[0]));
+  await page.getByLabel('Proyecto que se importa').setInputFiles({ name: 'muchos.astur-silicon', mimeType: 'application/zip', buffer });
+  await page.getByRole('group', { name: 'Importar' }).getByRole('button', { name: 'Importar' }).click();
+  // It took more than a minute.
+  await expect(page.getByRole('button', { name: /^Deshacer la importación/ })).toBeVisible({ timeout: 10_000 });
+  await expect(files(page).getByRole('listitem')).toHaveCount(900);
 });

@@ -98,6 +98,10 @@
 - La primera versión de la caché era entre un 5 y un 50 % más lenta. Corregida antes de integrarla.
 - Revisión independiente: motor sin fallos; en la web, 1 hallazgo alto, 2 medios y 5 bajos, todos corregidos. Sin segunda revisión.
 
+### Segunda auditoría de la caché
+- `e5b3ccd` publicado y comprobado en la web. El intento anterior, `10d85fa`, no se publicó: una fila del diálogo no cabía con las letras de Linux.
+- Segunda auditoría de la caché: motor sin fallos; en la web, tres pérdidas de trabajo graves, anteriores a este cambio, y nueve hallazgos medios. Corregidos con pruebas: [[CONFIGURADOR_HARDWARE]], sección 15.
+
 ## Pendiente del usuario
 1. ~~Importar el repositorio en Vercel.~~ Sustituido por GitHub Pages: [[INFRAESTRUCTURA]].
 2. Resolver el dominio `asturi.es` y crear `sim.asturi.es`.

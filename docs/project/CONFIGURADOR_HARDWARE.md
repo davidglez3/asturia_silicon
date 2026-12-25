@@ -258,3 +258,49 @@ Entre paréntesis, los cuartiles. Una medición anterior del mismo día dio entr
 - Las correcciones no han tenido una segunda revisión independiente.
 
 **Sin probar:** móviles reales, Firefox, Safari y lectores de pantalla.
+
+## 15. Segunda revisión independiente
+
+Dos revisores nuevos, sobre `e5b3ccd`, sin participar en el desarrollo.
+
+**Motor: ningún fallo de resultado, ciclos, reemplazo ni contadores.**
+- Modelo escrito aparte (RV32I, caché LRU y pipeline ciclo a ciclo): 10.800 ejecuciones, 13,9 millones de ciclos y 714.812 expulsiones, **0 diferencias**. Cubre las 106 geometrías de cada caché.
+- Cinco casos calculados a mano antes de ejecutar: 48, 27, 42, 18 y 30 ciclos, todos iguales.
+- 68.694 máquinas (todas las combinaciones de geometría, procesador y arquitectura): misma huella con cualquier traza y forma de avanzar. Ninguna opción aceptada se ignora.
+- C-1 correcta en los tres casos: otra línea, palabra ya recibida y palabra aún no recibida.
+- Dos textos eran inexactos y se han corregido: el recuento en el pipeline incluye instrucciones descartadas, y un bucle que cabe puede fallar más de una vuelta.
+- De 18 errores introducidos a propósito, 4 no los detectaba ninguna prueba. Ahora sí, los 4.
+
+**Web: las ocho correcciones funcionan, pero había pérdidas de trabajo anteriores a ellas.** Corregidas, con prueba:
+
+| Hallazgo | Ahora |
+|---|---|
+| Editar un ejemplo o abrir un archivo borraba el programa propio | Va a «Programas anteriores» y se conserva al cerrar. Hasta veinte propios y, aparte, diez ejemplos con cambios |
+| Solo se podía deshacer un paso | Deshacer y rehacer hasta 100 pasos o 64 MiB, mientras no se recargue. Avisa al olvidar los más antiguos |
+| Importar 900 archivos bloqueaba el proyecto 65,7 s | La prueba completa tarda 3,5 s |
+| Se perdía lo escrito durante una importación | Vuelve al deshacer |
+| Almacenamiento lleno, sin aviso | Avisa y conserva el texto mientras la página siga abierta |
+| Una máquina guardada por una versión más nueva se sobrescribía | Se conserva hasta elegir otra |
+| Se aceptaban proyectos que luego no se podían exportar | Límites iguales al editar, exportar e importar, y un proyecto que ya los pasa se puede seguir guardando y reduciendo |
+| Un archivo que no se podía guardar impedía guardar los demás | Se guardan los demás |
+| El foco quedaba bajo el pie del diálogo, o se perdía | Corregido a 320, 390 y 844 px |
+| Deshacer se bloqueaba si algo ocupaba ya el nombre | Lo que vuelve toma otro nombre, y se dice |
+| Deshacer se llevaba lo escrito después | Queda al lado como «(más reciente)», y se dice |
+
+**Las primeras correcciones no se aceptaron.** El mismo revisor web las comprobó y rechazó: editar seis ejemplos aún expulsaba el programa propio, había dos avisos falsos y siete correcciones sin prueba. Se rehicieron. Una tercera revisión no halló fallos graves, pero sí otra pérdida: deshacer se llevaba lo escrito después de la acción. También se corrigió. En sus 200 secuencias aleatorias se perdían 39 textos del usuario; ahora, ninguno. Cada corrección de las dos últimas rondas se deshizo en una copia y alguna prueba lo detecta.
+
+**Auditoría previa a publicar.** Otro revisor, sin participación en el desarrollo, revisó las correcciones en cinco rondas. Rechazó las dos primeras, señaló un residuo muy improbable en las dos siguientes y aceptó la quinta, sin pérdidas conocidas. Sus hallazgos, salvo los marcados como nuevos, ya estaban en `e5b3ccd`:
+
+| Hallazgo | Ahora |
+|---|---|
+| **Grave:** tras sustituir o deshacer, el editor de un texto quedaba en blanco y una tecla borraba el archivo | El editor nunca cambia antes de conocer el texto, y sin texto conocido es de solo lectura |
+| Crear un archivo podía vaciar otro que la lista no mostraba, si había fallado una lectura | Crear nunca sobrescribe: se comprueba al escribir |
+| Se perdía lo tecleado al cerrar una pestaña | Se guarda |
+| Nuevo: lo tecleado al deshacer solo quedaba en «Rehacer», que la siguiente acción vacía | Pasa a ser otro archivo |
+| Nuevo: con el almacenamiento lleno y dos ventanas se perdía un programa de la otra | Se unen las dos listas |
+| Exportar daba una versión antigua si no se había podido guardar | Exporta lo último y avisa |
+| Nuevo: un nombre admitido antes impedía deshacer | Se conserva |
+
+También se añadieron pruebas a las correcciones de la primera revisión que no tenían.
+
+**Abierto:** la copia para deshacer no sobrevive a una recarga (3b en [[PLAN_INTEGRACION]]); Escape cierra el diálogo sin guardar el borrador; con el texto del navegador ampliado al 200 %, el diálogo se desplaza en horizontal.

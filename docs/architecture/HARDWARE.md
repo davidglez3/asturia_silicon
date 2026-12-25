@@ -12,13 +12,13 @@ Son opcionales. Hay una para las instrucciones y otra para los datos, así que F
 | Línea | De 4 a 64 bytes; 16 al instalarla |
 | Vías | 1, 2, 4 u 8; 1 al instalarla |
 | Conjuntos | `tamaño / (línea × vías)`. Los bits de la dirección que siguen al desplazamiento en la línea eligen el conjunto |
-| Reemplazo | Una vía vacía o, si no hay, la usada hace más tiempo (LRU exacto). Solo cuentan como uso las lecturas terminadas |
+| Reemplazo | Una vía vacía o, si no hay, la usada hace más tiempo (LRU exacto). Cuentan como uso guardar una línea y terminar una lectura; una escritura, no |
 | Escritura | Directa a la RAM; actualiza la copia si existe y no trae líneas nuevas |
 | Acierto | 1 ciclo y no usa el bus |
 | Fallo | Una lectura de la RAM por palabra de la línea, `palabras × (1 + W)` ciclos, y después el acierto |
 
 - La RAM siempre está al día. Un `STORE` también actualiza la caché de instrucciones, de modo que el código que se modifica a sí mismo da el mismo resultado.
-- El recuento de aciertos y fallos solo incluye lecturas terminadas; las que descarta un salto no cuentan.
+- El recuento de aciertos y fallos incluye las lecturas terminadas. En el pipeline, también las de instrucciones que un salto descarta después, así que la suma puede superar a las instrucciones completadas.
 - Una escritura mientras se trae una línea actualiza la palabra si ya había llegado. Hasta la versión temporal 1, obligaba a empezar la línea de nuevo (C-1 en [[CAPACIDADES_SIMULADOR]]).
 - La RAM debe ser múltiplo del tamaño de la línea.
 - **Simplificación:** un acierto tarda lo mismo con cualquier tamaño y número de vías.

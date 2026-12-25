@@ -1047,6 +1047,7 @@ th {
 }
 
 .scroll {
+  position: relative;
   max-height: 290px;
   overflow: auto;
 }
@@ -1270,6 +1271,7 @@ dialog li {
   }
 
   .scales {
+    flex-wrap: wrap;
     order: 1;
     width: 100%;
   }
@@ -1650,6 +1652,8 @@ dialog li {
 
 dialog.machine {
   width: min(760px, calc(100vw - 24px));
+  /* What has the focus must not be under the footer. */
+  scroll-padding-bottom: 120px;
 }
 
 .machine-button span {
@@ -1758,6 +1762,12 @@ dialog.machine {
 
 .machine-form footer p {
   flex: 1 1 200px;
+}
+
+@media (height < 480px) {
+  .machine-form footer {
+    position: static;
+  }
 }
 
 .banner.notice {

@@ -46,7 +46,7 @@ function Confirm({ text, action, onDone }: { text: string; action: string; onDon
 /** Files of the project, and what is done with all of them. */
 export function ProjectPanel({ workspace }: { workspace: Workspace }) {
   const state = useWorkspace(workspace, (value) => value);
-  const { phase, entries, active, name, imported, undoable, error } = state;
+  const { phase, entries, active, name, imported, undoable, redoable, error } = state;
   const [task, setTask] = useState<Task | null>(null);
   const [selected, setSelected] = useState<string | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
@@ -157,7 +157,7 @@ export function ProjectPanel({ workspace }: { workspace: Workspace }) {
       )}
       {task?.kind === 'remove' && (
         <Confirm
-          text={`¿Borrar ${task.path}? Podrás deshacerlo hasta que cierres la página.`}
+          text={`¿Borrar ${task.path}? Podrás deshacerlo hasta que cierres o recargues la página.`}
           action="Borrar"
           onDone={(accepted) => {
             setTask(null);
@@ -173,7 +173,7 @@ export function ProjectPanel({ workspace }: { workspace: Workspace }) {
       )}
       {task?.kind === 'import' && (
         <Confirm
-          text={`«${task.project.name}» tiene ${task.project.files.length} archivos y sustituirá al proyecto actual. No se ejecutará nada.`}
+          text={`«${task.project.name}» tiene ${task.project.files.length} archivos y sustituirá al proyecto actual. No se ejecutará nada. Podrás deshacerlo hasta que cierres o recargues la página; para conservar el actual, expórtalo antes.`}
           action="Importar"
           onDone={(accepted) => {
             setTask(null);
@@ -194,9 +194,10 @@ export function ProjectPanel({ workspace }: { workspace: Workspace }) {
           </button>
         </p>
       )}
-      {undoable && writable && (
+      {(undoable || redoable) && writable && (
         <div className="buttons">
-          <button onClick={() => void workspace.undo()}>Deshacer {undoable}</button>
+          {undoable && <button onClick={() => void workspace.undo()}>Deshacer {undoable}</button>}
+          {redoable && <button onClick={() => void workspace.redo()}>Rehacer {redoable}</button>}
         </div>
       )}
       <Search workspace={workspace} />

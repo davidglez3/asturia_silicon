@@ -27,7 +27,7 @@ export function TextEditor({ workspace, path }: { workspace: Workspace; path: st
       state: EditorState.create({
         doc: text,
         extensions: [
-          setup(`Contenido de ${path}`, workspace.getState().phase !== 'ready'),
+          setup(`Contenido de ${path}`, !workspace.isEditable(path)),
           language.of([]),
           positions.extension(() => path),
           EditorView.updateListener.of((update) => {

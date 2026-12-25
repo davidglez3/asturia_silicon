@@ -15,7 +15,7 @@ import type {
 import { MAX_REPLAY, type ExecutionPoint } from '../workers/protocol';
 import { MAX_PHASE_SPEED } from '../workers/engine';
 import { hasCache, INITIAL, newIdentity, sameMachine, type Identity, type Machine, type Notice } from './machine';
-import { readLoose, readPreferences, writePreferences, type Loose } from './saved';
+import { readLoose, readPreferences, isRetouched, readPrevious, sameProgram, titleOf, withPrevious, writePreferences, type Loose, type OldProgram } from './saved';
 import { activeComponents, lastStep, latestEvents, type Step } from './activity';
 import { SimulatorClient, type WorkerLike } from './client';
 import { isInstalled, type ComponentId } from './components';
@@ -73,6 +73,8 @@ export interface SessionState {
   source: string;
   /** File of the project that is the program, or null for the loose one. */
   file: string | null;
+  /** Programs of the user that something else replaced, the last one first. */
+  previous: OldProgram[];
   exampleId: string | null;
   /** Changes when the editor must be rebuilt with another text. */
   documentId: number;
@@ -113,7 +115,9 @@ const LOOSE_KEYS: Record<Isa, string> = {
   v1: 'asturia-silicon:loose',
   rv32i: 'asturia-silicon:loose-rv32i',
 };
+const PREVIOUS_KEY = 'asturia-silicon:previous';
 const MAX_FILE = 4 * 1024 * 1024;
+const NAMES: Record<Isa, string> = { v1: 'AsturIA v1', rv32i: 'RISC-V' };
 
 const firstExample = (isa: Isa) => EXAMPLES.find((example) => example.isa === isa)!;
 
@@ -132,6 +136,15 @@ export class Session {
   /** The machine asked for last, while the simulator answers. */
   private wanted: MachineConfig;
   private isaNotice = '';
+  /** What could not be stored, so that it lasts at least as long as the page. */
+  private readonly unstored = new Map<string, string>();
+  /** What this window left stored. */
+  private readonly written = new Map<string, string | null>();
+  /** It has been said that the program cannot be stored. */
+  private saidFull = false;
+  /** What was saved cannot be used, perhaps because it is newer: it stays until
+   * the user chooses another machine. */
+  private keepsMachine: boolean;
   /** Actions in progress that open several programs. */
   private grouped = 0;
   /** The loose program, while a file is the one in use. */
@@ -150,11 +163,13 @@ export class Session {
     const { machine, speed, trace, problem } = readPreferences(this.stored(MACHINE_KEY), this.stored(ISA_KEY) === 'rv32i' ? 'rv32i' : 'v1');
     const { config, identity } = machine;
     this.wanted = config;
+    this.keepsMachine = problem !== null;
     this.state = {
       phase: 'loading',
       error: null,
       notice: problem,
       ...this.looseProgram(config.isa),
+      previous: readPrevious(this.stored(PREVIOUS_KEY)),
       file: null,
       documentId: 0,
       dirty: true,
@@ -341,26 +356,36 @@ export class Session {
     this.wanted = wanted;
     const { client, loads } = this;
     const { dirty, source, phase, config } = this.state;
+    // The architecture alone comes from the program.
+    const isChosen = Object.keys(change).some((key) => key !== 'isa');
     // Until it is loaded again, the new machine has no program.
     this.set({ dirty: true });
     if (!client || phase === 'crashed') {
       // It will be checked when it starts.
+      if (isChosen) this.keepsMachine = false;
       this.show(wanted);
       return true;
     }
     try {
-      this.show(await client.initialize(wanted));
+      const applied = await client.initialize(wanted);
+      if (isChosen) this.keepsMachine = false;
+      this.show(applied);
     } catch (error) {
       // Nobody has refused it, and the program may already be of its
       // architecture: it will be checked when the simulator starts again.
       if (this.client !== client || this.isCrashed()) {
-        if (this.client === client && this.wanted === wanted) this.show(wanted);
+        if (this.client === client && this.wanted === wanted) {
+          if (isChosen) this.keepsMachine = false;
+          this.show(wanted);
+        }
         return true;
       }
       if (this.wanted === wanted) {
         this.wanted = this.state.config;
+        // The program is already of the other architecture.
+        if (wanted.isa !== this.state.config.isa) await this.setConfig({ isa: wanted.isa });
         // An earlier change was accepted, and left loading to this one.
-        if (this.state.config !== config) await this.load();
+        else if (this.state.config !== config) await this.load();
         // The previous machine still has its program.
         else if (loads === this.loads && source === this.state.source) this.set({ dirty });
       }
@@ -400,6 +425,7 @@ export class Session {
 
   setIdentity(change: Partial<Omit<Identity, 'id'>>): void {
     this.set({ identity: { ...this.state.identity, ...change } });
+    this.keepsMachine = false;
     this.storeMachine();
   }
 
@@ -428,7 +454,9 @@ export class Session {
       this.show(await client.initialize(wanted));
     } catch (error) {
       if (this.client !== client || this.state.phase === 'crashed') throw error;
-      this.wanted = { ...INITIAL, isa: wanted.isa };
+      // The architecture may have changed in the meantime, and the program with it.
+      this.wanted = { ...INITIAL, isa: this.wanted.isa };
+      this.keepsMachine = true;
       this.show(await client.initialize(this.wanted));
       this.set({ identity: newIdentity(), notice: `La máquina guardada no es posible y se ha puesto la inicial. ${(error as Error).message}` });
     }
@@ -470,7 +498,7 @@ export class Session {
    * of the notice stays. */
   private sayIsa(isa: Isa | null): void {
     const others = (this.state.notice ?? '').replace(this.isaNotice, '').trim();
-    this.isaNotice = isa === null ? '' : `El programa es de ${isa === 'v1' ? 'AsturIA v1' : 'RISC-V'}: la máquina ha cambiado de arquitectura.`;
+    this.isaNotice = isa === null ? '' : `El programa es de ${NAMES[isa]}: la máquina ha cambiado de arquitectura.`;
     this.set({ notice: [others, this.isaNotice].filter(Boolean).join(' ') || null });
   }
 
@@ -485,10 +513,6 @@ export class Session {
       this.grouped--;
       if (this.grouped === 0 && this.wanted.isa !== isa) this.sayIsa(this.wanted.isa);
     }
-  }
-
-  tell(notice: string): void {
-    this.set({ notice });
   }
 
   dismissNotice(): void {
@@ -515,29 +539,106 @@ export class Session {
       return;
     }
     if (!isCurrent()) return;
-    const isa = isExecutable ? 'rv32i' : this.wanted.isa;
+    await this.openText(source, isExecutable ? 'rv32i' : this.wanted.isa);
+  }
+
+  /** From now on, this is the program of the user for that architecture. */
+  private async openText(source: string, isa: Isa): Promise<void> {
     this.loose = null;
     this.set({
       source,
       file: null,
       exampleId: null,
-      documentId: documentId + 1,
+      documentId: this.state.documentId + 1,
       breakpointLines: [],
       dirty: true,
       diagnostics: [],
     });
-    this.store(STORAGE_KEYS[isa], source);
+    this.storeProgram(source, isa);
     this.storeLoose(isa);
     if (isa === this.wanted.isa) await this.load();
     else await this.changeIsa(isa);
   }
 
+  /** Brings back a program that was replaced. The present one takes its place. */
+  async recover(program: OldProgram): Promise<void> {
+    if (!this.state.previous.includes(program)) return;
+    this.setPrevious(this.storedPrevious().filter((item) => !sameProgram(item, program)));
+    await this.openText(program.source, program.isa);
+  }
+
+  /** Stores the program of the user. If the one that was stored is not the one
+   * being edited, it is another program: it is not lost. */
+  private storeProgram(source: string, isa: Isa, edited?: string): void {
+    for (const old of this.storedPrograms(STORAGE_KEYS[isa])) {
+      if (old === edited || old === source || old.trim() === '' || EXAMPLES.some((example) => example.source === old)) continue;
+      const { list, lost } = withPrevious(this.storedPrevious(), { isa, source: old, date: Date.now(), retouched: isRetouched(old, isa) });
+      const fits = this.setPrevious(list);
+      const said = `Tu programa anterior de ${NAMES[isa]} está en «Programas anteriores»`;
+      if (!fits) this.set({ notice: this.state.notice?.replace(`${said}.`, '').trim() || null });
+      this.addNotice(`${said}${fits ? '' : ', pero el navegador no puede guardarlo: se perderá al cerrar la página'}.`);
+      this.sayRemoved(lost);
+    }
+    let fits = this.store(STORAGE_KEYS[isa], source);
+    // The program being written matters more than old examples with changes.
+    while (!fits) {
+      // Not what this window shows: another one may have added some.
+      const list = this.storedPrevious();
+      const oldest = list.findLast(({ retouched }) => retouched);
+      if (!oldest) break;
+      if (!this.setPrevious(list.filter((item) => item !== oldest))) {
+        this.setPrevious(list);
+        break;
+      }
+      this.sayRemoved([oldest]);
+      fits = this.store(STORAGE_KEYS[isa], source);
+    }
+    if (fits) {
+      this.saidFull = false;
+    } else if (!this.saidFull) {
+      this.saidFull = true;
+      this.addNotice('El navegador no puede guardar tu programa, quizá por falta de espacio. Se perderá al cerrar la página: cópialo o guárdalo en un proyecto.');
+    }
+  }
+
+  private sayRemoved(programs: OldProgram[]): void {
+    for (const program of programs) this.addNotice(`«${titleOf(program)}» ya no cabía en «Programas anteriores» y se ha quitado.`);
+  }
+
+  /** Another window may have added some. */
+  private storedPrevious(): OldProgram[] {
+    const stored = readPrevious(this.onDisk(PREVIOUS_KEY));
+    const mine = readPrevious(this.unstored.get(PREVIOUS_KEY) ?? null);
+    if (mine.length === 0) return stored;
+    return [...mine, ...stored.filter((item) => !mine.some((other) => sameProgram(item, other)))].sort((a, b) => b.date - a.date);
+  }
+
+  /** What there is under a key: what this window could not store and, if
+   * another window wrote it, what is stored. */
+  private storedPrograms(key: string): string[] {
+    const mine = this.unstored.get(key);
+    const disk = this.onDisk(key);
+    return [mine, mine !== undefined && disk === this.written.get(key) ? null : disk].filter((text) => typeof text === 'string');
+  }
+
+  private setPrevious(previous: OldProgram[]): boolean {
+    this.set({ previous });
+    return this.store(PREVIOUS_KEY, JSON.stringify(previous));
+  }
+
+  /** Adds something to what is being said. */
+  addNotice(text: string): void {
+    const { notice } = this.state;
+    if (!notice?.includes(text)) this.set({ notice: [notice, text].filter(Boolean).join(' ') });
+  }
+
   setSource(source: string): void {
     if (source === this.state.source) return;
+    const { source: edited } = this.state;
     this.set({ source, dirty: true, diagnostics: [] });
     // The project saves its own files.
     if (this.state.file !== null) return;
-    this.store(STORAGE_KEYS[this.wanted.isa], source);
+    this.storeProgram(source, this.wanted.isa, edited);
     this.storeLoose();
   }
 
@@ -733,11 +834,20 @@ export class Session {
   }
 
   private storeMachine(): void {
+    if (this.keepsMachine) return;
     const { config, identity, speed, trace } = this.state;
     this.store(MACHINE_KEY, writePreferences({ config, identity }, speed, trace));
   }
 
   private stored(key: string): string | null {
+    try {
+      return this.unstored.get(key) ?? this.onDisk(key);
+    } catch {
+      return null;
+    }
+  }
+
+  private onDisk(key: string): string | null {
     try {
       return this.storage?.getItem(key) ?? null;
     } catch {
@@ -745,11 +855,19 @@ export class Session {
     }
   }
 
-  private store(key: string, value: string): void {
+  /** Returns whether it will be there after closing the page. */
+  private store(key: string, value: string): boolean {
     try {
-      this.storage?.setItem(key, value);
+      if (!this.storage) throw new Error('No hay dónde guardar');
+      this.storage.setItem(key, value);
+      this.unstored.delete(key);
+      this.written.set(key, value);
+      return true;
     } catch {
-      // Saving is optional: storage can be full or disabled.
+      // To tell it later from what another window writes.
+      if (!this.unstored.has(key)) this.written.set(key, this.onDisk(key));
+      this.unstored.set(key, value);
+      return false;
     }
   }
 

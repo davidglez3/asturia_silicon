@@ -48,7 +48,7 @@ export function HelpDialog({ open, onClose }: { open: boolean; onClose(): void }
   }, [open]);
 
   return (
-    <dialog ref={dialog} onClose={onClose} aria-labelledby="ayuda">
+    <dialog ref={dialog} onCancel={onClose} onClose={() => !dialog.current?.open && onClose()} aria-labelledby="ayuda">
       <header>
         <h2 id="ayuda">Ayuda</h2>
         <button onClick={onClose}>Cerrar</button>

@@ -13,6 +13,12 @@ use silicon_core::{Computer, Config, ConfigError, Fault, Machine, Pipeline, Stat
 
 const REGISTERS: i16 = -256;
 const SCREEN: i16 = -2048;
+/// Line, ways and misses in each processor.
+const LOOP_MISSES: [(u32, u32, [u64; 3]); 3] = [
+    (4, 1, [33, 52, 71]),
+    (4, 4, [33, 109, 128]),
+    (8, 4, [17, 17, 112]),
+];
 
 fn r(number: u8) -> Reg {
     Reg::new(number).unwrap()
@@ -283,6 +289,55 @@ fn a_store_does_not_start_the_line_again() {
     assert_eq!(received.count(), 2 * 16);
     let cache = machine.cache(Stage::Fetch).unwrap();
     assert!(cache.is_coherent(machine.ram()));
+}
+
+/// A loop of 64 bytes, 20 times, in a cache of instructions of 64 bytes. The
+/// figures come from a model written apart by who reviewed this one. In the
+/// pipeline, what is read after the jump expels lines of the loop.
+#[test]
+fn reading_after_a_jump_can_expel_the_loop() {
+    const NOP: u32 = 0x13;
+    let mut program = vec![0x0140_0493]; // addi x9, x0, 20
+    program.resize(16, NOP);
+    program.resize(16 + 14, NOP);
+    program.push(0xfff4_8493); // addi x9, x9, -1
+    program.push(0xfc04_92e3); // bne x9, x0, -60
+    program.push(0x73); // ecall
+    for (line_bytes, ways, misses) in LOOP_MISSES {
+        let shape = Geometry {
+            bytes: 64,
+            line_bytes,
+            ways,
+        };
+        let config = Config {
+            isa: Isa::Rv32i,
+            caches: [Some(shape), None],
+            ..config(0, false, false)
+        };
+        for (mut machine, expected) in computers(config, &program).into_iter().zip(misses) {
+            machine.run(100_000);
+            assert_eq!(machine.status(), Status::Halted);
+            let stats = machine.cache(Stage::Fetch).unwrap().stats();
+            assert_eq!(stats.misses, expected, "{line_bytes} {ways}");
+        }
+    }
+}
+
+#[test]
+fn a_miss_says_its_set() {
+    let program = words(&[load(1, 0x100), load(1, 0x134), I::Halt]);
+    for machine in computers(data_cache(0, 128, 16, 1), &program) {
+        let mut machine = machine;
+        machine.run(1_000);
+        let sets: Vec<_> = kinds(machine.as_ref())
+            .into_iter()
+            .filter_map(|kind| match kind {
+                EventKind::CacheMissed { address, set } => Some((address, set)),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(sets, [(0x100, 0), (0x134, 3)]);
+    }
 }
 
 #[test]

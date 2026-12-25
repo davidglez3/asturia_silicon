@@ -15,6 +15,10 @@ export interface ProjectContents {
 export interface VirtualFileSystem {
   list(): Promise<Entry[]>;
   read(path: string): Promise<Uint8Array>;
+  /** Everything at one moment, to export it or to be able to go back. */
+  contents(): Promise<ProjectContents>;
+  /** Creates a file. It never overwrites. */
+  create(path: string, data: Uint8Array): Promise<void>;
   /** Creates or overwrites a file. The parent directory must exist. */
   write(path: string, data: Uint8Array): Promise<void>;
   mkdir(path: string): Promise<void>;
@@ -72,6 +76,17 @@ export abstract class BaseVfs implements VirtualFileSystem {
     });
   }
 
+  contents(): Promise<ProjectContents> {
+    // One transaction: reading each file apart would read all of them each time.
+    return this.transaction(false, async (tx) => {
+      const nodes = (await tx.all()).sort((a, b) => (a.path < b.path ? -1 : 1));
+      return {
+        directories: nodes.filter(({ type }) => type === 'dir').map(({ path }) => path),
+        files: nodes.filter(({ type }) => type === 'file').map(({ path, data }) => ({ path, data: data.slice() })),
+      };
+    });
+  }
+
   write(path: string, data: Uint8Array): Promise<void> {
     const copy = data.slice();
     return this.transaction(true, async (tx) => {
@@ -79,6 +94,14 @@ export abstract class BaseVfs implements VirtualFileSystem {
       const old = nodes.find((n) => n.path === path);
       if (old?.type === 'dir') throw new VfsError('not-a-file', `No es un archivo: ${path}`);
       if (!old) checkNew(nodes, path);
+      tx.put({ path, type: 'file', data: copy, modified: Date.now() });
+    });
+  }
+
+  create(path: string, data: Uint8Array): Promise<void> {
+    const copy = data.slice();
+    return this.transaction(true, async (tx) => {
+      checkNew(await tx.all(), path);
       tx.put({ path, type: 'file', data: copy, modified: Date.now() });
     });
   }
@@ -124,11 +147,22 @@ export abstract class BaseVfs implements VirtualFileSystem {
 
   replaceAll({ directories, files }: ProjectContents): Promise<void> {
     return this.transaction(true, async (tx) => {
-      for (const n of await tx.all()) tx.delete(n.path);
-      const added: Node[] = [];
+      const old = await tx.all();
+      // A name that an earlier version accepted can stay.
+      const known = new Set(old.map((n) => n.path));
+      for (const n of old) tx.delete(n.path);
+      const added = new Set<string>();
+      const keys = new Set<string>();
+      const folders = new Set(['']);
       const add = (node: Node): void => {
-        checkNew(added, node.path);
-        added.push(node);
+        const { path } = node;
+        const error = known.has(path) ? null : pathError(path);
+        if (error) throw new VfsError('invalid', `${path}: ${error}`);
+        if (added.has(path) || (keys.has(keyOf(path)) && !known.has(path))) throw new VfsError('exists', `Ya existe: ${path}`);
+        if (!folders.has(parentOf(path))) throw new VfsError('not-a-directory', `No existe la carpeta: ${parentOf(path)}`);
+        added.add(path);
+        keys.add(keyOf(path));
+        if (node.type === 'dir') folders.add(path);
         tx.put(node);
       };
       const modified = Date.now();
@@ -137,16 +171,6 @@ export abstract class BaseVfs implements VirtualFileSystem {
       for (const f of files) add({ path: f.path, type: 'file', data: f.data.slice(), modified });
     });
   }
-}
-
-/** Everything in it, to export it or to be able to go back. */
-export async function contentsOf(fs: VirtualFileSystem): Promise<ProjectContents> {
-  const contents: ProjectContents = { directories: [], files: [] };
-  for (const { path, type } of await fs.list()) {
-    if (type === 'dir') contents.directories.push(path);
-    else contents.files.push({ path, data: await fs.read(path) });
-  }
-  return contents;
 }
 
 export const isWithin = (path: string, root: string): boolean =>

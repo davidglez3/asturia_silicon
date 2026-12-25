@@ -23,6 +23,20 @@ async function fails(operation: Promise<unknown>, code: VfsError['code']): Promi
 
 export const contract: [string, (fs: VirtualFileSystem) => Promise<void>][] = [
   [
+    'replaces everything only with folders that exist and names that do not clash',
+    async (fs) => {
+      await fs.write('a', bytes('uno'));
+      const file = (path: string) => ({ path, data: bytes('x') });
+      await fails(fs.replaceAll({ directories: [], files: [file('falta/a')] }), 'not-a-directory');
+      await fails(fs.replaceAll({ directories: [], files: [file('B'), file('b')] }), 'exists');
+      // The sigma at the end of a word is the same letter.
+      await fails(fs.replaceAll({ directories: [], files: [file('ας'), file('ασ')] }), 'exists');
+      equal(await paths(fs), ['a']);
+      await fs.replaceAll({ directories: ['d'], files: [file('d/a')] });
+      equal(await fs.contents(), { directories: ['d'], files: [file('d/a')] });
+    },
+  ],
+  [
     'starts empty, writes, reads and overwrites',
     async (fs) => {
       equal(await paths(fs), []);
@@ -81,6 +95,16 @@ export const contract: [string, (fs: VirtualFileSystem) => Promise<void>][] = [
       equal(await text(fs, 'c/b/f'), 'x');
       await fs.rename('ab', 'AB');
       equal(await text(fs, 'AB'), 'y');
+    },
+  ],
+  [
+    'creates a file without overwriting another one',
+    async (fs) => {
+      await fs.create('a', bytes('uno'));
+      await fails(fs.create('A', bytes('dos')), 'exists');
+      await fails(fs.create('x/a', bytes('')), 'not-a-directory');
+      equal(await paths(fs), ['a']);
+      equal(await text(fs, 'a'), 'uno');
     },
   ],
   [

@@ -404,6 +404,38 @@ mod tests {
     }
 
     #[test]
+    fn a_read_left_halfway_does_not_spoil_the_next_one() {
+        let mut cache = cache();
+        fill(&mut cache, 0);
+        assert!(cache.serve(0).is_some());
+        cache.miss();
+        cache.receive(8, 1);
+        cache.abandon();
+        assert!(cache.serve(0).is_some());
+        assert_eq!((cache.stats().hits, cache.stats().misses), (1, 1));
+    }
+
+    #[test]
+    fn the_hash_includes_the_line_on_its_way() {
+        let hash = |cache: &Cache| {
+            let mut words = Vec::new();
+            cache.hash(|word| words.push(word));
+            words
+        };
+        let mut cache = cache();
+        let mut seen = vec![hash(&cache)];
+        cache.miss();
+        seen.push(hash(&cache));
+        cache.receive(0, 7);
+        seen.push(hash(&cache));
+        cache.update(0, 8);
+        seen.push(hash(&cache));
+        for (index, one) in seen.iter().enumerate() {
+            assert!(!seen[..index].contains(one), "{index}");
+        }
+    }
+
+    #[test]
     fn a_store_reaches_the_words_already_received() {
         let mut cache = cache();
         cache.receive(0, 1);
