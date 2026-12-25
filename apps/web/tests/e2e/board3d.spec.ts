@@ -1,6 +1,8 @@
 import { expect, test, type Page } from '@playwright/test';
 
 const DRAWN_MS = process.env.SOFTWARE_3D ? 60_000 : 20_000;
+/** Longer than the time between two images. */
+const STILL_MS = process.env.SOFTWARE_3D ? 2000 : 200;
 
 const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true });
 const canvas = (page: Page) => page.getByTestId('canvas3d');
@@ -9,7 +11,8 @@ const frames = async (page: Page) => Number(await canvas(page).getAttribute('dat
 /** Waits until the view stops drawing. */
 async function idle(page: Page) {
   // The details of the board are added while it can already be used.
-  await expect(canvas(page)).toHaveAttribute('data-built', /board|all/);
+  // Without a graphics card, preparing the silicon holds the images back.
+  await expect(canvas(page)).toHaveAttribute('data-built', process.env.SOFTWARE_3D ? 'all' : /board|all/, { timeout: DRAWN_MS });
   let before = -1;
   await expect
     .poll(async () => {
@@ -17,9 +20,11 @@ async function idle(page: Page) {
       const still = now === before;
       before = now;
       return still;
-    }, { intervals: [200] })
+    }, { intervals: [STILL_MS] })
     .toBe(true);
-  return before;
+  if (!process.env.SOFTWARE_3D) return before;
+  await expect(canvas(page)).toHaveAttribute('data-refined', 'true', { timeout: DRAWN_MS });
+  return frames(page);
 }
 
 /** The camera has arrived and the image is finished. */
@@ -117,7 +122,7 @@ test('zooms into the CPU and back', async ({ page }) => {
   // The silicon is an illustration: it has none of the simulated parts.
   const layer = page.locator('.labels3d span', { hasText: 'Metal 1' });
   await button(page, 'Chip').click();
-  await expect(layer).toBeVisible();
+  await expect(layer).toBeVisible({ timeout: DRAWN_MS });
   await expect(registers).toBeHidden();
   for (let i = 0; i < 4; i++) {
     await button(page, 'Alejar').click();
@@ -245,6 +250,8 @@ test('a scale asked for from the diagram is the one that is shown', async ({ pag
 
 test('the light does not tremble while the machine runs', async ({ page }) => {
   await open(page);
+  // Long enough not to finish meanwhile: the image would be refined.
+  await page.getByLabel('Abrir un ejemplo').selectOption('04-bucle');
   await expect(canvas(page)).toHaveAttribute('data-built', 'all', { timeout: DRAWN_MS });
   await expect(canvas(page)).toHaveAttribute('data-refined', 'true', { timeout: DRAWN_MS });
   await idle(page);

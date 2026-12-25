@@ -322,7 +322,8 @@ export class Stage {
     host.append(canvas, this.labels.root);
 
     this.controls = new OrbitControls(this.camera, canvas);
-    this.controls.enableDamping = !this.reducedMotion.matches;
+    // Inertia advances with each image: with few of them it would last for long.
+    this.controls.enableDamping = !this.reducedMotion.matches && !this.software;
     this.controls.dampingFactor = 0.12;
     this.controls.minDistance = options.minDistance;
     this.controls.maxDistance = options.maxDistance;
