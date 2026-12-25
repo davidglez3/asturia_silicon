@@ -40,6 +40,11 @@ const SAMPLES = 72;
 /** Without a fast graphics card there are fewer: each image is slow. */
 const FEW = 12;
 const SLOW_MS = 45;
+/** Without any graphics card the processor draws, and the page has to go on
+ * answering: small images, few of them, and as much rest as work. */
+const SOFTWARE = /swiftshader|llvmpipe|softpipe|basic render/i;
+const SOFTWARE_SAMPLES = 3;
+const SOFTWARE_PIXEL_RATIO = 0.5;
 /** When only the data changes, how much of the average is kept. */
 const HISTORY = 10;
 /** Images until the previous data has disappeared from the average. */
@@ -231,6 +236,10 @@ export class Stage {
   private eager = false;
   private aperture: number;
   private samples = SAMPLES;
+  private readonly software: boolean;
+  /** The last image, while it is being drawn, and until when to rest. */
+  private fence: WebGLSync | null = null;
+  private rest = 0;
   /** When the current average began. */
   private began = 0;
   private sequence = 0;
@@ -256,7 +265,15 @@ export class Stage {
     this.aperture = mood.aperture;
     const renderer = new WebGLRenderer({ antialias: false, powerPreference: 'high-performance' });
     this.renderer = renderer;
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio, MAX_PIXEL_RATIO));
+    const context = renderer.getContext();
+    const info = context.getExtension('WEBGL_debug_renderer_info');
+    this.software = SOFTWARE.test(String(context.getParameter(info ? info.UNMASKED_RENDERER_WEBGL : context.RENDERER)));
+    if (this.software) {
+      this.samples = SOFTWARE_SAMPLES;
+      this.image.samples = 0;
+    }
+    host.dataset.software = String(this.software);
+    renderer.setPixelRatio(this.software ? SOFTWARE_PIXEL_RATIO : Math.min(window.devicePixelRatio, MAX_PIXEL_RATIO));
     // Asking for errors would wait for each shader.
     renderer.debug.checkShaderErrors = import.meta.env.DEV;
     renderer.toneMapping = AgXToneMapping;
@@ -285,9 +302,9 @@ export class Stage {
       scene.add(lamp, lamp.target);
       return lamp;
     };
-    this.key = light(2048);
+    this.key = light(this.software ? 512 : 2048);
     this.key.color.set(0xfff1df);
-    this.dome = light(1024);
+    this.dome = light(this.software ? 256 : 1024);
     this.dome.color.set(0xe9f1ff);
     if (mood.front) {
       const fill = new DirectionalLight(0xffffff, mood.front);
@@ -670,10 +687,26 @@ export class Stage {
     this.renderer.shadowMap.needsUpdate = true;
   }
 
+  /** Asking for images faster than they are drawn would block the page. */
+  private busy(now: number): boolean {
+    if (this.fence) {
+      const context = this.renderer.getContext() as WebGL2RenderingContext;
+      if (context.getSyncParameter(this.fence, context.SYNC_STATUS) !== context.SIGNALED && !context.isContextLost()) return true;
+      context.deleteSync(this.fence);
+      this.fence = null;
+      this.rest = now + (now - this.previous);
+    }
+    return now < this.rest;
+  }
+
   private readonly draw = () => {
     this.frame = 0;
     if (!this.opened) return;
     const now = performance.now();
+    if (this.software && this.busy(now)) {
+      this.request();
+      return;
+    }
     if ((this.streaming || this.running) && !this.eager && !this.flight && now - this.previous < STREAM_FRAME_MS) {
       this.request();
       return;
@@ -701,9 +734,13 @@ export class Stage {
 
     const { renderer, camera } = this;
     const first = this.count === 0;
-    if (first) this.began = now;
+    if (first) {
+      this.began = now;
+      // With few images, each of them is noticed: always the same ones.
+      if (this.software) this.sequence = 0;
+    }
     // A page that comes back from the background says nothing about speed.
-    else if (this.count === 6 && now - this.began < 9000) this.samples = now - this.began > 6 * SLOW_MS ? FEW : SAMPLES;
+    else if (!this.software && this.count === 6 && now - this.began < 9000) this.samples = now - this.began > 6 * SLOW_MS ? FEW : SAMPLES;
     // With a fixed light and lens, consecutive images differ only in the data.
     const still = first || moving || this.running || this.streaming || now < this.settled;
     this.vary(still);
@@ -744,6 +781,11 @@ export class Stage {
     (this.output.material as ShaderMaterial).uniforms.image!.value = this.average.texture;
     this.output.render(renderer);
     renderer.autoClear = true;
+    if (this.software) {
+      const context = renderer.getContext() as WebGL2RenderingContext;
+      this.fence = context.fenceSync(context.SYNC_GPU_COMMANDS_COMPLETE, 0);
+      context.flush();
+    }
 
     if (this.dirty) {
       this.dirty = false;

@@ -41,6 +41,8 @@ jobs:
           VITE_PREVIEW: '1'
       # The very files that will be published.
       - run: npx playwright test site.spec.ts
+        env:
+          SOFTWARE_3D: '1'
       - uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
         with:
           path: apps/web/dist

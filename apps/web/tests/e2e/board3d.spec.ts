@@ -1,5 +1,7 @@
 import { expect, test, type Page } from '@playwright/test';
 
+const DRAWN_MS = process.env.SOFTWARE_3D ? 60_000 : 20_000;
+
 const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true });
 const canvas = (page: Page) => page.getByTestId('canvas3d');
 const frames = async (page: Page) => Number(await canvas(page).getAttribute('data-frames'));
@@ -23,8 +25,14 @@ async function idle(page: Page) {
 /** The camera has arrived and the image is finished. */
 async function settled(page: Page) {
   await expect(canvas(page)).toHaveAttribute('data-refined', 'false');
-  await expect(canvas(page)).toHaveAttribute('data-refined', 'true', { timeout: 15_000 });
+  await expect(canvas(page)).toHaveAttribute('data-refined', 'true', { timeout: DRAWN_MS });
   await idle(page);
+}
+
+/** Waits for the last image, which is the best one. */
+async function finished(page: Page) {
+  await idle(page);
+  await expect(canvas(page)).toHaveAttribute('data-refined', 'true', { timeout: DRAWN_MS });
 }
 
 let problems: string[];
@@ -74,7 +82,7 @@ const different = async (page: Page, a: Buffer, b: Buffer) => (await compare(pag
 test('draws only when something changes', async ({ page }) => {
   await open(page);
   // Under load, compiling the details can take longer than two looks.
-  await expect(canvas(page)).toHaveAttribute('data-refined', 'true', { timeout: 15_000 });
+  await expect(canvas(page)).toHaveAttribute('data-refined', 'true', { timeout: DRAWN_MS });
   const before = await idle(page);
   await page.waitForTimeout(500);
   expect(await frames(page)).toBe(before);
@@ -211,7 +219,7 @@ test('the functional view is kept when 3D is opened again', async ({ page }) => 
 
 test('turning to the diagram and back keeps the camera and the names', async ({ page }) => {
   await open(page);
-  await expect(canvas(page)).toHaveAttribute('data-built', 'all', { timeout: 15_000 });
+  await expect(canvas(page)).toHaveAttribute('data-built', 'all', { timeout: DRAWN_MS });
   await button(page, 'Etiquetas').click();
   for (let i = 0; i < 3; i++) await button(page, 'Girar a la derecha').click();
   await settled(page);
@@ -219,32 +227,32 @@ test('turning to the diagram and back keeps the camera and the names', async ({ 
   await button(page, 'Esquema').click();
   await button(page, '3D').click();
   await expect(button(page, 'Etiquetas')).toHaveAttribute('aria-pressed', 'false');
-  await expect(canvas(page)).toHaveAttribute('data-built', 'all', { timeout: 15_000 });
-  await expect(canvas(page)).toHaveAttribute('data-refined', 'true', { timeout: 15_000 });
+  await expect(canvas(page)).toHaveAttribute('data-built', 'all', { timeout: DRAWN_MS });
+  await expect(canvas(page)).toHaveAttribute('data-refined', 'true', { timeout: DRAWN_MS });
   expect(await different(page, before, await canvas(page).screenshot())).toBeLessThan(0.01);
 });
 
 test('a scale asked for from the diagram is the one that is shown', async ({ page }) => {
   await open(page);
-  await expect(canvas(page)).toHaveAttribute('data-built', 'all', { timeout: 15_000 });
+  await expect(canvas(page)).toHaveAttribute('data-built', 'all', { timeout: DRAWN_MS });
   await button(page, 'Aislar selección').click();
   await button(page, 'Esquema').click();
   await button(page, 'Arquitectura').click();
-  await expect(canvas(page)).toHaveAttribute('data-refined', 'true', { timeout: 15_000 });
+  await expect(canvas(page)).toHaveAttribute('data-refined', 'true', { timeout: DRAWN_MS });
   await expect(button(page, 'Arquitectura')).toHaveAttribute('aria-pressed', 'true');
   await expect(button(page, 'Aislar selección')).toHaveAttribute('aria-pressed', 'false');
 });
 
 test('the light does not tremble while the machine runs', async ({ page }) => {
   await open(page);
-  await expect(canvas(page)).toHaveAttribute('data-built', 'all', { timeout: 15_000 });
-  await expect(canvas(page)).toHaveAttribute('data-refined', 'true', { timeout: 15_000 });
+  await expect(canvas(page)).toHaveAttribute('data-built', 'all', { timeout: DRAWN_MS });
+  await expect(canvas(page)).toHaveAttribute('data-refined', 'true', { timeout: DRAWN_MS });
   await idle(page);
   await button(page, 'Etiquetas').click();
   const start = await frames(page);
   await button(page, 'Ejecutar').click();
   // The still image fades into the first ones: counted, since a busy computer draws fewer.
-  await expect.poll(() => frames(page)).toBeGreaterThan(start + 30);
+  await expect.poll(() => frames(page)).toBeGreaterThan(start + (process.env.SOFTWARE_3D ? 10 : 30));
   const { x, y, width, height } = (await page.locator('.canvas3d').boundingBox())!;
   // Shadow of the board on the table, where nothing depends on the data.
   const clip = { x: x + width * 0.5, y: y + height * 0.8, width: width * 0.3, height: height * 0.15 };
@@ -273,22 +281,22 @@ test('the rows of registers are never named wrongly', async ({ page }) => {
 
 test('quick turns add up', async ({ page }) => {
   await open(page);
-  await idle(page);
+  await finished(page);
   await button(page, 'Etiquetas').click();
   await page.waitForTimeout(500);
-  await idle(page);
+  await finished(page);
   const canvas = page.locator('.canvas3d');
   const before = await canvas.screenshot();
   // Sixteen steps are a whole turn.
   for (let i = 0; i < 16; i++) await button(page, 'Girar a la derecha').click();
   await page.waitForTimeout(1200);
-  await idle(page);
+  await finished(page);
   const after = await canvas.screenshot();
   expect(await different(page, before, after)).toBeLessThan(0.01);
   await canvas.locator('canvas').focus();
   await page.keyboard.press('ArrowLeft');
   await page.waitForTimeout(1200);
-  await idle(page);
+  await finished(page);
   expect(await different(page, before, await canvas.screenshot())).toBeGreaterThan(0.05);
 });
 
@@ -339,10 +347,10 @@ test('the blocks say what the engine says', async ({ page }) => {
 
 test('refines the image and then stops', async ({ page }) => {
   await open(page);
-  await expect(canvas(page)).toHaveAttribute('data-refined', 'true', { timeout: 25_000 });
+  await expect(canvas(page)).toHaveAttribute('data-refined', 'true', { timeout: DRAWN_MS });
   await button(page, 'Girar a la derecha').click();
   await expect(canvas(page)).toHaveAttribute('data-refined', 'false');
-  await expect(canvas(page)).toHaveAttribute('data-refined', 'true', { timeout: 25_000 });
+  await expect(canvas(page)).toHaveAttribute('data-refined', 'true', { timeout: DRAWN_MS });
 });
 
 test('can be opened many times without leaking contexts', async ({ page }) => {

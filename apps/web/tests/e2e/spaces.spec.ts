@@ -2,6 +2,8 @@ import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type Page } from '@playwright/test';
 import { configure } from './configure';
 
+const DRAWN_MS = process.env.SOFTWARE_3D ? 60_000 : 20_000;
+
 const status = (page: Page) => page.getByRole('region', { name: 'Ejecución' }).getByRole('status');
 const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true });
 const code = (page: Page) => page.getByRole('textbox', { name: 'Código ensamblador' });
@@ -207,9 +209,9 @@ test('changing the space many times does not leak or slow down', async ({ page }
 test('the same 3D view serves every space, and does nothing out of sight', async ({ page }) => {
   const canvas = page.getByTestId('canvas3d');
   const frames = async () => Number(await canvas.getAttribute('data-frames'));
-  await expect(canvas).toHaveAttribute('data-built', 'all', { timeout: 20_000 });
+  await expect(canvas).toHaveAttribute('data-built', 'all', { timeout: DRAWN_MS });
   await canvas.evaluate((element) => ((window as unknown as { first: Element }).first = element));
-  await expect(canvas).toHaveAttribute('data-refined', 'true', { timeout: 25_000 });
+  await expect(canvas).toHaveAttribute('data-refined', 'true', { timeout: DRAWN_MS });
   await go(page, 'Programación');
   const out = () => page.evaluate(() => Number((window as unknown as { first: HTMLElement }).first.dataset.frames));
   const before = await out();

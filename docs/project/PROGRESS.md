@@ -85,6 +85,7 @@
 - Falta la revisión de seguridad independiente de la importación.
 - **Seis espacios de trabajo** ([[ESPACIOS]]), con su propio estado, tamaños, cámara y recuperación al volver a abrir.
 - La primera medición de los cambios de espacio daba 6 ms porque no esperaba a la imagen. Bien medida eran 1.250 ms. La vista 3D ahora se reutiliza y son 22 ms (`docs/audit/datos/espacios.txt`).
+- **Placa 3D sin tarjeta gráfica:** bloqueaba la página varios segundos seguidos. Ahora usa imágenes más pequeñas y pocas, y espera a que termine cada una. Con tarjeta no cambia nada. Se prueba con `SOFTWARE_3D=1 npm run e2e`.
 - **Revisión del contrato de eventos** ([[REVISION_EVENTOS_V2]]): cuatro defectos corregidos. Protocolo 6.
 - Prompt maestro definitivo guardado y clasificado en [[ROADMAP_MAESTRO]]. Nada de él implementado todavía.
 
