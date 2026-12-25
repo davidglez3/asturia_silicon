@@ -1,6 +1,7 @@
 /** Decoding of the numeric formats produced by `crates/silicon-wasm/src/encode.rs`. */
 
 import type { Isa } from '../workers/protocol';
+import { ENDS, EVENT_KINDS, EVENT_WORDS, NO_INSTRUCTION, NO_REGISTER, STATE_WORDS } from './protocol.generated';
 
 export const STAGES = ['Fetch', 'Decode', 'Execute', 'Memory', 'Writeback'] as const;
 export const PHASES = ['Drive', 'Settle', 'Latch'] as const;
@@ -81,9 +82,6 @@ const FAULTS: FaultKind[] = [
   'DataMisaligned',
   'DataOutOfRange',
 ];
-
-export const STATE_WORDS = 65;
-export const EVENT_WORDS = 8;
 
 const wide = (low: number, high: number) => high * 2 ** 32 + low;
 
@@ -168,6 +166,16 @@ export type Driver = (typeof DRIVERS)[number];
 export const SOURCES = ['timer', 'console'] as const;
 export type Source = (typeof SOURCES)[number];
 
+/** Part of the computer that sends or receives a value; `none` is not known. */
+export type End = (typeof ENDS)[number];
+
+/** A value used by Execute, and where it was taken from. */
+export interface Input {
+  value: number;
+  from: End;
+}
+export type Inputs = [Input | null, Input | null];
+
 export type EventBody =
   | { kind: 'stage'; stage: Stage }
   | { kind: 'busReleased' }
@@ -176,7 +184,7 @@ export type EventBody =
   | { kind: 'data'; driver: Driver; data: number }
   | { kind: 'fetched'; word: number }
   | { kind: 'decoded'; word: number }
-  | { kind: 'result'; result: number }
+  | { kind: 'result'; result: number; inputs: Inputs }
   | { kind: 'register'; register: number; name: string; old: number; new: number }
   /** `restored`: they come from what an interrupt saved, not from the ALU. */
   | { kind: 'flags'; old: Flags; new: Flags; restored: boolean }
@@ -184,7 +192,7 @@ export type EventBody =
   | { kind: 'pc'; old: number; new: number }
   | { kind: 'halted' }
   | { kind: 'faulted'; fault: Fault }
-  | { kind: 'flagsComputed'; flags: Flags }
+  | { kind: 'flagsComputed'; flags: Flags; inputs: Inputs }
   | { kind: 'device'; address: number; value: number }
   | { kind: 'cacheHit'; address: number }
   | { kind: 'cacheMiss'; address: number }
@@ -193,9 +201,16 @@ export type EventBody =
   | { kind: 'interruptTaken'; pc: number; vector: number }
   | { kind: 'interruptFinished'; pc: number }
   | { kind: 'characterSent'; code: number }
-  | { kind: 'stalled'; cause: StallCause }
-  | { kind: 'flushed'; count: number }
-  | { kind: 'forwarded'; operand: Operand; from: Stage };
+  /** `on`: number of the instruction that produces the value, and the register. */
+  | { kind: 'stalled'; cause: StallCause; on: { instruction: number; name: string } | null }
+  | { kind: 'flushed'; count: number; oldest: number }
+  | { kind: 'forwarded'; operand: Operand; from: Stage; value: number; producer: number }
+  | { kind: 'registerRead'; operand: Operand; register: number; name: string; value: number }
+  /** `condition`: the flags that decided it, only in ISA V1. */
+  | { kind: 'branch'; taken: boolean; next: number; condition: Flags | null; inputs: Inputs }
+  | { kind: 'loaded'; address: number; value: number; bytes: number };
+
+export type EventKind = EventBody['kind'];
 
 export type SimulatorEvent = {
   sequence: number;
@@ -203,85 +218,99 @@ export type SimulatorEvent = {
   /** Stage and microphase in which it happened. */
   during: Stage;
   phase: Phase;
+  /** Instruction that caused it: its number, in fetch order, and its address. */
+  by: { id: number; pc: number } | null;
+  route: { from: End; to: End };
 } & EventBody;
 
-function decodeBody(isa: Isa, kind: number, a: number, b: number, c: number): EventBody {
+function decodeBody(isa: Isa, kind: EventKind, inputs: Inputs, values: Uint32Array): EventBody {
+  const [a = 0, b = 0, c = 0, d = 0] = values;
   switch (kind) {
-    case 0:
-      return { kind: 'stage', stage: STAGES[a]! };
-    case 1:
-      return { kind: 'busReleased' };
-    case 2:
-      return { kind: 'read', address: a };
-    case 3:
-      return { kind: 'write', address: a };
-    case 4:
-      return { kind: 'data', driver: DRIVERS[a]!, data: b };
-    case 5:
-      return { kind: 'fetched', word: a };
-    case 6:
-      return { kind: 'decoded', word: a };
-    case 7:
-      return { kind: 'result', result: a };
-    case 8:
-      return { kind: 'register', register: a, name: registerName(isa, a), old: b, new: c };
-    case 9:
-      return { kind: 'flags', old: decodeFlags(b), new: decodeFlags(c), restored: false };
-    case 10:
-      return { kind: 'memory', address: a, old: b, new: c };
-    case 11:
-      return { kind: 'pc', old: b, new: c };
-    case 12:
-      return { kind: 'halted' };
-    case 13:
-      return { kind: 'faulted', fault: decodeFault(a, b) };
-    case 14:
-      return { kind: 'stalled', cause: STALLS[a]! };
-    case 15:
-      return { kind: 'flushed', count: a };
-    case 16:
-      return { kind: 'forwarded', operand: OPERANDS[a]!, from: STAGES[b]! };
-    case 17:
-      return { kind: 'flagsComputed', flags: decodeFlags(c) };
-    case 18:
-      return { kind: 'device', address: a, value: b };
-    case 19:
-      return { kind: 'cacheHit', address: a };
-    case 20:
-      return { kind: 'cacheMiss', address: a };
-    case 21:
-      return { kind: 'lineFilled', address: a };
-    case 22:
-      return { kind: 'interruptRequested', source: SOURCES[a]! };
-    case 23:
-      return { kind: 'interruptTaken', pc: a, vector: b };
-    case 24:
-      return { kind: 'interruptFinished', pc: a };
-    case 25:
-      return { kind: 'characterSent', code: a };
-    default:
-      throw new Error(`Evento desconocido: ${kind}`);
+    case 'stage':
+      return { kind, stage: STAGES[a]! };
+    case 'busReleased':
+    case 'halted':
+      return { kind };
+    case 'read':
+    case 'write':
+    case 'cacheHit':
+    case 'cacheMiss':
+    case 'lineFilled':
+      return { kind, address: a };
+    case 'data':
+      return { kind, driver: DRIVERS[a]!, data: b };
+    case 'fetched':
+    case 'decoded':
+      return { kind, word: a };
+    case 'result':
+      return { kind, result: a, inputs };
+    case 'register':
+      return { kind, register: a, name: registerName(isa, a), old: b, new: c };
+    case 'flags':
+      return { kind, old: decodeFlags(b), new: decodeFlags(c), restored: a === 1 };
+    case 'memory':
+      return { kind, address: a, old: b, new: c };
+    case 'pc':
+      return { kind, old: b, new: c };
+    case 'faulted':
+      return { kind, fault: decodeFault(a, b) };
+    case 'stalled': {
+      const name = c === NO_REGISTER ? 'flags' : registerName(isa, c);
+      return { kind, cause: STALLS[a]!, on: b === NO_INSTRUCTION ? null : { instruction: b, name } };
+    }
+    case 'flushed':
+      return { kind, count: a, oldest: b };
+    case 'forwarded':
+      return { kind, operand: OPERANDS[a]!, from: STAGES[b]!, value: c, producer: d };
+    case 'flagsComputed':
+      return { kind, flags: decodeFlags(a), inputs };
+    case 'device':
+      return { kind, address: a, value: b };
+    case 'interruptRequested':
+      return { kind, source: SOURCES[a]! };
+    case 'interruptTaken':
+      return { kind, pc: a, vector: b };
+    case 'interruptFinished':
+      return { kind, pc: a };
+    case 'characterSent':
+      return { kind, code: a };
+    case 'registerRead':
+      return { kind, operand: OPERANDS[a]!, register: b, name: registerName(isa, b), value: c };
+    case 'branch': {
+      // In ISA V1 the first input of a branch is the flags.
+      const [first] = inputs;
+      const condition = isa === 'v1' && first ? decodeFlags(first.value) : null;
+      return { kind, taken: a === 1, next: d, condition, inputs };
+    }
+    case 'loaded':
+      return { kind, address: a, value: b, bytes: c };
   }
 }
+
+const end = (code: number): End => ENDS[code] ?? 'none';
 
 export function decodeEvents(words: Uint32Array, isa: Isa = 'v1'): SimulatorEvent[] {
   const events: SimulatorEvent[] = [];
   for (let i = 0; i < words.length; i += EVENT_WORDS) {
     const at = (offset: number) => words[i + offset]!;
     const moment = at(4);
+    const route = at(7);
+    const kind = EVENT_KINDS[moment & 0xff];
+    if (!kind) throw new Error(`Evento desconocido: ${moment & 0xff}`);
+    const input = (shift: number, value: number): Input | null => {
+      const from = end((route >>> shift) & 0xff);
+      return from === 'none' ? null : { value, from };
+    };
+    const instruction = at(5);
     events.push({
       sequence: wide(at(0), at(1)),
       cycle: wide(at(2), at(3)),
       during: STAGES[(moment >>> 8) & 0xff]!,
       phase: PHASES[(moment >>> 16) & 0xff]!,
-      ...decodeBody(isa, moment & 0xff, at(5), at(6), at(7)),
+      by: instruction === NO_INSTRUCTION ? null : { id: instruction, pc: at(6) },
+      route: { from: end(route & 0xff), to: end((route >>> 8) & 0xff) },
+      ...decodeBody(isa, kind, [input(16, at(9)), input(24, at(10))], words.subarray(i + 8, i + EVENT_WORDS)),
     });
-  }
-  for (const { kind, cycle, phase } of events) {
-    if (kind !== 'interruptFinished') continue;
-    for (const event of events) {
-      if (event.kind === 'flags' && event.cycle === cycle && event.phase === phase) event.restored = true;
-    }
   }
   return events;
 }

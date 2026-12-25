@@ -87,7 +87,7 @@ fn data_dependencies() {
     let forwards: Vec<_> = machine
         .events()
         .filter_map(|event| match event.kind {
-            EventKind::Forwarded { operand, from } => Some((event.cycle, operand, from)),
+            EventKind::Forwarded { operand, from, .. } => Some((event.cycle, operand, from)),
             _ => None,
         })
         .collect();
@@ -452,9 +452,9 @@ fn events_of_a_comparison_and_a_jump() {
         .events()
         .filter_map(|event| {
             let text = match event.kind {
-                EventKind::FlagsComputed { flags } => format!("flags z={}", flags.z),
-                EventKind::Forwarded { operand, from } => format!("{operand:?} from {from:?}"),
-                EventKind::Flushed { count } => format!("flush {count}"),
+                EventKind::FlagsComputed { flags, .. } => format!("flags z={}", flags.z),
+                EventKind::Forwarded { operand, from, .. } => format!("{operand:?} from {from:?}"),
+                EventKind::Flushed { count, .. } => format!("flush {count}"),
                 EventKind::PcWritten { old, new } => format!("pc {old}-{new}"),
                 EventKind::BusReleased => "bus free".into(),
                 EventKind::Halted => "halt".into(),

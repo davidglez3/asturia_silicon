@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { describeEvent } from '../../src/simulator/format';
+import { describeEvent, describeOrigin } from '../../src/simulator/format';
 import { EXAMPLES } from '../../src/simulator/examples';
 import { componentsOf, pathsOf, wiresOf } from '../../src/simulator/activity';
 import { Session, type Storage } from '../../src/simulator/session';
@@ -129,8 +129,8 @@ describe('Session', () => {
     const used: string[] = [];
     for (let i = 0; i < 24; i++) {
       await session.step('phase');
-      const { recent, instruction, last } = session.getState().snapshot!;
-      for (const wire of recent.flatMap((event) => wiresOf(event, instruction, false))) {
+      const { recent, last } = session.getState().snapshot!;
+      for (const wire of recent.flatMap(wiresOf)) {
         used.push(`${last!.stage} ${last!.phase} ${wire}`);
       }
     }
@@ -259,7 +259,7 @@ describe('Session', () => {
       const { recent, executing } = session.getState().snapshot!;
       const event = recent.find((item) => item.kind === kind)!;
       expect(executing).toBe(text);
-      expect(wiresOf(event, executing, false)).toEqual(['registers-alu']);
+      expect(wiresOf(event)).toEqual(['registers-alu']);
       expect(componentsOf(event)).toContain('cpu.alu');
     }
   });
@@ -321,7 +321,7 @@ describe('Session', () => {
     ({ recent } = session.getState().snapshot!);
     // The word comes from the cache, not from the bus.
     const fetched = recent.find(({ kind }) => kind === 'fetched')!;
-    expect(wiresOf(fetched, null, true)).toEqual(['cache-ir']);
+    expect(wiresOf(fetched)).toEqual(['cache-ir']);
     await session.step('instruction');
     const { caches } = session.getState().snapshot!;
     expect(caches!.code.lines[0]).toMatchObject({ address: 0 });
@@ -561,9 +561,70 @@ describe('Session', () => {
         if (event.kind !== 'flags') continue;
         found++;
         expect(componentsOf(event)).toEqual(['cpu.flags']);
-        expect(wiresOf(event, 'RTI', false)).toEqual([]);
+        expect(wiresOf(event)).toEqual([]);
       }
     }
     expect(found).toBe(1);
+  });
+
+  it('says why a stage waits and where each value comes from', async () => {
+    await start();
+    session.setSource('LOAD R1, [R0 + #64]\nADD R2, R1, R1\nHALT');
+    await session.setConfig({ ...session.getState().config, cpu: 'pipeline' });
+    for (let i = 0; i < 5; i++) await session.step('cycle');
+    const { events } = session.getState().snapshot!;
+    const waiting = events.find(({ kind }) => kind === 'stalled')!;
+    expect(waiting).toMatchObject({ by: { id: 1, pc: 4 }, on: { instruction: 0, name: 'R1' } });
+    expect(describeOrigin(waiting)).toBe('depende de R1, de la instrucción n.º 1');
+    const added = events.findLast(({ kind }) => kind === 'result')!;
+    expect(added).toMatchObject({ by: { id: 1 }, inputs: [{ value: 0, from: 'latch' }, { value: 0, from: 'latch' }] });
+    expect(events.find(({ kind }) => kind === 'loaded')).toMatchObject({ address: 64, route: { from: 'ram', to: 'latch' } });
+  });
+
+  it('uses the ALU to compare in RISC-V, and the flags in ISA V1', async () => {
+    await start();
+    const branch = async (source: string) => {
+      session.setSource(source);
+      const resolved = () => session.getState().snapshot!.recent.some(({ kind }) => kind === 'branch');
+      for (let i = 0; i < 30 && (i === 0 || !resolved()); i++) await session.step('phase');
+      expect(session.getState().diagnostics).toEqual([]);
+      const { recent } = session.getState().snapshot!;
+      return { event: recent.find(({ kind }) => kind === 'branch')!, paths: pathsOf(session.getState().snapshot!) };
+    };
+    const byFlags = await branch('CMP R0, #0\nJEQ fin\nfin: HALT');
+    expect(byFlags.event).toMatchObject({ taken: true, next: 8, condition: { z: true } });
+    expect(componentsOf(byFlags.event)).toEqual(['cpu.control', 'cpu.flags']);
+    expect(byFlags.paths).not.toContain('registers-alu');
+    await session.setIsa('rv32i');
+    const byRegisters = await branch('bne zero, zero, fin\nfin: ebreak');
+    expect(byRegisters.event).toMatchObject({ taken: false, next: 4, condition: null });
+    expect(componentsOf(byRegisters.event)).toEqual(['cpu.control', 'cpu.alu']);
+    expect(byRegisters.paths).toContain('registers-alu');
+  });
+
+  it('records less without changing the execution', async () => {
+    await start();
+    session.setSpeed('max');
+    const results = [];
+    for (const level of ['full', 'summary', 'off'] as const) {
+      await session.setTrace(level);
+      // The level survives a new machine.
+      await session.setConfig({ ...session.getState().config });
+      await session.run();
+      await until('halted');
+      const { events, counts, machine: state } = session.getState().snapshot!;
+      results.push({ stored: events.length > 0, halted: counts.halted, writes: counts.register, state });
+    }
+    const [full, summary, off] = results;
+    expect(full).toMatchObject({ stored: true, halted: 1 });
+    expect(summary).toEqual({ ...full, stored: false });
+    expect(off).toEqual({ ...full, stored: false, halted: 0, writes: 0 });
+  });
+
+  it('does not invent the stage when nothing is recorded', async () => {
+    await start();
+    await session.setTrace('off');
+    await session.step('cycle');
+    expect(session.getState().snapshot!.last).toEqual({ cycle: 0, stage: null, phase: 'Latch' });
   });
 });

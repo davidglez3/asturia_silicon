@@ -77,6 +77,7 @@ export const highlighting = syntaxHighlighting(
     { tag: tags.meta, class: 'tok-directive' },
     { tag: tags.keyword, class: 'tok-mnemonic' },
     { tag: tags.variableName, class: 'tok-register' },
-    { tag: tags.number, class: 'tok-number' },
+    { tag: [tags.number, tags.string], class: 'tok-number' },
+    { tag: tags.typeName, class: 'tok-register' },
   ]),
 );

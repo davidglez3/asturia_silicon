@@ -1,8 +1,11 @@
 //! Caches, devices and interrupts (`docs/architecture/HARDWARE.md`).
 
+mod common;
+
 use silicon_core::cpu::alu::AluOp;
 use silicon_core::cpu::isa::{Condition, Instruction as I, JumpTarget, Reg, Src};
 use silicon_core::cpu::operation::Isa;
+use silicon_core::machine::MAX_TRACE_CAPACITY;
 use silicon_core::machine::Stage;
 use silicon_core::trace::EventKind;
 use silicon_core::{Computer, Config, ConfigError, Fault, Machine, Pipeline, Status};
@@ -483,6 +486,21 @@ fn what_follows_an_rti_is_decoded_again() {
     assert!(returned_there >= 3, "{returned_there}");
 }
 
+/// Only the instruction that finishes an interrupt restores the flags.
+fn check_restored(machine: &dyn Computer, context: &str) {
+    let returns: Vec<_> = machine
+        .events()
+        .filter(|event| matches!(event.kind, EventKind::InterruptFinished { .. }))
+        .map(|event| event.instruction)
+        .collect();
+    for event in machine.events() {
+        if let EventKind::FlagsWritten { restored, .. } = event.kind {
+            let expected = returns.binary_search(&event.instruction).is_ok();
+            assert_eq!(restored, expected, "{context}");
+        }
+    }
+}
+
 struct Rng(u64);
 
 impl Rng {
@@ -555,6 +573,7 @@ fn random_body(rng: &mut Rng) -> Vec<I> {
 #[test]
 fn interrupts_do_not_disturb_the_program() {
     let mut taken = 0;
+    let mut replayed = 0;
     for seed in 0..400u64 {
         let mut rng = Rng(seed);
         let body = random_body(&mut rng);
@@ -566,10 +585,12 @@ fn interrupts_do_not_disturb_the_program() {
         let period = 60 + 20 * u16::from(wait) + rng.below(200) as u16;
         let program = words(&with_timer(period, &body));
         for cache in [false, true] {
-            for (model, mut machine) in computers(config(wait, cache, true), &program)
-                .into_iter()
-                .enumerate()
-            {
+            let config = Config {
+                trace_capacity: MAX_TRACE_CAPACITY,
+                ..config(wait, cache, true)
+            };
+            for (model, mut machine) in computers(config, &program).into_iter().enumerate() {
+                let memory = machine.ram().bytes().to_vec();
                 machine.run(1_000_000);
                 let context = format!("seed {seed}, cache {cache}, model {model}");
                 assert_eq!(machine.status(), Status::Halted, "{context}");
@@ -598,9 +619,20 @@ fn interrupts_do_not_disturb_the_program() {
                     );
                 }
                 taken += handled;
+                // Longer programs do not fit in the history.
+                if machine
+                    .events()
+                    .next()
+                    .is_some_and(|event| event.sequence == 0)
+                {
+                    common::replay(machine.as_ref(), &memory, 0, &context);
+                    check_restored(machine.as_ref(), &context);
+                    replayed += handled;
+                }
             }
         }
     }
+    assert!(replayed > 1000, "{replayed}");
     assert!(taken > 5000, "{taken}");
 }
 

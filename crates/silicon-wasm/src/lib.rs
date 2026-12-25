@@ -7,13 +7,14 @@ pub mod lab;
 use silicon_asm::elf;
 use silicon_core::cpu::operation::Isa;
 use silicon_core::machine::Stage;
+use silicon_core::trace::TraceLevel;
 use silicon_core::{Computer, Config, Machine, Pipeline};
 use wasm_bindgen::prelude::*;
 
 /// Version of the numeric formats and of this interface.
 #[wasm_bindgen(js_name = protocolVersion)]
 pub fn protocol_version() -> u32 {
-    4
+    encode::PROTOCOL
 }
 
 /// Instruction sets: 0 is ISA v1 and 1 is RV32I.
@@ -249,7 +250,32 @@ impl Simulator {
     /// The last `limit` events recorded, oldest first.
     pub fn events(&self, limit: usize) -> Vec<u32> {
         let events = self.get().last_events(limit);
-        events.iter().flat_map(encode::event).collect()
+        let cached = self.get().config().cache;
+        let mut words = Vec::with_capacity(events.len() * encode::EVENT_WORDS);
+        for event in &events {
+            words.extend(encode::event(event, cached));
+        }
+        words
+    }
+
+    /// How much is recorded: 0 nothing, 1 totals and 2 also the last events.
+    #[wasm_bindgen(js_name = setTraceLevel)]
+    pub fn set_trace_level(&mut self, level: u8) -> Result<(), JsError> {
+        let level = match level {
+            0 => TraceLevel::Off,
+            1 => TraceLevel::Summary,
+            2 => TraceLevel::Full,
+            _ => return Err(JsError::new("nivel de traza desconocido")),
+        };
+        self.get_mut().set_trace_level(level);
+        Ok(())
+    }
+
+    /// Events of each kind since reset.
+    #[wasm_bindgen(js_name = eventCounts)]
+    pub fn event_counts(&self) -> Vec<f64> {
+        let counts = self.get().event_counts();
+        counts.iter().map(|count| *count as f64).collect()
     }
 
     /// The last cycles of the pipeline, oldest first; empty in other models.

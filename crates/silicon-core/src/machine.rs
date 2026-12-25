@@ -2,7 +2,7 @@
 
 use std::fmt;
 
-use crate::access::Access;
+use crate::access::{Access, Written};
 use crate::bus::Bus;
 use crate::computer::{Common, Computer};
 use crate::cpu::exec::Outcome;
@@ -10,7 +10,7 @@ use crate::cpu::exec::Width;
 use crate::cpu::operation::{Isa, Operation};
 use crate::hash::Fnv;
 use crate::memory::AccessError;
-use crate::trace::EventKind;
+use crate::trace::{At, Component, EventKind, Operand};
 
 /// Largest RAM accepted, in bytes.
 pub const MAX_RAM_SIZE: u32 = 1024 * 1024;
@@ -166,8 +166,17 @@ impl Machine {
         self.stage = stage;
     }
 
+    /// The instruction in progress. They are numbered as they finish.
+    fn at(&self) -> At {
+        At {
+            stage: self.stage,
+            instruction: self.common.retired as u32,
+            pc: self.pc,
+        }
+    }
+
     fn emit(&mut self, kind: EventKind) {
-        self.common.emit(self.stage, kind);
+        self.common.emit(self.at(), kind);
     }
 
     fn reg(&self, reg: u8) -> u32 {
@@ -182,12 +191,21 @@ impl Machine {
                 let instruction = self.decoded();
                 let data = instruction.data_access()?;
                 let [_, value] = self.operands(instruction);
-                (self.pending.result, data.width, data.write.then_some(value))
+                let written = Written {
+                    value,
+                    from: Component::Registers,
+                    reg: instruction.sources()[1],
+                };
+                (
+                    self.pending.result,
+                    data.width,
+                    data.write.then_some(written),
+                )
             }
             _ => return None,
         };
         Some(Access {
-            stage: self.stage,
+            at: self.at(),
             address,
             width,
             write,
@@ -207,7 +225,8 @@ impl Machine {
             self.common.drive_access(access);
         }
         if !was_idle && self.common.bus == Bus::default() {
-            self.emit(EventKind::BusReleased);
+            self.common
+                .emit(At::nobody(self.stage), EventKind::BusReleased);
         }
     }
 
@@ -258,6 +277,9 @@ impl Machine {
         if let Some(fault) = self.common.jump_fault(self.pending) {
             return self.fault(fault);
         }
+        if self.common.trace.is_on() {
+            self.report_execute(instruction, operands);
+        }
         let following = if instruction.data_access().is_some() {
             Stage::Memory
         } else if instruction.destination().is_some() {
@@ -265,10 +287,31 @@ impl Machine {
         } else {
             return self.retire();
         };
-        self.emit(EventKind::ResultComputed {
-            result: self.pending.result,
-        });
         self.enter(following);
+    }
+
+    fn report_execute(&mut self, instruction: Operation, operands: [u32; 2]) {
+        let is_store = instruction.data_access().is_some_and(|data| data.write);
+        for (index, operand) in [Operand::A, Operand::B].into_iter().enumerate() {
+            // The word to store is read in Memory.
+            if let Some(reg) = instruction.sources()[index]
+                && !(is_store && index == 1)
+            {
+                self.emit(EventKind::RegisterRead {
+                    operand,
+                    reg,
+                    value: operands[index],
+                });
+            }
+        }
+        let from = [Component::Registers; 2];
+        let flags = (self.common.flags, Component::Flags);
+        if let Some(kind) = instruction.work(self.pc, operands, from, self.pending) {
+            self.emit(kind);
+        }
+        if let Some(kind) = instruction.branch(operands, from, flags, self.pending) {
+            self.emit(kind);
+        }
     }
 
     fn latch_memory(&mut self) {
@@ -281,6 +324,7 @@ impl Machine {
             Some(Ok(_)) if access.write.is_some() => self.retire(),
             Some(Ok(data)) => {
                 self.pending.result = self.decoded().loaded(address, data);
+                self.common.report_read(access, self.pending.result);
                 if self.decoded().destination().is_some() {
                     self.enter(Stage::Writeback);
                 } else {
@@ -304,24 +348,26 @@ impl Machine {
 
     /// Commits flags and PC, and completes the instruction.
     fn retire(&mut self) {
+        let at = self.at();
         if let Some(new) = self.pending.flags {
             let old = std::mem::replace(&mut self.common.flags, new);
-            self.emit(EventKind::FlagsWritten { old, new });
+            let restored = self.instruction.is_some_and(Operation::returns);
+            self.emit(EventKind::FlagsWritten { old, new, restored });
         }
         self.common.retired += 1;
         if self.instruction.is_some_and(Operation::halts) {
             self.common.status = Status::Halted;
-            self.emit(EventKind::Halted);
+            self.common.emit(at, EventKind::Halted);
             return;
         }
         let next = self.pending.next_pc;
         let instruction = self.decoded();
         let new = self
             .common
-            .next_instruction(self.stage, instruction, next)
+            .next_instruction(at, instruction, next)
             .unwrap_or(next);
         let old = std::mem::replace(&mut self.pc, new);
-        self.emit(EventKind::PcWritten { old, new });
+        self.common.emit(at, EventKind::PcWritten { old, new });
         self.instruction = None;
         self.enter(Stage::Fetch);
     }

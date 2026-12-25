@@ -1,6 +1,8 @@
 //! Compares the machine with a second, deliberately simple interpreter written
 //! from ISA_V1.md. It shares no code with the core: it reads raw bit fields.
 
+mod common;
+
 use silicon_core::machine::Stage;
 use silicon_core::{Computer, Config, Fault, Machine, Pipeline, Status};
 
@@ -427,4 +429,108 @@ fn pipeline_matches_the_multicycle_machine() {
     assert!(ends.iter().all(|count| *count > 0), "{ends:?}");
     assert!(lost.iter().all(|count| *count > 1000), "{lost:?}");
     assert!(rewritten > 500, "{rewritten}");
+}
+
+/// Whether a branch with offset 0 meets its condition.
+fn jumps_nowhere(before: &Model, op: u32, word: u32) -> bool {
+    let [z, n, c, v] = before.f;
+    let holds = [z, !z, n != v, n == v, !c, c, v, !v];
+    word & 0xFFFF == 0 && matches!(op, 0x21..=0x28) && holds[op as usize - 0x21]
+}
+
+/// Fields read by an instruction, from the table of ISA_V1.md.
+fn fact(before: &Model, after: &Model, word: u32) -> common::Fact {
+    let op = word >> 26;
+    let (d, a, b) = (word >> 23 & 7, word >> 20 & 7, word >> 17 & 7);
+    let by_register = word >> 16 & 1 == 0;
+    let first = match op {
+        0x04 => Some(d),
+        0x08 | 0x09 | 0x10..=0x19 => Some(a),
+        _ => None,
+    };
+    let second = match op {
+        0x09 => Some(d),
+        0x03 | 0x10..=0x14 | 0x16..=0x20 if by_register => Some(b),
+        _ => None,
+    };
+    let value = |reg: u32| (reg as u8, before.r[reg as usize]);
+    let sources = [first.map(value), second.map(value)];
+    let address = before.r[a as usize].wrapping_add_signed((word as u16 as i16).into());
+    let writes = matches!(op, 0x03 | 0x04 | 0x08 | 0x10..=0x18);
+    common::Fact {
+        pc: before.pc,
+        word,
+        sources,
+        written: writes.then(|| (d as u8, after.r[d as usize])),
+        loaded: (op == 0x08).then(|| (address, after.r[d as usize])),
+        stored: (op == 0x09).then(|| (address, before.r[d as usize])),
+        jump: matches!(op, 0x20..=0x28).then_some(after.pc),
+        // A jump to the next instruction is also taken.
+        taken: after.pc != before.pc.wrapping_add(4)
+            || op == 0x20
+            || jumps_nowhere(before, op, word),
+        flags: matches!(op, 0x10..=0x19).then_some(after.f),
+        reads_flags: matches!(op, 0x21..=0x28).then_some(before.f),
+    }
+}
+
+#[test]
+fn events_tell_what_happened() {
+    let mut seen = common::Seen::default();
+    for seed in 0..1500u64 {
+        let mut rng = Rng(seed ^ 0x5A5A_0000);
+        let program: Vec<u32> = (0..64).map(|_| random_word(&mut rng)).collect();
+        let config = Config {
+            ram_size: RAM as u32,
+            wait_states: (seed % 3) as u8,
+            cache: seed / 3 % 2 == 1,
+            trace_capacity: 65_536,
+            ..Config::default()
+        };
+        let create = |model: u64| -> Box<dyn Computer> {
+            match model {
+                0 => Box::new(Machine::new(config, &program).unwrap()),
+                model => Box::new(Pipeline::new(config, model == 1, &program).unwrap()),
+            }
+        };
+        let memory = create(0).ram().bytes().to_vec();
+        let mut model = Model {
+            r: [0; 8],
+            pc: 0,
+            f: [false; 4],
+            mem: memory.clone(),
+            end: End::Running,
+            cycles: 0,
+            retired: 0,
+            wait: 0,
+        };
+        let mut facts = Vec::new();
+        while model.end == End::Running && facts.len() < 150 {
+            let before = Model {
+                mem: model.mem.clone(),
+                ..model
+            };
+            model.step();
+            if model.retired > before.retired {
+                facts.push(fact(&before, &model, before.load(before.pc)));
+            }
+        }
+        for kind in 0..3 {
+            let mut machine = create(kind);
+            for _ in 0..facts.len() {
+                machine.step_instruction();
+            }
+            let context = format!("seed {seed}, model {kind}");
+            common::replay(machine.as_ref(), &memory, 0, &context);
+            common::check(machine.as_ref(), &facts, &mut seen, &context);
+            common::levels(&|| create(kind), 200, &context);
+        }
+    }
+    println!("{seen:?}");
+    assert!(
+        seen.forwarded > 1000 && seen.from_registers > 1000,
+        "{seen:?}"
+    );
+    assert!(seen.discarded > 1000 && seen.waits > 1000, "{seen:?}");
+    assert!(seen.loads > 1000 && seen.stores > 1000, "{seen:?}");
 }

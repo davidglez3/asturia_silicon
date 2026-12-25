@@ -1,6 +1,8 @@
-# Protocolo WASM v4
+# Protocolo WASM v5
 
 Implementado en `crates/silicon-wasm/src/encode.rs`, `apps/web/src/workers/` y `apps/web/src/simulator/decode.ts`. Cambiar un formato exige subir la versión, que se comprueba al arrancar.
+
+Las constantes de TypeScript (`apps/web/src/simulator/protocol.generated.ts`) salen de Rust: `UPDATE_PROTOCOL=1 cargo test -p silicon-wasm`. Sin esa variable, la prueba falla si no coinciden.
 
 ## Mensajes
 
@@ -9,12 +11,13 @@ Cada petición lleva `version`, `id` y un comando; recibe un `reply` o un `error
 | Comando | Efecto |
 |---|---|
 | `initialize {isa, ramSize, waitStates, cpu, cache}` | Crea la máquina, vacía y sin breakpoints |
-| `assemble {source}` | Devuelve punto de entrada, palabras, líneas y diagnósticos, según la arquitectura de la máquina. No la modifica |
+| `assemble {source, isa?}` | Devuelve punto de entrada, palabras, líneas y diagnósticos, según la arquitectura de la máquina o la indicada. No la modifica |
 | `listExecutable {file}` | Convierte un ELF de RV32I en texto ensamblador |
 | `load {words, entry}` | Sustituye el programa y reinicia |
 | `reset`, `run`, `pause` | Control de ejecución |
 | `step {unit}` | Avanza una microfase, un ciclo o una instrucción |
 | `setSpeed {speed}` | Ciclos por segundo, o `max` |
+| `setTrace {level}` | `off`, `summary` o `full`. Se conserva al cambiar de máquina |
 | `setBreakpoints {addresses}` | Sustituye todos los breakpoints |
 | `watchMemory {window}` | Rango de memoria incluido en cada estado, hasta 4 KiB |
 | `type {text}` | Caracteres para la consola, hasta 256 |
@@ -46,34 +49,48 @@ Hasta 10 ciclos por segundo se publica cada microfase. Por encima, se agrupan ci
 
 En las máscaras, un bit en ninguna es `Z` y en ambas es `X`. Control: línea 0, lectura; línea 1, escritura.
 
-## Evento: 8 palabras `u32`
+## Evento: 13 palabras `u32`
 
-`sequence` (2), `cycle` (2), `tipo | etapa << 8 | microfase << 16` y tres valores.
+Significado, recorridos y garantías: [[EVENTS]].
+
+| Palabras | Contenido |
+|---|---|
+| 0–1, 2–3 | `sequence` y `cycle`, parte baja y alta |
+| 4 | tipo, etapa << 8, microfase << 16 |
+| 5, 6 | número de instrucción (4294967295 si ninguna) y su dirección |
+| 7 | origen, destino << 8, origen de la entrada A << 16, origen de la B << 24 |
+| 8–12 | valores |
+
+Componentes: 0 ninguno, 1 PC, 2 IR, 3 control, 4 registros, 5 flags, 6 ALU, 7 caché, 8 registro intermedio, 9 RAM, 10 periféricos, 11 bus, 12 copia de una interrupción.
 
 | Tipo | Valores |
 |---|---|
 | 0 etapa iniciada | etapa |
-| 1 bus liberado | — |
+| 1 bus liberado, 12 fin del programa | — |
 | 2 lectura, 3 escritura solicitada | dirección |
 | 4 datos activados | driver (0 CPU, 1 RAM, 2 periférico), dato |
 | 5 leída, 6 decodificada | palabra |
-| 7 resultado de la ALU | valor |
+| 7 resultado de la ALU | resultado, entrada A, entrada B |
 | 8 registro | número, anterior, nuevo |
-| 9 flags | 0, anteriores, nuevos |
+| 9 flags | 1 si los restaura una interrupción, anteriores, nuevos |
 | 10 memoria | dirección, anterior, nuevo |
 | 11 PC | 0, anterior, nuevo |
-| 12 fin del programa | — |
 | 13 fallo | código, detalle |
-| 14 etapa detenida | causa: 0 dato, 1 RAM, 2 bus |
-| 15 instrucciones descartadas | cantidad |
-| 16 forwarding | operando (0 primero, 1 segundo, 2 flags), etapa de origen |
-| 17 flags calculados | 0, 0, flags |
+| 14 etapa detenida | causa (0 dato, 1 RAM, 2 bus), instrucción que produce el dato, registro (255: flags) |
+| 15 instrucciones descartadas | cantidad, la más antigua |
+| 16 forwarding | operando (0 primero, 1 segundo, 2 flags), etapa de origen, valor, instrucción que lo produjo |
+| 17 flags calculados | flags, entrada A, entrada B |
 | 18 periférico escrito | dirección, valor |
 | 19 acierto, 20 fallo, 21 línea guardada | dirección |
 | 22 petición de interrupción | 0 temporizador, 1 consola |
 | 23 interrupción | PC guardado, dirección de la rutina |
 | 24 fin de la interrupción | PC al que se vuelve |
 | 25 carácter enviado | código |
+| 26 registro leído | operando, número, valor |
+| 27 salto resuelto | 1 si se toma, entrada A, entrada B, dirección siguiente. En la ISA V1, la entrada A son los flags |
+| 28 lectura terminada | dirección, valor, bytes |
+
+Cada estado incluye además `counts`: cuántos eventos de cada tipo desde el reinicio.
 
 ## Ciclo del pipeline: 23 palabras `u32`
 

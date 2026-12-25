@@ -33,6 +33,9 @@ const SHORTCUTS: [string, string][] = [
   ['Mayús + F9', 'Avanzar un ciclo'],
   ['F10', 'Avanzar una instrucción'],
   ['Ctrl + Intro', 'Ensamblar'],
+  ['Ctrl + F', 'Buscar y sustituir en el archivo'],
+  ['Ctrl + Espacio', 'Ver sugerencias; Tab acepta una'],
+  ['F12', 'Ir a la definición de la etiqueta'],
   ['F7', 'Poner o quitar un breakpoint en la línea del editor'],
 ];
 

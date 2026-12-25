@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import { forwardedIn, wiresOf, type Wire } from '../simulator/activity';
+import { wiresOf, type Wire } from '../simulator/activity';
 import type { ComponentId } from '../simulator/components';
 import { level, registerName } from '../simulator/decode';
 import { count, hex, lines, word } from '../simulator/format';
@@ -82,7 +82,7 @@ export function Diagram({ session, onInspect }: Props) {
   );
   const used = new Set(
     snapshot && !snapshot.aggregated
-      ? snapshot.recent.flatMap((event) => wiresOf(event, snapshot.executing, caches !== null, forwardedIn(snapshot)))
+      ? snapshot.recent.flatMap(wiresOf)
       : [],
   );
   const bus = machine?.bus;

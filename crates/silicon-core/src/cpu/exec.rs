@@ -3,6 +3,7 @@
 
 use super::alu::{self, AluOp, Flags, sign_extend};
 use super::isa::{Instruction, JumpTarget, Reg, Src};
+use crate::trace::{Component, Input};
 
 /// Size of a memory access.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -82,6 +83,49 @@ impl Instruction {
     /// Whether it accesses data memory.
     pub fn accesses_memory(self) -> bool {
         matches!(self, Self::Load { .. } | Self::Store { .. })
+    }
+
+    /// What enters the ALU, given its register operands.
+    pub(crate) fn inputs(self, a: Input, b: Input) -> [Input; 2] {
+        let immediate = |value| Input::new(value, Component::Ir);
+        let second = |src: Src, extend: fn(u16) -> u32| match src {
+            Src::Reg(_) => b,
+            Src::Imm(imm) => immediate(extend(imm)),
+        };
+        match self {
+            Self::Mov { src, .. } => [Input::NONE, second(src, sign_extend)],
+            Self::MovHi { imm, .. } => [a, immediate(u32::from(imm) << 16)],
+            Self::Load { offset, .. } | Self::Store { offset, .. } => {
+                [a, immediate(i32::from(offset) as u32)]
+            }
+            Self::Alu { op, src, .. } => {
+                let b = match src {
+                    Src::Reg(_) => b,
+                    Src::Imm(imm) => immediate(op.extend(imm)),
+                };
+                [a, b]
+            }
+            Self::Cmp { src, .. } => [a, second(src, sign_extend)],
+            Self::Not { .. } => [a, Input::NONE],
+            _ => [Input::NONE; 2],
+        }
+    }
+
+    /// Whether a jump is taken, and what it depends on. None if it is not one.
+    pub(crate) fn decision(
+        self,
+        target: Input,
+        flags: Flags,
+        flags_input: Input,
+    ) -> Option<(bool, [Input; 2])> {
+        match self {
+            Self::Jmp(JumpTarget::Relative(_)) => Some((true, [Input::NONE; 2])),
+            Self::Jmp(JumpTarget::Register(_)) => Some((true, [Input::NONE, target])),
+            Self::Branch { condition, .. } => {
+                Some((flags.satisfies(condition), [flags_input, Input::NONE]))
+            }
+            _ => None,
+        }
     }
 
     /// Computes the instruction located at `pc` with the values of its

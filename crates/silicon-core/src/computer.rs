@@ -13,7 +13,7 @@ use crate::machine::{Config, ConfigError, MAX_RAM_SIZE, MAX_TRACE_CAPACITY};
 use crate::machine::{MicroPhase, Stage, Status, StopReason};
 use crate::memory::Ram;
 use crate::memory::cache::{Cache, LINE_BYTES};
-use crate::trace::{Event, EventKind, Trace};
+use crate::trace::{At, Event, EventKind, KINDS, Trace, TraceLevel};
 
 /// State shared by every model. Read it through [`Computer`].
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -38,7 +38,7 @@ pub struct Common {
     breakpoints: BTreeSet<u32>,
     /// `run` already stopped at the instruction about to start.
     pub(crate) breakpoint_reported: bool,
-    trace: Trace,
+    pub(crate) trace: Trace,
 }
 
 impl Common {
@@ -100,11 +100,12 @@ impl Common {
         self.cycles = 0;
         self.retired = 0;
         self.breakpoint_reported = false;
-        self.trace = Trace::new(self.config.trace_capacity);
+        self.trace.clear();
     }
 
-    pub(crate) fn emit(&mut self, stage: Stage, kind: EventKind) {
-        self.trace.record(self.cycles, stage, self.phase, kind);
+    #[inline(always)]
+    pub(crate) fn emit(&mut self, at: At, kind: EventKind) {
+        self.trace.record(self.cycles, at, self.phase, kind);
     }
 
     /// The devices work at the end of every cycle in which the machine runs.
@@ -123,7 +124,7 @@ impl Common {
             Tick::Requested(source) => EventKind::InterruptRequested { source },
             Tick::Sent(byte) => EventKind::CharacterSent { byte },
         };
-        self.emit(stage, kind);
+        self.emit(At::nobody(stage), kind);
     }
 
     pub(crate) fn sample_data(&self) -> u32 {
@@ -387,11 +388,27 @@ pub trait Computer {
         &self.common().config
     }
 
+    /// How much is recorded.
+    fn trace_level(&self) -> TraceLevel {
+        self.common().trace.level()
+    }
+
+    /// Changes how much is recorded, at any moment. Execution is not affected.
+    fn set_trace_level(&mut self, level: TraceLevel) {
+        self.common_mut().trace.set_level(level);
+    }
+
+    /// Events of each kind since reset, by [`EventKind::code`], except those that
+    /// happened with the level [`TraceLevel::Off`].
+    fn event_counts(&self) -> &[u64; KINDS] {
+        self.common().trace.counts()
+    }
+
     /// The last `limit` events, oldest first.
     fn last_events(&self, limit: usize) -> Vec<Event> {
-        let events = self.common().trace.events();
-        let skip = events.len().saturating_sub(limit);
-        events.skip(skip).copied().collect()
+        let trace = &self.common().trace;
+        let skip = trace.len().saturating_sub(limit);
+        trace.events().skip(skip).copied().collect()
     }
 
     /// The whole event history, oldest first.

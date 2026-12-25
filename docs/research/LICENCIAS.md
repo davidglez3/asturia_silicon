@@ -32,8 +32,10 @@ Una licencia de modelo no concede derechos de marca: ninguna pieza lleva nombres
 
 | Componente | Licencia | Obligación | Estado |
 |---|---|---|---|
-| `fflate` | MIT | Aviso | Probado en `poc/editor` |
-| `@codemirror/lang-cpp`, `@codemirror/lang-rust`, `@lezer/cpp`, `@lezer/rust` | MIT (archivo `LICENSE` de cada paquete) | Aviso | Probado en `poc/editor` |
+| `fflate` | MIT | Aviso | En la aplicación |
+| `@codemirror/autocomplete`, `@codemirror/search` | MIT | Aviso | En la aplicación |
+| `fake-indexeddb` | Apache-2.0 | No se distribuye | Solo pruebas |
+| `@codemirror/lang-cpp`, `@codemirror/lang-rust`, `@lezer/cpp`, `@lezer/rust` | MIT (archivo `LICENSE` de cada paquete) | Aviso | En la aplicación, se descargan al abrir C o Rust |
 | xterm.js | MIT | Aviso | Sin probar; prevista en el bloque F |
 | v86 | BSD-2; incluye SoftFloat, zstd y partes de QEMU con sus licencias | Avisos de todas | Probado en `poc/v86`. La licencia de su copia de zstd debe confirmarse antes de publicar |
 | `seabios.bin`, `vgabios.bin` (SeaBIOS 1.16.2) | LGPL-3.0 | Texto de la licencia, fuentes exactas con su configuración y posibilidad de sustituirlos | Solo local; sin distribuir |

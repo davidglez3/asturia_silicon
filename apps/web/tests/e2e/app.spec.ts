@@ -263,3 +263,35 @@ for (const [name, width, height] of [['desktop', 1440, 900], ['laptop', 1280, 72
   });
   }
 }
+
+test('says where each value comes from, and records less on request', async ({ page }) => {
+  await page.getByLabel('Abrir un ejemplo').selectOption('04-bucle');
+  await page.getByLabel('Velocidad').selectOption('max');
+  await button(page, 'Ejecutar').click();
+  await expect(status(page)).toHaveText('Programa terminado');
+  const list = page.getByRole('region', { name: 'Lista de eventos' });
+  await expect(list).toContainText('Salto no tomado');
+  await expect(list).toContainText('registro intermedio → registros');
+  await expect(list).toContainText(/instrucción n\.º \d+/);
+
+  const trace = page.getByLabel('Traza');
+  await trace.selectOption('summary');
+  await expect(list).toBeHidden();
+  const totals = page.getByRole('region', { name: 'Totales de eventos' });
+  await expect(totals.locator('div', { hasText: 'Paradas' })).toHaveText('Paradas1');
+  const before = await totals.innerText();
+  // The same program has the same totals, without storing anything.
+  await button(page, 'Reiniciar').click();
+  await button(page, 'Ejecutar').click();
+  await expect(status(page)).toHaveText('Programa terminado');
+  expect(await totals.innerText()).toBe(before);
+  const { violations } = await new AxeBuilder({ page }).include('.events').analyze();
+  expect(violations).toEqual([]);
+
+  await trace.selectOption('off');
+  await expect(page.getByText('No se guarda lo que ocurre')).toBeVisible();
+  await button(page, 'Reiniciar').click();
+  await button(page, 'Ejecutar').click();
+  await expect(status(page)).toHaveText('Programa terminado');
+  await expect(page.getByTestId('r2')).toHaveText('0x00000037');
+});

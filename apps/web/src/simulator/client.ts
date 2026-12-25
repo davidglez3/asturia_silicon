@@ -1,5 +1,6 @@
 import {
   PROTOCOL_VERSION,
+  type Isa,
   type Assembly,
   type Command,
   type Request,
@@ -53,8 +54,8 @@ export class SimulatorClient {
     });
   }
 
-  async assemble(source: string): Promise<Assembly> {
-    const result = await this.send({ type: 'assemble', source });
+  async assemble(source: string, isa?: Isa): Promise<Assembly> {
+    const result = await this.send({ type: 'assemble', source, isa });
     if (!result || !('words' in result)) throw new Error('Respuesta inesperada del simulador');
     return result;
   }

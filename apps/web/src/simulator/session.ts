@@ -10,6 +10,7 @@ import type {
   StateMessage,
   StepUnit,
   StopReason,
+  TraceLevel,
 } from '../workers/protocol';
 import { MAX_PHASE_SPEED } from '../workers/engine';
 import { activeComponents, lastStep, latestEvents, type Step } from './activity';
@@ -25,10 +26,12 @@ import {
   type CacheState,
   type CycleView,
   type DevicesState,
+  type EventKind,
   type MachineState,
   type SimulatorEvent,
 } from './decode';
 import { EXAMPLES } from './examples';
+import { EVENT_KINDS } from './protocol.generated';
 import type { Base } from './format';
 
 export const MEMORY_WINDOW = 256;
@@ -38,6 +41,8 @@ export const RAM_SIZES = [4096, 65536, 1048576];
 export interface Snapshot {
   machine: MachineState;
   events: SimulatorEvent[];
+  /** How many of each kind since reset. */
+  counts: Record<EventKind, number>;
   /** Events that the views must show as current. */
   recent: SimulatorEvent[];
   active: Set<ComponentId>;
@@ -61,6 +66,8 @@ export interface SessionState {
   /** Last error, for the user. */
   error: string | null;
   source: string;
+  /** File of the project that is the program, or null for the loose one. */
+  file: string | null;
   exampleId: string | null;
   /** Changes when the editor must be rebuilt with another text. */
   documentId: number;
@@ -75,6 +82,7 @@ export interface SessionState {
   running: boolean;
   stop: StopReason | null;
   speed: Speed;
+  trace: TraceLevel;
   config: MachineConfig;
   memoryAddress: number;
   selected: ComponentId;
@@ -104,6 +112,8 @@ export class Session {
   private loads = 0;
   /** The same for the files being opened. */
   private openings = 0;
+  /** The loose program, while a file is the one in use. */
+  private loose: (Pick<SessionState, 'source' | 'exampleId' | 'breakpointLines'> & { isa: Isa }) | null = null;
   private inFlight: {
     client: SimulatorClient;
     source: string;
@@ -122,6 +132,7 @@ export class Session {
       phase: 'loading',
       error: null,
       source: saved ?? example.source,
+      file: null,
       exampleId: saved === null ? example.id : null,
       documentId: 0,
       dirty: true,
@@ -133,6 +144,7 @@ export class Session {
       running: false,
       stop: null,
       speed: 2,
+      trace: 'full',
       config: { isa, ramSize: 65536, waitStates: 0, cpu: 'multicycle', cache: false },
       memoryAddress: 0,
       selected: 'cpu',
@@ -160,10 +172,11 @@ export class Session {
       },
     });
     this.client = client;
-    const { config, speed, memoryAddress } = this.state;
+    const { config, speed, trace, memoryAddress } = this.state;
     try {
       await client.send({ type: 'initialize', config });
       await client.send({ type: 'setSpeed', speed });
+      await client.send({ type: 'setTrace', level: trace });
       await client.send({
         type: 'watchMemory',
         window: { address: memoryAddress, length: MEMORY_WINDOW },
@@ -263,6 +276,12 @@ export class Session {
     void this.command({ type: 'setSpeed', speed });
   }
 
+  /** Changes what is recorded. Execution is the same with any level. */
+  setTrace(trace: TraceLevel): Promise<void> {
+    this.set({ trace });
+    return this.command({ type: 'setTrace', level: trace });
+  }
+
   async setConfig(config: MachineConfig): Promise<void> {
     const { selected } = this.state;
     this.set({
@@ -281,8 +300,10 @@ export class Session {
     if (isa === config.isa) return;
     const example = firstExample(isa);
     const saved = this.stored(STORAGE_KEYS[isa]);
+    this.loose = null;
     this.set({
       source: saved ?? example.source,
+      file: null,
       exampleId: saved === null ? example.id : null,
       documentId: documentId + 1,
       breakpointLines: [],
@@ -314,8 +335,10 @@ export class Session {
     if (!isCurrent()) return;
     const { config } = this.state;
     const isa = isExecutable ? 'rv32i' : config.isa;
+    this.loose = null;
     this.set({
       source,
+      file: null,
       exampleId: null,
       documentId: documentId + 1,
       breakpointLines: [],
@@ -331,7 +354,55 @@ export class Session {
   setSource(source: string): void {
     if (source === this.state.source) return;
     this.set({ source, dirty: true, diagnostics: [] });
-    this.store(STORAGE_KEYS[this.state.config.isa], source);
+    // The project saves its own files.
+    if (this.state.file === null) this.store(STORAGE_KEYS[this.state.config.isa], source);
+  }
+
+  /** Problems in a text, without loading it. */
+  async check(source: string, isa: Isa = this.state.config.isa): Promise<Diagnostic[]> {
+    if (!this.client) throw new Error('El simulador no está disponible');
+    return (await this.client.assemble(source, isa)).diagnostics;
+  }
+
+  /** Shows the problems of the text being written, if it has not changed since. */
+  async checkSource(): Promise<void> {
+    const { source, config } = this.state;
+    try {
+      const diagnostics = await this.check(source);
+      const { state } = this;
+      if (state.dirty && state.source === source && state.config === config) this.set({ diagnostics });
+    } catch {
+      // Loading it will say what happens.
+    }
+  }
+
+  /** Uses a file of the project as the program. It is loaded, never run. */
+  openDocument(file: string, isa: Isa, source: string, breakpointLines: number[]): Promise<void> {
+    const { state } = this;
+    if (state.file === null) {
+      this.loose = { source: state.source, exampleId: state.exampleId, breakpointLines: state.breakpointLines, isa: state.config.isa };
+    }
+    return this.replaceProgram({ file, source, exampleId: null, breakpointLines }, isa);
+  }
+
+  /** Goes back to the loose program. */
+  async closeDocument(): Promise<void> {
+    if (this.state.file === null || !this.loose) return;
+    const { isa, ...program } = this.loose;
+    this.loose = null;
+    await this.replaceProgram({ file: null, ...program }, isa);
+  }
+
+  /** The file in use has another name. */
+  renameDocument(file: string): void {
+    if (this.state.file !== null) this.set({ file });
+  }
+
+  private async replaceProgram(program: Pick<SessionState, 'file' | 'source' | 'exampleId' | 'breakpointLines'>, isa: Isa): Promise<void> {
+    const { config, documentId } = this.state;
+    this.set({ ...program, documentId: documentId + 1, dirty: true, diagnostics: [], error: null });
+    if (isa === config.isa) await this.load();
+    else await this.setConfig({ ...config, isa });
   }
 
   setBreakpointLines(breakpointLines: number[]): void {
@@ -342,8 +413,10 @@ export class Session {
   async openExample(id: string): Promise<void> {
     const example = EXAMPLES.find((item) => item.id === id);
     if (!example || example.isa !== this.state.config.isa) return;
+    this.loose = null;
     this.set({
       source: example.source,
+      file: null,
       exampleId: id,
       documentId: this.state.documentId + 1,
       breakpointLines: example.breakpointLines,
@@ -418,7 +491,7 @@ export class Session {
   private receive(message: StateMessage): void {
     const machine = decodeState(message.state);
     const events = decodeEvents(message.events, machine.isa);
-    const { speed } = this.state;
+    const { speed, trace } = this.state;
     const aggregated = message.running && (speed === 'max' || speed > MAX_PHASE_SPEED);
     const cycles = message.pipeline ? decodeCycles(message.pipeline.cycles) : [];
     const texts = message.pipeline?.texts ?? new Map<number, string>();
@@ -430,9 +503,10 @@ export class Session {
       snapshot: {
         machine,
         events,
+        counts: Object.fromEntries(EVENT_KINDS.map((kind, index) => [kind, message.counts[index]!])) as Record<EventKind, number>,
         recent,
         active: activeComponents(recent),
-        last: lastStep(events, machine),
+        last: lastStep(events, machine, trace === 'full'),
         aggregated,
         memory: message.memory,
         instruction: message.instruction,

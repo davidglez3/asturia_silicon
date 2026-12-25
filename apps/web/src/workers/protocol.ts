@@ -1,5 +1,9 @@
 /** Messages between the page and the worker. See docs/architecture/WASM_PROTOCOL.md. */
-export const PROTOCOL_VERSION = 4;
+export { PROTOCOL_VERSION } from '../simulator/protocol.generated';
+
+/** What is kept of each event: nothing, how many, or also the last ones. */
+export const TRACE_LEVELS = ['off', 'summary', 'full'] as const;
+export type TraceLevel = (typeof TRACE_LEVELS)[number];
 
 /** Instruction set: the educational one, or RISC-V. */
 export const ISAS = ['v1', 'rv32i'] as const;
@@ -30,7 +34,8 @@ export type Speed = number | 'max';
 
 export type Command =
   | { type: 'initialize'; config: MachineConfig }
-  | { type: 'assemble'; source: string }
+  /** With the instruction set of the machine, unless another is given. */
+  | { type: 'assemble'; source: string; isa?: Isa }
   | { type: 'load'; words: Uint32Array; entry: number }
   /** Turns an ELF executable into assembly text. */
   | { type: 'listExecutable'; file: Uint8Array }
@@ -39,6 +44,7 @@ export type Command =
   | { type: 'run' }
   | { type: 'pause' }
   | { type: 'setSpeed'; speed: Speed }
+  | { type: 'setTrace'; level: TraceLevel }
   | { type: 'setBreakpoints'; addresses: number[] }
   | { type: 'watchMemory'; window: MemoryWindow }
   /** Characters for the console. */
@@ -85,6 +91,8 @@ export interface StateMessage {
   type: 'state';
   state: Uint32Array;
   events: Uint32Array;
+  /** Events of each kind since reset, in the order of `EVENT_KINDS`. */
+  counts: Float64Array;
   memory: { address: number; bytes: Uint8Array };
   /** Assembly text of the instruction register, once decoded. */
   instruction: string | null;

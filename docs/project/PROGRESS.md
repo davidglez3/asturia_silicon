@@ -1,6 +1,6 @@
 # Progreso
 
-**Fase actual:** rediseño visual, con la dirección artística pendiente de validar por el usuario. Las once fases del simulador están completas; el despliegue sigue aplazado.
+**Fase actual:** transformación en laboratorio integral ([[PLAN_INTEGRACION]]). La dirección visual sigue pendiente de validar por el usuario y el despliegue, aplazado.
 
 ## 2026-12-24
 - Hecho: auditoría, 14 agentes, configuración local, propuesta de arquitectura, borrador de ISA, decisiones y roadmap.
@@ -74,6 +74,15 @@
 - El usuario resolvió ADR-012 a ADR-018 (`DECISIONS.md`). Condiciones incorporadas a la arquitectura y al roadmap; nada implementado.
 - **Falta la aprobación visual personal de la placa.**
 - Corregido un error anterior: reabrir un ejemplo mientras se cargaba podía dejarlo como modificado. Tiene prueba.
+
+## 2026-12-25: laboratorio integral
+- Auditoría y plan: [[PLAN_INTEGRACION]].
+- **Contrato de eventos v2** y protocolo 5 ([[EVENTS]]). La interfaz ya no deduce conexiones. Tres niveles de traza.
+- La traza completa es entre un 18 y un 26 % más lenta que antes: no cumple el objetivo propuesto.
+- **Editor de proyectos** en la aplicación ([[EDITOR]]), a partir de `poc/editor`, que se conserva.
+- Las pruebas encontraron un defecto propio, ya corregido: deshacer una importación no devolvía el nombre ni los breakpoints.
+- La revisión previa al commit encontró por lectura cuatro casos en que el editor podía perder o pisar archivos del usuario: deshacer un borrado revertía todo el proyecto, deshacer no tenía vuelta atrás, renombrar o borrar seguían adelante tras un guardado fallido, y escribir durante un cambio de nombre dejaba un archivo duplicado. Reproducidos con pruebas y corregidos.
+- Falta la revisión de seguridad independiente de la importación.
 
 ## Pendiente del usuario
 1. Importar el repositorio en Vercel (`docs/deployment/VERCEL.md`).

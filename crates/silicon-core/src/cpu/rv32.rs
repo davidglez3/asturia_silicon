@@ -6,6 +6,7 @@
 use std::fmt;
 
 use super::exec::{Outcome, Width};
+use crate::trace::{Component, Input};
 
 /// A register, `x0` to `x31`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -500,6 +501,32 @@ impl Instruction {
             | Self::Load { rd, .. }
             | Self::OpImm { rd, .. }
             | Self::Op { rd, .. } => Some(rd).filter(|rd| *rd != Reg::ZERO),
+            _ => None,
+        }
+    }
+
+    /// What enters the ALU, given its register operands.
+    pub(crate) fn inputs(self, pc: u32, a: Input, b: Input) -> [Input; 2] {
+        let immediate = |value| Input::new(value, Component::Ir);
+        let pc = Input::new(pc, Component::Pc);
+        match self {
+            Self::Lui { imm, .. } => [Input::NONE, immediate(imm)],
+            Self::Auipc { imm, .. } => [pc, immediate(imm)],
+            // The return address.
+            Self::Jal { .. } | Self::Jalr { .. } => [pc, Input::new(4, Component::Control)],
+            Self::Load { offset, .. } | Self::Store { offset, .. } => [a, immediate(offset as u32)],
+            Self::OpImm { imm, .. } => [a, immediate(imm as u32)],
+            Self::Op { .. } => [a, b],
+            _ => [Input::NONE; 2],
+        }
+    }
+
+    /// Whether a jump is taken, and what it depends on. None if it is not one.
+    pub(crate) fn decision(self, a: Input, b: Input) -> Option<(bool, [Input; 2])> {
+        match self {
+            Self::Jal { .. } => Some((true, [Input::NONE; 2])),
+            Self::Jalr { .. } => Some((true, [a, Input::NONE])),
+            Self::Branch { condition, .. } => Some((condition.holds(a.value, b.value), [a, b])),
             _ => None,
         }
     }

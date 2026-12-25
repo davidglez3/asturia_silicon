@@ -5,6 +5,8 @@ use std::fmt;
 use super::alu::Flags;
 use super::exec::{Outcome, Width};
 use super::{isa, rv32};
+use crate::hash::flag_bits;
+use crate::trace::{Component, EventKind, Input};
 
 /// Instruction set of a processor.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
@@ -134,6 +136,50 @@ impl Operation {
             Self::V1(instruction) => instruction.execute(pc, operands, flags),
             Self::Rv32i(instruction) => instruction.execute(pc, operands),
         }
+    }
+
+    /// What the ALU did, to report it. `from` says where each operand
+    /// was obtained.
+    pub(crate) fn work(
+        self,
+        pc: u32,
+        operands: [u32; 2],
+        from: [Component; 2],
+        outcome: Outcome,
+    ) -> Option<EventKind> {
+        let [a, b] = [0, 1].map(|i| Input::new(operands[i], from[i]));
+        let inputs = match self {
+            Self::V1(instruction) => instruction.inputs(a, b),
+            Self::Rv32i(instruction) => instruction.inputs(pc, a, b),
+        };
+        if self.destination().is_some() || self.data_access().is_some() {
+            let result = outcome.result;
+            return Some(EventKind::ResultComputed { result, inputs });
+        }
+        let flags = outcome.flags.filter(|_| !self.returns())?;
+        Some(EventKind::FlagsComputed { flags, inputs })
+    }
+
+    /// How a jump was decided, to report it.
+    pub(crate) fn branch(
+        self,
+        operands: [u32; 2],
+        from: [Component; 2],
+        (flags, flags_from): (Flags, Component),
+        outcome: Outcome,
+    ) -> Option<EventKind> {
+        let [a, b] = [0, 1].map(|i| Input::new(operands[i], from[i]));
+        let flags_input = Input::new(flag_bits(flags), flags_from);
+        let (taken, inputs) = match self {
+            Self::V1(instruction) => instruction.decision(b, flags, flags_input)?,
+            Self::Rv32i(instruction) => instruction.decision(a, b)?,
+        };
+        let next = outcome.next_pc;
+        Some(EventKind::BranchResolved {
+            taken,
+            next,
+            inputs,
+        })
     }
 
     /// What a load at `address` obtains from the word that contains it.

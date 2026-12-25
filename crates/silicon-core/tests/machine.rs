@@ -4,7 +4,7 @@ use silicon_core::bus::{Driver, Lines, control};
 use silicon_core::cpu::alu::{AluOp, Flags};
 use silicon_core::cpu::isa::{Condition, Instruction as I, JumpTarget, Reg, Src};
 use silicon_core::machine::{MAX_RAM_SIZE, MAX_TRACE_CAPACITY, MicroPhase, Stage};
-use silicon_core::trace::EventKind;
+use silicon_core::trace::{Component, EventKind, Input, Operand};
 use silicon_core::{Computer, Config, ConfigError, Fault, Machine, Status, StopReason};
 
 fn r(n: u8) -> Reg {
@@ -488,7 +488,8 @@ fn events_describe_an_instruction() {
                 Settle,
                 E::DataDriven {
                     driver: Driver::Ram,
-                    data: word
+                    data: word,
+                    from: Component::Ram
                 }
             ),
             (2, Latch, E::InstructionFetched { word }),
@@ -514,7 +515,20 @@ fn events_describe_an_instruction() {
                     stage: Stage::Execute
                 }
             ),
-            (4, Latch, E::ResultComputed { result: 5 }),
+            (
+                4,
+                Latch,
+                E::ResultComputed {
+                    result: 5,
+                    inputs: [
+                        Input::NONE,
+                        Input {
+                            value: 5,
+                            from: Component::Ir
+                        }
+                    ]
+                }
+            ),
             (
                 4,
                 Latch,
@@ -585,7 +599,15 @@ fn events_cover_flags_memory_and_faults() {
                     new: u32::MAX
                 }
             ),
-            (3, Latch, E::FlagsWritten { old, new }),
+            (
+                3,
+                Latch,
+                E::FlagsWritten {
+                    old,
+                    new,
+                    restored: false
+                }
+            ),
             (3, Latch, E::PcWritten { old: 0, new: 4 }),
             (
                 3,
@@ -603,9 +625,19 @@ fn events_cover_flags_memory_and_faults() {
             (
                 7,
                 Drive,
+                E::RegisterRead {
+                    operand: Operand::B,
+                    reg: 1,
+                    value: u32::MAX
+                }
+            ),
+            (
+                7,
+                Drive,
                 E::DataDriven {
                     driver: Driver::Cpu,
-                    data: u32::MAX
+                    data: u32::MAX,
+                    from: Component::Registers
                 }
             ),
             (

@@ -1,5 +1,8 @@
 import { useRef, useState } from 'react';
 import { Editor } from '../editor/Editor';
+import { TextEditor } from '../editor/TextEditor';
+import { useWorkspace, type Workspace } from '../project/workspace';
+import { ProjectPanel } from './ProjectPanel';
 import { EXAMPLES } from '../simulator/examples';
 import { useSession, type Session } from '../simulator/session';
 import type { Isa } from '../workers/protocol';
@@ -9,7 +12,36 @@ const ARCHITECTURES: [Isa, string][] = [
   ['rv32i', 'RISC-V (RV32I)'],
 ];
 
-export function ProgramPanel({ session }: { session: Session }) {
+function Tabs({ workspace }: { workspace: Workspace }) {
+  const { tabs, active, unsaved } = useWorkspace(workspace, (state) => state);
+  if (tabs.length === 0) return null;
+  return (
+    <nav className="tabs" aria-label="Archivos abiertos">
+      <button aria-current={active === null ? 'page' : undefined} onClick={() => void workspace.activate(null)}>
+        Programa suelto
+      </button>
+      {tabs.map((path) => (
+        <span key={path}>
+          <button aria-current={active === path ? 'page' : undefined} title={path} onClick={() => void workspace.activate(path)}>
+            {path.slice(path.lastIndexOf('/') + 1)}
+            {unsaved.includes(path) && <span aria-label="sin guardar"> •</span>}
+          </button>
+          <button aria-label={`Cerrar ${path}`} onClick={() => void workspace.close(path)}>
+            ×
+          </button>
+        </span>
+      ))}
+    </nav>
+  );
+}
+
+export function ProgramPanel({ session, workspace }: { session: Session; workspace: Workspace }) {
+  const file = useSession(session, (state) => state.file);
+  const active = useWorkspace(workspace, (state) => state.active);
+  const revision = useWorkspace(workspace, (state) => state.revision);
+  const writable = useWorkspace(workspace, (state) => state.phase === 'ready');
+  /** A file that is only edited: the program is still the previous one. */
+  const text = active !== null && active !== file ? active : null;
   const exampleId = useSession(session, (state) => state.exampleId);
   const isa = useSession(session, (state) => state.config.isa);
   const fileInput = useRef<HTMLInputElement>(null);
@@ -44,7 +76,7 @@ export function ProgramPanel({ session }: { session: Session }) {
           value={exampleId ?? ''}
           onChange={(event) => void session.openExample(event.target.value)}
         >
-          {exampleId === null && <option value="">Mi programa</option>}
+          {exampleId === null && <option value="">{file ?? 'Mi programa'}</option>}
           {EXAMPLES.filter((item) => item.isa === isa).map((item, index) => (
             <option key={item.id} value={item.id}>
               {index + 1}. {item.title}
@@ -55,7 +87,7 @@ export function ProgramPanel({ session }: { session: Session }) {
       <div className="source">
         <label>
           Arquitectura
-          <select value={isa} onChange={(event) => void session.setIsa(event.target.value as Isa)}>
+          <select value={isa} disabled={file !== null} title={file === null ? undefined : 'La indica la extensión del archivo'} onChange={(event) => void session.setIsa(event.target.value as Isa)}>
             {ARCHITECTURES.map(([value, name]) => (
               <option key={value} value={value}>
                 {name}
@@ -82,7 +114,22 @@ export function ProgramPanel({ session }: { session: Session }) {
           }}
         />
       </div>
-      <Editor key={documentId} session={session} />
+      <details className="project-files">
+        <summary>Archivos del proyecto</summary>
+        <ProjectPanel workspace={workspace} />
+      </details>
+      <Tabs workspace={workspace} />
+      {text === null ? (
+        <Editor key={documentId} session={session} readOnly={file !== null && !writable} />
+      ) : (
+        <TextEditor key={`${text}:${revision}`} workspace={workspace} path={text} />
+      )}
+      {text !== null && (
+        <p className="dim">
+          Este archivo solo se edita. {/\.(?:c|h|rs)$/i.test(text) ? 'No hay compilador de C ni de Rust en la aplicación. ' : ''}El programa
+          cargado es {file ?? 'el suelto'}.
+        </p>
+      )}
       <div className="buttons">
         <button disabled={!ready || !dirty} title="Ctrl + Intro" onClick={() => void session.load()}>
           Ensamblar

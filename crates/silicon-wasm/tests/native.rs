@@ -1,6 +1,6 @@
 //! Checks of the numeric formats that do not need a browser.
 
-use silicon_wasm::encode::{EVENT_WORDS, STATE_WORDS};
+use silicon_wasm::encode::{COMPONENTS, EVENT_WORDS, STATE_WORDS, typescript};
 use silicon_wasm::{Assembly, Simulator, assemble, disassemble};
 
 fn asm(source: &str) -> Assembly {
@@ -46,8 +46,47 @@ fn events_are_the_most_recent() {
     let events = s.events(3);
     assert_eq!(events.len(), 3 * EVENT_WORDS);
     // RegisterWritten in Writeback and Latch, during cycle 3.
-    assert_eq!(events[..8], [7 + 2, 0, 3, 0, 8 | 4 << 8 | 2 << 16, 1, 0, 5]);
+    // Instruction 0, at 0, from the latch (8) to the registers (4).
+    assert_eq!(
+        events[..EVENT_WORDS],
+        [
+            9,
+            0,
+            3,
+            0,
+            8 | 4 << 8 | 2 << 16,
+            0,
+            0,
+            8 | 4 << 8,
+            1,
+            0,
+            5,
+            0,
+            0
+        ]
+    );
     assert_eq!(s.events(1000).len(), 12 * EVENT_WORDS);
+}
+
+#[test]
+fn components_keep_their_numbers() {
+    for (number, (component, _)) in COMPONENTS.into_iter().enumerate() {
+        assert_eq!(component as usize, number);
+    }
+}
+
+#[test]
+fn the_page_uses_the_same_constants() {
+    let path = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../apps/web/src/simulator/protocol.generated.ts"
+    );
+    let expected = typescript();
+    if std::env::var_os("UPDATE_PROTOCOL").is_some() {
+        std::fs::write(path, &expected).unwrap();
+    }
+    let present = std::fs::read_to_string(path).unwrap().replace("\r\n", "\n");
+    assert!(present == expected, "run with UPDATE_PROTOCOL=1");
 }
 
 #[test]

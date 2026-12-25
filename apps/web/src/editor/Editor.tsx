@@ -1,18 +1,17 @@
-import { defaultKeymap, history, historyKeymap } from '@codemirror/commands';
 import { setDiagnostics } from '@codemirror/lint';
 import { EditorState, StateEffect, StateField } from '@codemirror/state';
-import {
-  Decoration,
-  drawSelection,
-  EditorView,
-  keymap,
-  lineNumbers,
-  type DecorationSet,
-} from '@codemirror/view';
+import { Decoration, EditorView, type DecorationSet } from '@codemirror/view';
 import { useEffect, useRef } from 'react';
 import type { Session, SessionState } from '../simulator/session';
 import { breakpointLines, breakpoints } from './breakpoints';
-import { highlighting, languages } from './language';
+import { assembly } from './assembly';
+import { languages } from './language';
+import { reveal } from './reveal';
+import { setup, States } from './setup';
+
+const states = new States();
+/** Time without writing before looking for errors. */
+const CHECK_MS = 500;
 
 const setCurrentLine = StateEffect.define<number | null>();
 
@@ -41,31 +40,30 @@ function runningLine({ dirty, snapshot, lineOf }: SessionState): number | null {
   return lineOf.get(snapshot.machine.current) ?? null;
 }
 
-export function Editor({ session }: { session: Session }) {
+export function Editor({ session, readOnly = false }: { session: Session; readOnly?: boolean }) {
   const host = useRef<HTMLDivElement>(null);
 
   // The editor owns the text while it is mounted; `documentId` remounts it.
   useEffect(() => {
-    const { source, breakpointLines: initial, config } = session.getState();
+    const { source, file, breakpointLines: initial, config } = session.getState();
+    let checking: ReturnType<typeof setTimeout> | undefined;
     const view = new EditorView({
       parent: host.current!,
       state: EditorState.create({
         doc: source,
         extensions: [
           breakpoints(initial),
-          lineNumbers(),
-          history(),
-          drawSelection(),
+          assembly(config.isa),
+          setup('Código ensamblador', readOnly),
           languages[config.isa],
-          highlighting,
           currentLine,
-          // Tab is not captured, so that the keyboard can leave the editor.
-          // Ctrl+Enter assembles (see App); by default it would add a line.
-          keymap.of([{ key: 'Mod-Enter', run: () => true }, ...defaultKeymap, ...historyKeymap]),
-          EditorView.contentAttributes.of({ 'aria-label': 'Código ensamblador', tabindex: '0' }),
           EditorView.updateListener.of((update) => {
             // The text goes first: the new lines do not match the loaded program.
-            if (update.docChanged) session.setSource(update.state.doc.toString());
+            if (update.docChanged) {
+              session.setSource(update.state.doc.toString());
+              clearTimeout(checking);
+              checking = setTimeout(() => void session.checkSource(), CHECK_MS);
+            }
             const lines = breakpointLines(update.state);
             if (lines.join() !== breakpointLines(update.startState).join()) {
               session.setBreakpointLines(lines);
@@ -74,6 +72,10 @@ export function Editor({ session }: { session: Session }) {
         ],
       }),
     });
+
+    const saved = file === null ? null : states.take(file, source);
+    if (saved && breakpointLines(saved).join() === initial.join()) view.setState(saved);
+    const release = reveal.attach(file, view);
 
     let shownLine: number | null = null;
     let shownDiagnostics: SessionState['diagnostics'] = [];
@@ -108,10 +110,16 @@ export function Editor({ session }: { session: Session }) {
     sync();
     return () => {
       alive = false;
+      clearTimeout(checking);
+      release();
       unsubscribe();
+      if (file !== null) {
+        view.dispatch(setDiagnostics(view.state, []), { effects: setCurrentLine.of(null) });
+        states.save(file, view.state);
+      }
       view.destroy();
     };
-  }, [session]);
+  }, [session, readOnly]);
 
   return <div className="editor" ref={host} />;
 }

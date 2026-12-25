@@ -1,5 +1,7 @@
 //! RV32I: encodings, an independent interpreter and every processor.
 
+mod common;
+
 use silicon_core::cpu::operation::Isa;
 use silicon_core::cpu::rv32::Instruction;
 use silicon_core::machine::Stage;
@@ -515,4 +517,101 @@ fn the_console_only_reacts_to_its_first_byte() {
         // Nothing left to read, and nothing is being sent.
         assert_eq!(machine.registers()[1..4], [0, b'x'.into(), 2]);
     }
+}
+
+/// Fields read by an instruction, from the formats of the specification.
+fn fact(before: &Model, after: &Model, word: u32) -> common::Fact {
+    let opcode = word & 0x7F;
+    let (rd, rs1, rs2) = (word >> 7 & 31, word >> 15 & 31, word >> 20 & 31);
+    let value = |reg: u32| (reg as u8, before.x[reg as usize]);
+    let first = matches!(opcode, 0x67 | 0x03 | 0x13 | 0x63 | 0x23 | 0x33);
+    let second = matches!(opcode, 0x63 | 0x23 | 0x33);
+    let writes = rd != 0 && matches!(opcode, 0x37 | 0x17 | 0x6F | 0x67 | 0x03 | 0x13 | 0x33);
+    let base = before.x[rs1 as usize];
+    let load = base.wrapping_add_signed(word as i32 >> 20);
+    let store = base.wrapping_add_signed(word as i32 >> 25 << 5 | rd as i32) & !3;
+    let loaded = (opcode == 0x03).then(|| {
+        let size = 1 << (word >> 12 & 3);
+        let raw = before.bytes(load, size);
+        let shift = 32 - 8 * size;
+        let signed = word >> 14 & 1 == 0;
+        let value = if signed {
+            ((raw << shift) as i32 >> shift) as u32
+        } else {
+            raw
+        };
+        (load, value)
+    });
+    common::Fact {
+        pc: before.pc,
+        word,
+        sources: [first.then(|| value(rs1)), second.then(|| value(rs2))],
+        written: writes.then(|| (rd as u8, after.x[rd as usize])),
+        loaded,
+        stored: (opcode == 0x23).then(|| (store, after.bytes(store, 4))),
+        jump: matches!(opcode, 0x63 | 0x67 | 0x6F).then_some(after.pc),
+        // The random programs have no branch to the next instruction.
+        taken: after.pc != before.pc.wrapping_add(4) || opcode != 0x63,
+        flags: None,
+        reads_flags: None,
+    }
+}
+
+#[test]
+fn events_tell_what_happened() {
+    let mut seen = common::Seen::default();
+    for seed in 0..5000u64 {
+        let mut rng = Rng(seed ^ 0x5A5A_0000);
+        // The words after the program are data, so that loads have something to extend.
+        let mut program: Vec<u32> = (0..64).map(|_| random_word(&mut rng)).collect();
+        program.extend((64..RAM / 4).map(|_| rng.next()));
+        let config = Config {
+            trace_capacity: 65_536,
+            ..config((seed % 3) as u8, seed / 3 % 2 == 1)
+        };
+        let create = |model: u64| -> Box<dyn Computer> {
+            match model {
+                0 => Box::new(Machine::new(config, &program).unwrap()),
+                model => Box::new(Pipeline::new(config, model == 1, &program).unwrap()),
+            }
+        };
+        let memory = create(0).ram().bytes().to_vec();
+        let mut model = Model {
+            x: [0; 32],
+            pc: 0,
+            mem: memory.clone(),
+            status: Status::Running,
+            retired: 0,
+        };
+        let mut facts = Vec::new();
+        while model.status == Status::Running && facts.len() < 150 {
+            let before = Model {
+                mem: model.mem.clone(),
+                ..model
+            };
+            if let Err(status) = model.step() {
+                model.status = status;
+            }
+            if model.retired > before.retired {
+                facts.push(fact(&before, &model, before.bytes(before.pc, 4)));
+            }
+        }
+        for kind in 0..3 {
+            let mut machine = create(kind);
+            for _ in 0..facts.len() {
+                machine.step_instruction();
+            }
+            let context = format!("seed {seed}, model {kind}");
+            common::replay(machine.as_ref(), &memory, 0, &context);
+            common::check(machine.as_ref(), &facts, &mut seen, &context);
+            common::levels(&|| create(kind), 200, &context);
+        }
+    }
+    println!("{seen:?}");
+    assert!(
+        seen.forwarded > 1000 && seen.from_registers > 1000,
+        "{seen:?}"
+    );
+    assert!(seen.discarded > 1000 && seen.waits > 1000, "{seen:?}");
+    assert!(seen.loads > 1000 && seen.stores > 1000, "{seen:?}");
 }

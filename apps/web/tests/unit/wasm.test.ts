@@ -92,7 +92,10 @@ describe('decoding', () => {
       new: 0x80000000,
     });
     const kinds = new Set(events.map((event) => event.kind));
-    expect(kinds.size).toBe(13); // All but `halted`.
+    // All those of the multicycle processor without devices, but `halted` and
+    // those of jumps, loads and comparisons.
+    expect(kinds.size).toBe(14);
+    expect(kinds).toContain('registerRead');
     expect(decodeState(machine.state()).fault).toEqual({ kind: 'DataMisaligned', detail: 2 });
   });
 });

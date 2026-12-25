@@ -13,16 +13,12 @@ Ver [[AUDITORIA_INTEGRAL]] e [[INVENTARIO_COMPONENTES]]. Gravedad respecto al al
 | Id | Problema | Dónde | Propuesta |
 |---|---|---|---|
 | D-05 | El modelo de ejecución no admite un SO: fallos terminales, `ECALL` detiene, sin privilegios ni CSR, RAM ≤ 1 MiB, mapa fijo | `core/machine.rs:16,90`; `core/cpu/operation.rs:115`; `core/access.rs:82,264` | ADR antes de la fase 5: motor didáctico separado del motor de sistema |
-| D-06 | Eventos sin instrucción, origen/destino, `RegisterRead`, `BranchTaken` ni `PeripheralRead`; 3 valores por evento | `core/trace.rs:14,96`; `crates/silicon-wasm/src/encode.rs:182-240` | Diseñar evento v2 (id de instrucción, componentes) y protocolo v5 antes de explicaciones y animaciones |
 | D-02 | El rediseño (≈1.700 líneas modificadas y ~3.000 nuevas) sigue sin commit, mientras varias sesiones escriben en el mismo árbol | `git status` | Pedir autorización para un commit en rama; hasta entonces, repartir archivos |
-| D-03 | Protocolo binario definido a mano en dos lados: offsets y códigos mágicos | `encode.rs:35,108`; `web/workers/engine.ts:26-33`; `web/simulator/decode.ts:85,111,210` | Fuente única (tabla en Rust que genere las constantes TS) y prueba de ida y vuelta por tipo de evento |
-| D-04 | La interfaz deduce semántica que el motor no emite: cables a partir del **texto desensamblado** con regex y opcodes duplicados en TS | `web/simulator/activity.ts:103-120,130,133` | Que el evento lleve operandos, origen y destino; eliminar regex e `isLoad`. El caso que daba conexiones falsas en un `STORE` con forwarding está corregido y probado (2026-12-24) |
 
 ## Media
 
 | Id | Problema | Dónde | Propuesta |
 |---|---|---|---|
-| D-01 | El worker trata todo `RangeError` como fatal, pero `Engine` los usa para validar; una orden inválida dejaría el simulador «caído». **Deducido leyendo el código, no reproducido**; la UI actual solo envía valores válidos | `web/workers/simulator.worker.ts:32,54`; `web/workers/engine.ts:68-76,133` | Usar `Error` propio para validación; prueba del worker. Latente: subir a alta si se importan configuraciones |
 | D-07 | `setConfig` guarda la configuración antes de que el motor la acepte y `command` absorbe el error; UI y máquina pueden divergir (*hipótesis*) | `web/simulator/session.ts:266-275,404` | Confirmar antes de publicar el estado |
 | D-08 | Añadir una ISA o extensión obliga a tocar enum, despachos `isa != V1` dispersos y dos procesadores | `core/cpu/operation.rs:49`; `core/computer.rs:154`; `core/access.rs:290` | Capacidades por ISA tras un trait |
 | D-09 | Periféricos monolíticos, sin registro de dispositivos ni rangos validados; el contrato de `ARCHITECTURE.md` no existe | `core/devices.rs:49` | Trait de dispositivo y mapa de memoria antes de nuevos periféricos |
@@ -45,6 +41,24 @@ Ver [[AUDITORIA_INTEGRAL]] e [[INVENTARIO_COMPONENTES]]. Gravedad respecto al al
 | D-21 | Sin auditoría de vulnerabilidades ni de licencias en CI | `ci.yml` | Añadir `cargo deny`/equivalente (dependencia a justificar) |
 | D-22 | Documentación desfasada o contradictoria (fase 6, contrato de componentes, presentación sin sombras) | `docs/project/PROGRESS.md`; `docs/architecture/ARCHITECTURE.md:58,74` | Actualizar (sesión propietaria de `docs/`) |
 | D-23 | 25 agentes nuevos más 14 históricos en `.claude/agents/` | `docs/project/AGENT_REGISTRY.md` | Archivar los históricos |
+
+## Resuelta
+
+| Id | Problema | Cómo, 2026-12-25 |
+|---|---|---|
+| D-01 | El worker trataba como fatal una orden inválida | `Engine` valida con `Error`; tiene prueba |
+| D-03 | Protocolo definido a mano en dos lados | Constantes generadas desde Rust. Los offsets del estado y del pipeline siguen a mano |
+| D-04 | La interfaz deducía conexiones del texto | Las dice el evento; eliminadas la expresión regular e `isLoad` |
+| D-06 | Eventos sin instrucción ni recorrido | Contrato v2, [[EVENTS]] |
+
+## Nueva
+
+| Id | Gravedad | Problema | Propuesta |
+|---|---|---|---|
+| D-24 | Media | La traza completa cuesta un 18-26 % de velocidad | Medir un anillo ya codificado en lugar de `Event` |
+| D-25 | Baja | Los eventos de caché (19 y 20) y los fallos no dicen recorrido | Añadirlo si una explicación lo necesita |
+| D-26 | Media | Cada operación del proyecto lee todos los archivos | Suficiente para proyectos pequeños; índice por ruta si crecen |
+| D-27 | Media | Deshacer el proyecto vive en memoria: se pierde al recargar | Guardar la copia en IndexedDB |
 
 ## Búsquedas sin hallazgos
 `unsafe` está prohibido en el workspace. Buscar `f32`, `f64`, `HashSet`, `SystemTime` e `Instant` en `crates/*/src` no dio usos (`HashMap` solo en el ensamblador). No hay marcadores `TODO` ni `FIXME` en `crates/*/src` ni en `apps/web/src`.

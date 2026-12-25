@@ -223,7 +223,7 @@ input {
 }
 
 .layout[data-program='true'] {
-  grid-template-columns: 310px minmax(0, 1fr);
+  grid-template-columns: var(--program-width, 310px) 6px minmax(0, 1fr);
 }
 
 .layout[data-inspector='true'] {
@@ -231,7 +231,7 @@ input {
 }
 
 .layout[data-program='true'][data-inspector='true'] {
-  grid-template-columns: 310px minmax(0, 1fr) 280px;
+  grid-template-columns: var(--program-width, 310px) 6px minmax(0, 1fr) 280px;
 }
 
 .program,
@@ -346,6 +346,88 @@ input {
   min-width: 0;
 }
 
+.splitter {
+  cursor: col-resize;
+  background: var(--line);
+  touch-action: none;
+}
+
+.splitter:hover,
+.splitter:focus-visible {
+  background: var(--copper);
+}
+
+/* Files of the project */
+
+.project-files > summary,
+.project summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+
+.project {
+  display: grid;
+  gap: 8px;
+  padding-top: 8px;
+}
+
+.files,
+.matches {
+  max-height: 220px;
+  overflow-y: auto;
+  border-block: 1px solid var(--line);
+}
+
+.files .file,
+.matches button {
+  width: 100%;
+  min-height: 24px;
+  padding: 3px 6px;
+  border: 0;
+  background: transparent;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+
+.files .file[aria-pressed='true'] {
+  background: var(--raised);
+}
+
+.files .file[aria-current] {
+  box-shadow: inset 3px 0 var(--copper);
+}
+
+.task {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: end;
+  padding-block: 6px;
+}
+
+.task label:not(.check) {
+  flex: 1 1 100%;
+}
+
+.task label:not(.check) input {
+  display: block;
+  width: 100%;
+}
+
+.tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.tabs span {
+  display: inline-flex;
+}
+
+.tabs [aria-current] {
+  border-color: var(--copper);
+}
+
 /* Architecture and file. */
 .source {
   display: flex;
@@ -450,6 +532,15 @@ input {
 .editor .cm-tooltip {
   border: 1px solid var(--error);
   background: var(--raised);
+  color: var(--text);
+}
+
+.editor .cm-tooltip-autocomplete {
+  border-color: var(--edge);
+}
+
+.editor .cm-tooltip-autocomplete > ul > li[aria-selected] {
+  background: #33485a;
   color: var(--text);
 }
 
@@ -866,6 +957,19 @@ th {
   font-size: 12px;
 }
 
+.events .totals div {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 3px 0;
+  border-bottom: 1px solid var(--line);
+}
+
+.events .totals dd {
+  margin: 0;
+  font-variant-numeric: tabular-nums;
+}
+
 .empty {
   color: var(--dim);
 }
@@ -975,6 +1079,10 @@ dialog li {
 
   .layout.layout.layout {
     grid-template-columns: minmax(0, 1fr);
+  }
+
+  .splitter {
+    display: none;
   }
 
   .stage {

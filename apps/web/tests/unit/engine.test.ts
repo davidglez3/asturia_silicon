@@ -189,6 +189,10 @@ describe('Engine', () => {
     expect(() => engine.execute({ type: 'initialize', config: { ...config, ramSize: 7 } })).toThrow();
     expect(() => engine.execute({ type: 'initialize', config: { ...config, waitStates: 256 } })).toThrow();
     expect(() => engine.execute({ type: 'setSpeed', speed: 0 })).toThrow();
+    // The worker takes a RangeError for a full stack, and would restart.
+    for (const speed of [0, Number.NaN]) {
+      expect(() => engine.execute({ type: 'setSpeed', speed })).not.toThrow(RangeError);
+    }
     expect(() => engine.execute({ type: 'setSpeed', speed: Number.NaN })).toThrow();
     engine.execute({ type: 'step', unit: 'instruction' });
     expect(state().registers[1]).toBe(3);

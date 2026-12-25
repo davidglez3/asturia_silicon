@@ -1,4 +1,4 @@
-import type { Fault, Lines, Operand, SimulatorEvent, StallCause } from './decode';
+import type { End, EventKind, Fault, Lines, Operand, SimulatorEvent, StallCause } from './decode';
 import { level, value } from './decode';
 
 export type Base = 'hex' | 'dec' | 'bin';
@@ -131,7 +131,77 @@ export function describeEvent(event: SimulatorEvent): string {
       return event.count === 1
         ? 'Se descarta una instrucción que no tocaba ejecutar'
         : `Se descartan ${event.count} instrucciones que no tocaba ejecutar`;
+    case 'registerRead':
+      return `Se lee ${event.name}: ${hex(event.value)}`;
+    case 'branch':
+      return `Salto ${event.taken ? 'tomado' : 'no tomado'}: sigue en ${hex(event.next)}`;
+    case 'loaded':
+      return `Dato leído de ${hex(event.address)}: ${hex(event.value)}`;
     case 'forwarded':
       return `Forwarding: Execute recibe ${OPERAND_TEXT[event.operand]} desde ${event.from}`;
   }
 }
+
+const END_TEXT: Record<Exclude<End, 'none'>, string> = {
+  pc: 'PC',
+  ir: 'IR',
+  control: 'control',
+  registers: 'registros',
+  flags: 'flags',
+  alu: 'ALU',
+  cache: 'caché',
+  latch: 'registro intermedio',
+  ram: 'RAM',
+  devices: 'periféricos',
+  bus: 'bus',
+  saved: 'copia de la interrupción',
+};
+
+/** Where the values of an event come from and go to, as the engine tells it. */
+export function describeOrigin(event: SimulatorEvent): string | null {
+  const { from, to } = event.route;
+  const parts: string[] = [];
+  if ('inputs' in event) {
+    const used = event.inputs.filter((input) => input !== null);
+    if (used.length > 0) parts.push(used.map(({ value, from: origin }) => `${hex(value)} de ${END_TEXT[origin as Exclude<End, 'none'>]}`).join(' y '));
+  } else if (from !== 'none' && to !== 'none') {
+    parts.push(`${END_TEXT[from]} → ${END_TEXT[to]}`);
+  }
+  if (event.kind === 'stalled' && event.on) parts.push(`depende de ${event.on.name}, de la instrucción n.º ${event.on.instruction + 1}`);
+  if (event.kind === 'forwarded') parts.push(`${hex(event.value)}, de la instrucción n.º ${event.producer + 1}`);
+  if (event.kind === 'flushed') parts.push(`desde la n.º ${event.oldest + 1}`);
+  return parts.length > 0 ? parts.join('; ') : null;
+}
+
+/** Name of each kind of event in the totals. */
+export const EVENT_TEXT: Record<EventKind, string> = {
+  stage: 'Cambios de etapa',
+  busReleased: 'Bus liberado',
+  read: 'Peticiones de lectura',
+  write: 'Peticiones de escritura',
+  data: 'Datos en el bus',
+  fetched: 'Instrucciones leídas',
+  decoded: 'Instrucciones decodificadas',
+  result: 'Resultados de Execute',
+  register: 'Registros escritos',
+  flags: 'Flags escritos',
+  memory: 'Palabras escritas en la RAM',
+  pc: 'Cambios del PC',
+  halted: 'Paradas',
+  faulted: 'Fallos',
+  stalled: 'Esperas de una etapa',
+  flushed: 'Descartes',
+  forwarded: 'Datos adelantados',
+  flagsComputed: 'Flags calculados',
+  device: 'Escrituras en periféricos',
+  cacheHit: 'Aciertos de caché',
+  cacheMiss: 'Fallos de caché',
+  lineFilled: 'Líneas de caché guardadas',
+  interruptRequested: 'Peticiones de interrupción',
+  interruptTaken: 'Interrupciones atendidas',
+  interruptFinished: 'Interrupciones terminadas',
+  characterSent: 'Caracteres enviados',
+  registerRead: 'Registros leídos',
+  branch: 'Saltos resueltos',
+  loaded: 'Datos leídos',
+};

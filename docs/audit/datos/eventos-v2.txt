@@ -1,0 +1,33 @@
+AMD Ryzen 7 5800H with Radeon Graphics, Node v24.22.0, 4 procesos, 5 tramos de 120 ms por caso, orden aleatorio
+Millones de ciclos por segundo: mediana (mínimo-máximo)
+multiciclo V1
+  antes sin  18.28 (17.71-19.06)
+  antes 256  14.69 (13.51-15.13)
+  off        16.19 (15.18-16.43)
+  summary    14.12 (13.58-14.38)
+  full       12.09 (11.67-12.34)
+  off frente a antes sin: -11.4 %; summary frente a antes 256: -3.9 %; full frente a antes 256: -17.7 %
+multiciclo RV32I
+  antes sin  19.80 (19.10-20.01)
+  antes 256  15.70 (14.33-15.89)
+  off        17.02 (15.92-17.31)
+  summary    14.84 (14.37-15.10)
+  full       12.75 (12.37-12.99)
+  off frente a antes sin: -14.0 %; summary frente a antes 256: -5.5 %; full frente a antes 256: -18.8 %
+pipeline V1
+  antes sin  6.19 (5.72-6.34)
+  antes 256  5.42 (5.25-5.51)
+  off        5.14 (4.94-5.31)
+  summary    4.50 (4.37-4.70)
+  full       4.04 (3.86-4.21)
+  off frente a antes sin: -16.9 %; summary frente a antes 256: -17.1 %; full frente a antes 256: -25.5 %
+pipeline RV32I
+  antes sin  6.59 (6.34-6.80)
+  antes 256  5.73 (5.51-5.88)
+  off        5.54 (5.31-5.90)
+  summary    4.93 (4.81-5.14)
+  full       4.38 (4.22-4.45)
+  off frente a antes sin: -15.9 %; summary frente a antes 256: -14.0 %; full frente a antes 256: -23.6 %
+Mismo estado tras 300.000 ciclos en todas las variantes: sí
+Codificar 256 eventos, en µs: antes 6.3, ahora 10.5
+Tamaño del WASM: antes 286826, ahora 293025 bytes

@@ -1,0 +1,7 @@
+Chrome 159.0.8154.113, vista inicial, ISA V1; millones de ciclos por segundo, 4 tramos de 1500 ms
+multicycle full     mediana 6.18, mínimo 6.02, máximo 6.26
+multicycle summary  mediana 7.09, mínimo 7.05, máximo 7.62
+multicycle off      mediana 8.07, mínimo 7.92, máximo 8.16
+pipeline   full     mediana 2.45, mínimo 2.45, máximo 2.46
+pipeline   summary  mediana 2.78, mínimo 2.75, máximo 2.87
+pipeline   off      mediana 3.64, mínimo 3.62, máximo 3.67

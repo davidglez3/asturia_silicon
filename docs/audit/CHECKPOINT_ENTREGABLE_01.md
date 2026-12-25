@@ -159,6 +159,6 @@ Añadido el 2026-12-24, tras el commit `0b03242`. Lo anterior describe ese commi
 | 018 | Aceptada |
 
 - **Aprobación visual de la placa por el usuario: pendiente.** El «apto» de la auditoría gráfica no la sustituye.
-- Los cambios son solo de documentos y datos de medición. No se ha implementado nada y no hay commit nuevo.
+- Los cambios son solo de documentos y datos de medición. No se ha implementado nada. Después se guardaron en un segundo commit local, `2ae0f34`.
 - Mediciones añadidas en `docs/audit/datos/`: `motor-traza` y `linux-observabilidad`, cada una con su salida (`.txt`) y el script que la repite (`.mjs`).
 - Condiciones y texto completo: [[DECISIONS]]. Efecto en el plan: [[ROADMAP_INTEGRAL]].

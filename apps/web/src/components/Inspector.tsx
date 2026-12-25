@@ -42,7 +42,7 @@ function read(id: ComponentId, { machine, memory, last, recent, aggregated, pipe
         const busy = pipeline.cycles.at(-1)?.stages.filter(({ activity }) => activity !== 'empty');
         return { state: `Etapas ocupadas: ${busy?.length ?? 0} de 5` };
       }
-      return { state: last ? `Etapa ${last.stage}` : 'Sin empezar' };
+      return { state: last ? last.stage ? `Etapa ${last.stage}` : 'Etapa desconocida: la traza no guarda eventos' : 'Sin empezar' };
     case 'cpu.regs':
       return { state: `${machine.registers.length} registros; consulta el panel Registros` };
     case 'cpu.alu':

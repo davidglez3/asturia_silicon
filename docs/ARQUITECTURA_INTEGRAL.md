@@ -47,7 +47,7 @@ Los ocho pasos y qué hay detrás de cada uno hoy.
 | 1. Observar un componente físico | Vista «Placa» | Representación ilustrativa; CPU, RAM, reloj, buses y pantalla muestran datos del motor | En la aplicación |
 | 2. Inspeccionar su electrónica | «Chip», «Transistores» | MOSFET, FinFET y capas: Representación ilustrativa. Celdas CMOS: simuladas como interruptores | En la aplicación |
 | 3. Modificar un circuito educativo | «Puertas» y «Transistores» | Se cambian entradas de circuitos fijos, simulados por el núcleo. Dibujar uno propio no existe | Parcial |
-| 4. Escribir un programa | Editor | Un programa por arquitectura; el proyecto con varios archivos está en `poc/editor` | Parcial |
+| 4. Escribir un programa | Editor | Proyecto con archivos y carpetas (`apps/web/src/project`), y un programa suelto por arquitectura | En la aplicación |
 | 5. Compilarlo | `silicon-asm` | Ensamblador V1 y RV32I. **C y Rust no se compilan** | En la aplicación |
 | 6. Ejecutarlo | Motor educativo | Simulación por microfases, con huella comprobable | En la aplicación |
 | 7. Arrancar una máquina independiente | `poc/v86` | Linux real sobre un x86 emulado | Prueba de concepto |
@@ -312,6 +312,8 @@ Requisito previo del código definitivo (ADR-016). Todo archivo importado se tra
 | Campos del manifiesto | Solo se comprueba el tipo | Esquema cerrado: arquitectura de una lista, configuración con valores permitidos, recursos que existan; `dependencies` vacío en la versión 1 |
 | Dónde se descomprime | Hilo principal | Worker, con límite de 10 s y cancelable |
 | Sustitución | En una transacción, con confirmación | Igual, y copia del proyecto anterior para deshacer |
+
+**Situación, 2026-12-25:** la columna «Definitivo» está implementada en `apps/web/src/project` y cada fila tiene prueba con un archivo hostil. Falta la revisión de seguridad independiente. No hay migraciones porque solo existe la versión 1.
 
 **Nunca se ejecuta nada al importar.** Abrir un proyecto solo muestra texto. Resaltar y ensamblar para dar avisos es análisis, no ejecución. Además:
 

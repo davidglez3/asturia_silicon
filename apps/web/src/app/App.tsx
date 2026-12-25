@@ -9,10 +9,12 @@ import { Hierarchy } from '../components/Hierarchy';
 import { Inspector } from '../components/Inspector';
 import { MemoryPanel } from '../components/MemoryPanel';
 import { ProgramPanel } from '../components/ProgramPanel';
+import { Splitter } from '../components/Splitter';
 import { RegistersPanel } from '../components/RegistersPanel';
 import { TopBar, type Scale } from '../components/TopBar';
 import { Viewport } from '../components/Viewport';
 import type { Detail } from '../rendering/model';
+import type { Workspace } from '../project/workspace';
 import { useSession, type Session } from '../simulator/session';
 
 const logicLab = () => import('../lab/LogicLab');
@@ -50,7 +52,7 @@ const JUMPS: Record<Scale, string> = {
   cmos: 'Transistores: más de cien mil veces menores que el chip.',
 };
 
-export function App({ session }: { session: Session }) {
+export function App({ session, workspace }: { session: Session; workspace: Workspace }) {
   const [scale, setScale] = useState<Scale>('system');
   /** Last scale of the computer that was asked for: a new object each time. */
   const [jump, setJump] = useState<{ detail: Detail }>({ detail: 'system' });
@@ -115,7 +117,8 @@ export function App({ session }: { session: Session }) {
         data-inspector={inspector}
         aria-busy={phase === 'loading'}
       >
-        {program && <ProgramPanel session={session} />}
+        {program && <ProgramPanel session={session} workspace={workspace} />}
+        {program && <Splitter />}
         <div className="stage">
           <div className="scene">
             <Controls session={session} />

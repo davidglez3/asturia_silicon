@@ -1,6 +1,7 @@
 import {
   CPU_MODELS,
   ISAS,
+  TRACE_LEVELS,
   type Assembly,
   type Command,
   type LabReply,
@@ -45,6 +46,8 @@ export class Engine {
   private isa = 0;
   private window: MemoryWindow = { address: 0, length: 256 };
   private speed: Speed = 2;
+  /** Survives a change of machine. */
+  private trace = TRACE_LEVELS.indexOf('full');
   private running = false;
   private lab: Wasm.LogicLab | Wasm.CmosLab | null = null;
   private stop: StopReason = 'paused';
@@ -65,16 +68,17 @@ export class Engine {
       case 'initialize': {
         const { ramSize, waitStates, cpu, cache } = command.config;
         const isa = ISAS.indexOf(command.config.isa);
-        if (isa < 0) throw new RangeError('Arquitectura desconocida');
+        if (isa < 0) throw new Error('Arquitectura desconocida');
         if (!Number.isInteger(waitStates) || waitStates < 0 || waitStates > 255) {
-          throw new RangeError('Los wait states deben estar entre 0 y 255');
+          throw new Error('Los wait states deben estar entre 0 y 255');
         }
         if (!Number.isInteger(ramSize) || ramSize <= 0) {
-          throw new RangeError('Tamaño de RAM no válido');
+          throw new Error('Tamaño de RAM no válido');
         }
         const model = CPU_MODELS.indexOf(cpu);
-        if (model < 0) throw new RangeError('Procesador desconocido');
+        if (model < 0) throw new Error('Procesador desconocido');
         const machine = new this.wasm.Simulator(isa, ramSize, waitStates, EVENT_LIMIT, model, cache, true);
+        machine.setTraceLevel(this.trace);
         this.machine?.free();
         this.machine = machine;
         this.isa = isa;
@@ -98,7 +102,7 @@ export class Engine {
         return { description: null, trace, charge: 'charge' in lab ? lab.charge() : 0 };
       }
       case 'assemble':
-        return this.assemble(command.source);
+        return this.assemble(command.source, command.isa === undefined ? this.isa : ISAS.indexOf(command.isa));
       case 'listExecutable':
         return { listing: this.wasm.listExecutable(command.file) };
       case 'load':
@@ -130,13 +134,20 @@ export class Engine {
         break;
       case 'setSpeed':
         if (command.speed !== 'max' && !(command.speed > 0 && command.speed <= 1e9)) {
-          throw new RangeError('Velocidad no válida');
+          throw new Error('Velocidad no válida');
         }
         this.speed = command.speed;
         this.debt = 0;
         this.lastTick = this.clock.now();
         if (this.running) this.tick(++this.generation);
         return null;
+      case 'setTrace': {
+        const level = TRACE_LEVELS.indexOf(command.level);
+        if (level < 0) throw new Error('Nivel de traza desconocido');
+        this.trace = level;
+        this.machine?.setTraceLevel(level);
+        break;
+      }
       case 'setBreakpoints':
         this.required().setBreakpoints(Uint32Array.from(command.addresses));
         return null;
@@ -166,8 +177,9 @@ export class Engine {
     return this.machine;
   }
 
-  private assemble(source: string): Assembly {
-    const assembly = this.wasm.assemble(this.isa, source);
+  private assemble(source: string, isa: number): Assembly {
+    if (isa < 0) throw new Error('Arquitectura desconocida');
+    const assembly = this.wasm.assemble(isa, source);
     const diagnostics = assembly.diagnostics.map((item) => {
       const { line, column, message } = item;
       item.free();
@@ -245,6 +257,7 @@ export class Engine {
       type: 'state',
       state,
       events: machine.events(EVENT_LIMIT),
+      counts: machine.eventCounts(),
       memory: { address, bytes: machine.readMemory(address, length) },
       instruction: state[DECODED_WORD]
         ? (this.wasm.disassemble(this.isa, state[INSTRUCTION_WORD]!) ?? null)
