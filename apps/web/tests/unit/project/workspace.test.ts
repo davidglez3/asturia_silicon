@@ -4,7 +4,9 @@ import { contentsOf } from '../../../src/project/vfs';
 import { MemoryVfs } from '../../../src/project/vfs-memory';
 import { Workspace } from '../../../src/project/workspace';
 import { Session, type Storage } from '../../../src/simulator/session';
+import { INITIAL } from '../../../src/simulator/machine';
 import { LocalWorker } from '../local-worker';
+import { CACHED, NO_CACHE } from '../wasm';
 
 function memory(): Storage & { values: Map<string, string> } {
   const values = new Map<string, string>();
@@ -162,11 +164,11 @@ describe('Workspace', () => {
     await workspace.create('mio.asm', 'HALT');
     const other = new MemoryVfs();
     await other.write('aqui.s', new TextEncoder().encode('aqui: j aqui'));
-    const project = await readProject(await exportProject(await contentsOf(other), 'Ajeno', 'rv32i', { cpu: 'pipeline', cache: true }));
+    const project = await readProject(await exportProject(await contentsOf(other), 'Ajeno', { config: { ...INITIAL, isa: 'rv32i', cpu: 'pipeline', caches: CACHED }, identity: { id: 'x', name: 'Rápida', description: '' } }));
     session.setSpeed('max');
     expect(await workspace.adopt(project)).toBe(true);
     expect(state()).toMatchObject({ name: 'Ajeno', imported: true, active: 'aqui.s', tabs: ['aqui.s'] });
-    expect(session.getState()).toMatchObject({ running: false, config: { isa: 'rv32i', cpu: 'pipeline', cache: true } });
+    expect(session.getState()).toMatchObject({ running: false, config: { isa: 'rv32i', cpu: 'pipeline', caches: CACHED }, identity: { id: 'x', name: 'Rápida' } });
     await new Promise((done) => setTimeout(done, 50));
     expect(session.getState().snapshot!.machine.cycles).toBe(0);
     // The notice survives a reload, until it is run.
@@ -186,6 +188,66 @@ describe('Workspace', () => {
     await workspace.undo();
     expect(await text('mio.asm')).toBe('HALT');
     expect(state()).toMatchObject({ name: 'Mi proyecto', undoable: 'la vuelta atrás' });
+  });
+
+  it('gives back the machine too, and can change its mind', async () => {
+    await fresh();
+    await workspace.create('mio.asm', 'HALT');
+    await session.setConfig({ waitStates: 3 });
+    session.setIdentity({ name: 'La mía' });
+    const theirs = { config: { ...INITIAL, isa: 'rv32i' as const, waitStates: 9, caches: CACHED }, identity: { id: 'x', name: 'Ajena', description: '' } };
+    await workspace.adopt(await readProject(await exportProject({ directories: [], files: [] }, 'Otro', theirs)));
+    expect(session.getState()).toMatchObject(theirs);
+    await workspace.undo();
+    expect(session.getState()).toMatchObject({ config: { isa: 'v1', waitStates: 3, caches: NO_CACHE }, identity: { name: 'La mía' } });
+    await workspace.undo();
+    expect(session.getState()).toMatchObject(theirs);
+    // An action that has nothing to do with the machine does not touch it.
+    await workspace.create('nota.md', '');
+    await workspace.remove('nota.md');
+    await session.setConfig({ waitStates: 1 });
+    await workspace.undo();
+    expect(session.getState().config.waitStates).toBe(1);
+  });
+
+  it('does not judge a project by the program that it replaces', async () => {
+    await fresh();
+    await workspace.create('grande.asm', '.org 5000\nHALT');
+    const small = { config: { ...INITIAL, ramSize: 4096 }, identity: { id: 'x', name: 'x', description: '' } };
+    const files = [{ path: 'a.asm', data: new TextEncoder().encode('HALT') }];
+    expect(await workspace.adopt(await readProject(await exportProject({ directories: [], files }, 'Otro', small)))).toBe(true);
+    expect(session.getState()).toMatchObject({ file: 'a.asm', dirty: false, config: { ramSize: 4096 } });
+  });
+
+  it('says the architecture that there is at the end, and keeps the notes', async () => {
+    await fresh();
+    await workspace.create('mio.s', 'ebreak');
+    session.dismissNotice();
+    const project = async (isa: 'v1' | 'rv32i') => ({
+      ...(await readProject(await exportProject({ directories: [], files: [] }, 'Otro', { config: { ...INITIAL, isa }, identity: { id: 'x', name: 'x', description: '' } }))),
+      notes: ['Una nota.'],
+    });
+    await workspace.adopt(await project('rv32i'));
+    expect(session.getState()).toMatchObject({ config: { isa: 'rv32i' }, notice: 'Una nota.' });
+    await workspace.adopt(await project('v1'));
+    expect(session.getState().config.isa).toBe('v1');
+    expect(session.getState().notice).toMatch(/^Una nota\. El programa es de AsturIA v1: [^:]*$/);
+    await workspace.undo();
+    expect(session.getState().notice).toMatch(/^Una nota\. El programa es de RISC-V: [^:]*$/);
+    await session.setIsa('v1');
+    expect(session.getState().notice).toBe('Una nota.');
+  });
+
+  it('does not touch the files if the machine is not possible', async () => {
+    await fresh();
+    await workspace.create('mio.asm', 'HALT');
+    const { config } = session.getState();
+    const impossible = { ...INITIAL, caches: { instruction: null, data: { bytes: 32, lineBytes: 64, ways: 1 } } };
+    const project = await readProject(await exportProject({ directories: [], files: [] }, 'Malo', { config: impossible, identity: { id: 'x', name: 'x', description: '' } }));
+    expect(await workspace.adopt(project)).toBe(false);
+    expect(state()).toMatchObject({ name: 'Mi proyecto', active: 'mio.asm', error: expect.stringMatching(/no se ha importado.*No cabe/) });
+    expect(await text('mio.asm')).toBe('HALT');
+    expect(session.getState().config).toBe(config);
   });
 
   it('keeps what could not be saved and says so', async () => {

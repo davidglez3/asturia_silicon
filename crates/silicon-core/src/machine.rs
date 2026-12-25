@@ -10,6 +10,7 @@ use crate::cpu::exec::Width;
 use crate::cpu::operation::{Isa, Operation};
 use crate::hash::Fnv;
 use crate::memory::AccessError;
+use crate::memory::cache::Geometry;
 use crate::trace::{At, Component, EventKind, Operand};
 
 /// Largest RAM accepted, in bytes.
@@ -26,8 +27,8 @@ pub struct Config {
     pub ram_size: u32,
     /// Extra cycles of every valid memory access.
     pub wait_states: u8,
-    /// Whether Fetch and Memory have a cache each.
-    pub cache: bool,
+    /// Caches of Fetch and of Memory, if there are.
+    pub caches: [Option<Geometry>; 2],
     /// Whether console, timer, interrupts and screen are connected.
     pub devices: bool,
     /// Events kept in the history; 0 disables it.
@@ -40,7 +41,7 @@ impl Default for Config {
             isa: Isa::V1,
             ram_size: 64 * 1024,
             wait_states: 0,
-            cache: false,
+            caches: [None; 2],
             devices: false,
             trace_capacity: 0,
         }
@@ -52,7 +53,9 @@ impl Default for Config {
 pub enum ConfigError {
     /// RAM size is zero, not a multiple of 4 or too large.
     InvalidRamSize,
-    /// With a cache, the RAM must be a multiple of a line.
+    /// A cache has a size, line or number of ways that is not accepted.
+    InvalidCache,
+    /// With a cache, the RAM must be a multiple of its line.
     IncompleteLine,
     /// The history exceeds [`MAX_TRACE_CAPACITY`].
     TraceTooLarge,
@@ -67,7 +70,8 @@ impl fmt::Display for ConfigError {
             Self::InvalidRamSize => {
                 "el tamaño de la RAM debe ser un múltiplo de 4 entre 4 bytes y 1 MiB"
             }
-            Self::IncompleteLine => "con caché, el tamaño de la RAM debe ser múltiplo de 16",
+            Self::InvalidCache => "el tamaño, la línea o las vías de una caché no son válidos",
+            Self::IncompleteLine => "el tamaño de la RAM debe ser múltiplo de la línea de caché",
             Self::TraceTooLarge => "el historial es demasiado grande",
             Self::ProgramTooLarge => "el programa no cabe en la RAM",
         })

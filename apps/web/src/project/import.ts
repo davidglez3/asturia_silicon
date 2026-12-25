@@ -1,7 +1,6 @@
-import { ImportError, LIMITS, type Manifest } from './project-zip';
-import type { ProjectContents } from './vfs';
+import { ImportError, LIMITS, type ImportedProject } from './project-zip';
 
-export type ImportedProject = ProjectContents & { manifest: Manifest };
+export type { ImportedProject };
 const LIMIT_MS = 10_000;
 
 /** Reads a project in its own worker, which is always finished afterwards. */

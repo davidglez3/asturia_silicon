@@ -14,7 +14,8 @@ import type {
 } from '../workers/protocol';
 import { MAX_REPLAY, type ExecutionPoint } from '../workers/protocol';
 import { MAX_PHASE_SPEED } from '../workers/engine';
-import { readLoose, readMachine, type Loose, type Machine } from './saved';
+import { hasCache, INITIAL, newIdentity, sameMachine, type Identity, type Machine, type Notice } from './machine';
+import { readLoose, readPreferences, writePreferences, type Loose } from './saved';
 import { activeComponents, lastStep, latestEvents, type Step } from './activity';
 import { SimulatorClient, type WorkerLike } from './client';
 import { isInstalled, type ComponentId } from './components';
@@ -25,7 +26,7 @@ import {
   decodeEvents,
   decodeState,
   STAGES,
-  type CacheState,
+  type Caches,
   type CycleView,
   type DevicesState,
   type EventKind,
@@ -37,8 +38,6 @@ import { EVENT_KINDS } from './protocol.generated';
 import type { Base } from './format';
 
 export const MEMORY_WINDOW = 256;
-export { RAM_SIZES } from './saved';
-
 /** What the machine looks like after an update. */
 export interface Snapshot {
   machine: MachineState;
@@ -58,8 +57,8 @@ export interface Snapshot {
   instruction: string | null;
   /** Text of the instruction in Execute, in any processor. */
   executing: string | null;
-  /** Null without them. */
-  caches: { code: CacheState; data: CacheState } | null;
+  /** Null without any. */
+  caches: Caches | null;
   devices: DevicesState | null;
   /** Last cycles, oldest first, and the text of each word. Null in other models. */
   pipeline: { cycles: CycleView[]; texts: Map<number, string> } | null;
@@ -69,6 +68,8 @@ export interface SessionState {
   phase: 'loading' | 'ready' | 'crashed';
   /** Last error, for the user. */
   error: string | null;
+  /** Something that changed without being asked for, until it is dismissed. */
+  notice: string | null;
   source: string;
   /** File of the project that is the program, or null for the loose one. */
   file: string | null;
@@ -87,7 +88,9 @@ export interface SessionState {
   stop: StopReason | null;
   speed: Speed;
   trace: TraceLevel;
+  /** The machine that is in the simulator. */
   config: MachineConfig;
+  identity: Identity;
   memoryAddress: number;
   selected: ComponentId;
   base: Base;
@@ -120,10 +123,17 @@ export class Session {
   private readonly listeners = new Set<() => void>();
   /** Identifies the latest load, so that older ones are discarded. */
   private loads = 0;
+  /** Size of the program in the machine. */
+  private programWords = 0;
   /** Something was typed since the start, so repeating the program is not enough. */
   private typed = false;
   /** The same as `loads`, for the files being opened. */
   private openings = 0;
+  /** The machine asked for last, while the simulator answers. */
+  private wanted: MachineConfig;
+  private isaNotice = '';
+  /** Actions in progress that open several programs. */
+  private grouped = 0;
   /** The loose program, while a file is the one in use. */
   private loose: (Pick<SessionState, 'source' | 'exampleId' | 'breakpointLines'> & { isa: Isa }) | null = null;
   private inFlight: {
@@ -137,12 +147,14 @@ export class Session {
     private readonly createWorker: () => WorkerLike,
     private readonly storage: Storage | null = null,
   ) {
-    const isa: Isa = this.stored(ISA_KEY) === 'rv32i' ? 'rv32i' : 'v1';
-    const { speed, trace, ...machine } = readMachine(this.stored(MACHINE_KEY));
+    const { machine, speed, trace, problem } = readPreferences(this.stored(MACHINE_KEY), this.stored(ISA_KEY) === 'rv32i' ? 'rv32i' : 'v1');
+    const { config, identity } = machine;
+    this.wanted = config;
     this.state = {
       phase: 'loading',
       error: null,
-      ...this.looseProgram(isa),
+      notice: problem,
+      ...this.looseProgram(config.isa),
       file: null,
       documentId: 0,
       dirty: true,
@@ -154,7 +166,8 @@ export class Session {
       stop: null,
       speed,
       trace,
-      config: { isa, ...machine },
+      config,
+      identity,
       memoryAddress: 0,
       selected: 'cpu',
       base: 'hex',
@@ -181,9 +194,9 @@ export class Session {
       },
     });
     this.client = client;
-    const { config, speed, trace, memoryAddress } = this.state;
+    const { speed, trace, memoryAddress } = this.state;
     try {
-      await client.send({ type: 'initialize', config });
+      await this.initialize(client);
       await client.send({ type: 'setSpeed', speed });
       await client.send({ type: 'setTrace', level: trace });
       await client.send({
@@ -206,7 +219,8 @@ export class Session {
   load(): Promise<boolean> {
     const client = this.client;
     if (!client) return Promise.resolve(false);
-    const { source, config } = this.state;
+    const { source } = this.state;
+    const config = this.wanted;
     const current = this.inFlight;
     // Quick consecutive actions share a load instead of cancelling it.
     if (current?.client === client && current.source === source && current.config === config) {
@@ -233,6 +247,7 @@ export class Session {
       }
       await client.send({ type: 'load', words, entry });
       if (!isCurrent()) return false;
+      this.programWords = words.length;
       const lineOf = new Map<number, number>();
       const addressOf = new Map<number, number>();
       for (let i = 0; i < lines.length; i += 2) {
@@ -318,27 +333,166 @@ export class Session {
     return this.command({ type: 'setTrace', level: trace });
   }
 
-  async setConfig(config: MachineConfig): Promise<void> {
-    const { selected } = this.state;
-    this.set({
-      config,
-      dirty: true,
-      selected: isInstalled(selected, config.isa, config.cache) ? selected : 'cpu',
-    });
-    this.storeMachine();
-    await this.command({ type: 'initialize', config });
+  /** Changes something of the machine, which starts the program again. If the
+   * simulator does not accept it, everything stays as it was and it is said. */
+  async setConfig(change: Partial<MachineConfig>): Promise<boolean> {
+    // Over what was asked for last, so that quick changes add up.
+    const wanted = { ...this.wanted, ...change };
+    this.wanted = wanted;
+    const { client, loads } = this;
+    const { dirty, source, phase, config } = this.state;
+    // Until it is loaded again, the new machine has no program.
+    this.set({ dirty: true });
+    if (!client || phase === 'crashed') {
+      // It will be checked when it starts.
+      this.show(wanted);
+      return true;
+    }
+    try {
+      this.show(await client.initialize(wanted));
+    } catch (error) {
+      // Nobody has refused it, and the program may already be of its
+      // architecture: it will be checked when the simulator starts again.
+      if (this.client !== client || this.isCrashed()) {
+        if (this.client === client && this.wanted === wanted) this.show(wanted);
+        return true;
+      }
+      if (this.wanted === wanted) {
+        this.wanted = this.state.config;
+        // An earlier change was accepted, and left loading to this one.
+        if (this.state.config !== config) await this.load();
+        // The previous machine still has its program.
+        else if (loads === this.loads && source === this.state.source) this.set({ dirty });
+      }
+      this.report(error);
+      return false;
+    }
+    // A later change does the rest.
+    if (this.wanted !== wanted) return true;
     this.showMemory(this.state.memoryAddress);
     await this.load();
+    return true;
+  }
+
+  /** Uses another machine. An open file goes on with its instruction set. */
+  async setMachine({ config, identity }: Machine): Promise<boolean> {
+    // Changing the architecture changes the program: first, it must be possible.
+    if (this.state.file === null && config.isa !== this.wanted.isa && this.client && !this.isCrashed()) {
+      try {
+        const error = (await this.checkMachine(config, 0)).find(({ severity }) => severity === 'error');
+        if (error) throw new Error(error.message);
+      } catch (error) {
+        if (!this.isCrashed()) {
+          this.report(error);
+          return false;
+        }
+      }
+    }
+    const isa = this.state.file === null ? config.isa : this.wanted.isa;
+    if (isa !== this.wanted.isa) this.openLoose(isa);
+    const done = await this.setConfig({ ...config, isa });
+    if (done) {
+      this.set({ identity });
+      this.storeMachine();
+    }
+    return done;
+  }
+
+  setIdentity(change: Partial<Omit<Identity, 'id'>>): void {
+    this.set({ identity: { ...this.state.identity, ...change } });
+    this.storeMachine();
+  }
+
+  private isCrashed(): boolean {
+    return this.state.phase === 'crashed';
+  }
+
+  /** What has to be known about a machine before using it, with the program in
+   * the editor unless another size is given. */
+  async checkMachine(config: MachineConfig, programBytes?: number): Promise<Notice[]> {
+    const { client } = this;
+    if (!client) throw new Error('El simulador no está disponible');
+    if (programBytes === undefined) {
+      const { dirty, source } = this.state;
+      // The one that was loaded may have nothing to do with the text.
+      programBytes = 4 * (dirty ? (await client.assemble(source, this.wanted.isa)).words.length : this.programWords);
+    }
+    return client.checkMachine(config, programBytes);
+  }
+
+  /** Creates the machine asked for or, if what was saved is not possible, the
+   * first one. */
+  private async initialize(client: SimulatorClient): Promise<void> {
+    const { wanted } = this;
+    try {
+      this.show(await client.initialize(wanted));
+    } catch (error) {
+      if (this.client !== client || this.state.phase === 'crashed') throw error;
+      this.wanted = { ...INITIAL, isa: wanted.isa };
+      this.show(await client.initialize(this.wanted));
+      this.set({ identity: newIdentity(), notice: `La máquina guardada no es posible y se ha puesto la inicial. ${(error as Error).message}` });
+    }
+  }
+
+  /** Shows and remembers the machine that there is now. */
+  private show(config: MachineConfig): void {
+    const { selected } = this.state;
+    // The same object while nothing changes, for those who compare it.
+    const same = sameMachine(config, this.state.config);
+    this.set({
+      config: same ? this.state.config : config,
+      selected: isInstalled(selected, config.isa, hasCache(config)) ? selected : 'cpu',
+    });
+    this.storeMachine();
   }
 
   /** Changes the instruction set, and the program with it. */
   async setIsa(isa: Isa): Promise<void> {
-    const { config, documentId } = this.state;
-    if (isa === config.isa) return;
+    if (isa === this.wanted.isa) return;
+    this.sayIsa(null);
+    this.openLoose(isa);
+    await this.setConfig({ isa });
+  }
+
+  private openLoose(isa: Isa): void {
     this.loose = null;
-    this.set({ ...this.looseProgram(isa), file: null, documentId: documentId + 1, diagnostics: [] });
-    this.store(ISA_KEY, isa);
-    await this.setConfig({ ...config, isa });
+    this.set({ ...this.looseProgram(isa), file: null, documentId: this.state.documentId + 1, diagnostics: [] });
+  }
+
+  /** The program that was opened needs another instruction set. */
+  private async changeIsa(isa: Isa): Promise<void> {
+    const done = this.setConfig({ isa });
+    if (this.grouped === 0) this.sayIsa(isa);
+    await done;
+  }
+
+  /** Says, or stops saying, that the program changed the architecture. The rest
+   * of the notice stays. */
+  private sayIsa(isa: Isa | null): void {
+    const others = (this.state.notice ?? '').replace(this.isaNotice, '').trim();
+    this.isaNotice = isa === null ? '' : `El programa es de ${isa === 'v1' ? 'AsturIA v1' : 'RISC-V'}: la máquina ha cambiado de arquitectura.`;
+    this.set({ notice: [others, this.isaNotice].filter(Boolean).join(' ') || null });
+  }
+
+  /** Opens and closes several programs as one action: only the architecture at
+   * the end matters. */
+  async together<T>(action: () => Promise<T>): Promise<T> {
+    const { isa } = this.wanted;
+    this.grouped++;
+    try {
+      return await action();
+    } finally {
+      this.grouped--;
+      if (this.grouped === 0 && this.wanted.isa !== isa) this.sayIsa(this.wanted.isa);
+    }
+  }
+
+  tell(notice: string): void {
+    this.set({ notice });
+  }
+
+  dismissNotice(): void {
+    this.set({ notice: null });
   }
 
   /** Opens a text, or an ELF executable, which is shown as assembly text. */
@@ -361,8 +515,7 @@ export class Session {
       return;
     }
     if (!isCurrent()) return;
-    const { config } = this.state;
-    const isa = isExecutable ? 'rv32i' : config.isa;
+    const isa = isExecutable ? 'rv32i' : this.wanted.isa;
     this.loose = null;
     this.set({
       source,
@@ -374,10 +527,9 @@ export class Session {
       diagnostics: [],
     });
     this.store(STORAGE_KEYS[isa], source);
-    this.store(ISA_KEY, isa);
     this.storeLoose(isa);
-    if (isa === config.isa) await this.load();
-    else await this.setConfig({ ...config, isa });
+    if (isa === this.wanted.isa) await this.load();
+    else await this.changeIsa(isa);
   }
 
   setSource(source: string): void {
@@ -385,23 +537,24 @@ export class Session {
     this.set({ source, dirty: true, diagnostics: [] });
     // The project saves its own files.
     if (this.state.file !== null) return;
-    this.store(STORAGE_KEYS[this.state.config.isa], source);
+    this.store(STORAGE_KEYS[this.wanted.isa], source);
     this.storeLoose();
   }
 
   /** Problems in a text, without loading it. */
-  async check(source: string, isa: Isa = this.state.config.isa): Promise<Diagnostic[]> {
+  async check(source: string, isa: Isa = this.wanted.isa): Promise<Diagnostic[]> {
     if (!this.client) throw new Error('El simulador no está disponible');
     return (await this.client.assemble(source, isa)).diagnostics;
   }
 
   /** Shows the problems of the text being written, if it has not changed since. */
   async checkSource(): Promise<void> {
-    const { source, config } = this.state;
+    const { source } = this.state;
+    const config = this.wanted;
     try {
       const diagnostics = await this.check(source);
       const { state } = this;
-      if (state.dirty && state.source === source && state.config === config) this.set({ diagnostics });
+      if (state.dirty && state.source === source && this.wanted === config) this.set({ diagnostics });
     } catch {
       // Loading it will say what happens.
     }
@@ -411,7 +564,7 @@ export class Session {
   openDocument(file: string, isa: Isa, source: string, breakpointLines: number[]): Promise<void> {
     const { state } = this;
     if (state.file === null) {
-      this.loose = { source: state.source, exampleId: state.exampleId, breakpointLines: state.breakpointLines, isa: state.config.isa };
+      this.loose = { source: state.source, exampleId: state.exampleId, breakpointLines: state.breakpointLines, isa: this.wanted.isa };
     }
     return this.replaceProgram({ file, source, exampleId: null, breakpointLines }, isa);
   }
@@ -430,10 +583,10 @@ export class Session {
   }
 
   private async replaceProgram(program: Pick<SessionState, 'file' | 'source' | 'exampleId' | 'breakpointLines'>, isa: Isa): Promise<void> {
-    const { config, documentId } = this.state;
+    const { documentId } = this.state;
     this.set({ ...program, documentId: documentId + 1, dirty: true, diagnostics: [], error: null });
-    if (isa === config.isa) await this.load();
-    else await this.setConfig({ ...config, isa });
+    if (isa === this.wanted.isa) await this.load();
+    else await this.changeIsa(isa);
   }
 
   setBreakpointLines(breakpointLines: number[]): void {
@@ -444,7 +597,7 @@ export class Session {
 
   async openExample(id: string): Promise<void> {
     const example = EXAMPLES.find((item) => item.id === id);
-    if (!example || example.isa !== this.state.config.isa) return;
+    if (!example || example.isa !== this.wanted.isa) return;
     this.loose = null;
     this.set({
       source: example.source,
@@ -573,15 +726,15 @@ export class Session {
     return { source: first.source, exampleId: first.id, breakpointLines: [] };
   }
 
-  private storeLoose(isa = this.state.config.isa): void {
+  private storeLoose(isa = this.wanted.isa): void {
     const { source, exampleId, breakpointLines } = this.state;
     const own = this.stored(STORAGE_KEYS[isa]) === source;
     this.store(LOOSE_KEYS[isa], JSON.stringify({ exampleId, breakpointLines, own } satisfies Loose));
   }
 
   private storeMachine(): void {
-    const { config: { isa: _, ...machine }, speed, trace } = this.state;
-    this.store(MACHINE_KEY, JSON.stringify({ ...machine, speed, trace } satisfies Machine));
+    const { config, identity, speed, trace } = this.state;
+    this.store(MACHINE_KEY, writePreferences({ config, identity }, speed, trace));
   }
 
   private stored(key: string): string | null {

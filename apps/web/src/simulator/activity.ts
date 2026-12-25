@@ -1,5 +1,6 @@
 import type { ComponentId } from './components';
-import { PHASES, type End, type MachineState, type Phase, type SimulatorEvent, type Stage } from './decode';
+import type { Isa } from '../workers/protocol';
+import { PHASES, type Caches, type End, type MachineState, type Phase, type SimulatorEvent, type Stage } from './decode';
 import type { Snapshot } from './session';
 
 /** Component where a value comes from. A latch is not drawn as one. */
@@ -158,6 +159,15 @@ export type Path =
   | 'latch-address'
   | 'latch-alu'
   | 'registers-data';
+
+/** What each cache serves goes through it. RV32I has no flags. */
+export function hasPath(path: Path, caches: Caches | null, isa: Isa): boolean {
+  if (path === 'data-ir') return !caches?.code;
+  if (path === 'cache-ir') return Boolean(caches?.code);
+  if (path === 'data-cache') return caches !== null;
+  if (path === 'cache-latch') return Boolean(caches?.data);
+  return path !== 'alu-flags' || isa === 'v1';
+}
 
 /** Connections used in the last microphase. None when it is a summary. */
 export function pathsOf({ aggregated, recent }: Pick<Snapshot, 'aggregated' | 'recent'>): Set<Path> {

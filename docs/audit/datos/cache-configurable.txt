@@ -1,0 +1,8 @@
+multiciclo, traza 0: -1.3 % (-1.8 a -0.5); 16 -> 16 M ciclos/s
+multiciclo, traza 2: -0.9 % (-1.7 a 0.4); 12 -> 12 M ciclos/s
+multiciclo con caché, traza 0: 3.2 % (2.6 a 3.9); 17 -> 16 M ciclos/s
+multiciclo con caché, traza 2: 4.3 % (3.8 a 4.7); 13 -> 12 M ciclos/s
+pipeline, traza 0: -3.7 % (-4.3 a -3.5); 5 -> 5 M ciclos/s
+pipeline, traza 2: -1.9 % (-2.2 a -1.5); 4 -> 4 M ciclos/s
+pipeline con caché, traza 0: 2.7 % (2.2 a 3.0); 5 -> 4 M ciclos/s
+pipeline con caché, traza 2: 2.6 % (1.7 a 2.9); 4 -> 4 M ciclos/s

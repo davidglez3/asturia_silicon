@@ -7,6 +7,7 @@ import { EventsPanel } from '../components/EventsPanel';
 import { HelpDialog } from '../components/HelpDialog';
 import { Hierarchy } from '../components/Hierarchy';
 import { Inspector } from '../components/Inspector';
+import { MachineDialog } from '../components/MachineDialog';
 import { MemoryPanel } from '../components/MemoryPanel';
 import { ProgramPanel } from '../components/ProgramPanel';
 import { sizesOf, Splitter } from '../components/Splitter';
@@ -15,6 +16,7 @@ import { TopBar } from '../components/TopBar';
 import { Viewport } from '../components/Viewport';
 import type { Workspace } from '../project/workspace';
 import { useRecovery, type Recovery } from '../simulator/recovery';
+import { hasCache } from '../simulator/machine';
 import { useSession, type Session } from '../simulator/session';
 import { SpaceNav } from '../spaces/SpaceNav';
 import { isLab, SPACES, useSpaces, type PanelId, type Scale, type Spaces } from '../spaces/spaces';
@@ -103,9 +105,11 @@ export function App({ session, workspace, spaces, recovery }: Props) {
   if (lab && !labs[lab]) setLabs({ ...labs, [lab]: true });
   useShortcuts(session, !lab);
   const [help, setHelp] = useState(false);
+  const [machine, setMachine] = useState(false);
   const phase = useSession(session, (state) => state.phase);
   const error = useSession(session, (state) => state.error);
-  const cache = useSession(session, (state) => state.config.cache);
+  const notice = useSession(session, (state) => state.notice);
+  const cache = useSession(session, (state) => hasCache(state.config));
   const has = (panel: PanelId) => panels.includes(panel);
   const data = has('registers') || has('memory') || has('events') || has('devices') || (has('cache') && cache);
 
@@ -114,7 +118,7 @@ export function App({ session, workspace, spaces, recovery }: Props) {
       <a className="skip" href="#ejecucion">
         Saltar a los controles
       </a>
-      <TopBar session={session} spaces={spaces} onHelp={() => setHelp(true)} />
+      <TopBar session={session} spaces={spaces} onMachine={() => setMachine(true)} onHelp={() => setHelp(true)} />
       <div aria-live="polite">
         <p className="sr-only">Espacio: {SPACES[active].name}</p>
         {moved && scale !== 'system' && (
@@ -136,6 +140,12 @@ export function App({ session, workspace, spaces, recovery }: Props) {
             <p>{error}</p>
           </div>
         )
+      )}
+      {notice && phase !== 'crashed' && (
+        <div className="banner notice" role="status">
+          <p>{notice}</p>
+          <button onClick={() => session.dismissNotice()}>Entendido</button>
+        </div>
       )}
       <div className="body">
         <SpaceNav spaces={spaces} />
@@ -191,6 +201,7 @@ export function App({ session, workspace, spaces, recovery }: Props) {
           </main>
         )}
       </div>
+      <MachineDialog session={session} open={machine} onClose={() => setMachine(false)} />
       <HelpDialog open={help} onClose={() => setHelp(false)} />
     </div>
   );

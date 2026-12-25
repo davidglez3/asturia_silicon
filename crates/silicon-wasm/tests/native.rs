@@ -1,16 +1,18 @@
 //! Checks of the numeric formats that do not need a browser.
 
-use silicon_wasm::encode::{COMPONENTS, EVENT_WORDS, STATE_WORDS, typescript};
+use silicon_wasm::encode::{COMPONENTS, EVENT_WORDS, STATE_WORDS, typescript, typescript_catalog};
 use silicon_wasm::{Assembly, Simulator, assemble, disassemble};
+
+/// Values in the order of the catalogue.
+const SMALL: [u32; 10] = [0, 0, 4096, 0, 0, 0, 0, 0, 0, 0];
+const CACHED: [u32; 10] = [0, 0, 4096, 0, 128, 16, 1, 64, 8, 2];
 
 fn asm(source: &str) -> Assembly {
     assemble(0, source).ok().unwrap()
 }
 
 fn simulator(source: &str) -> Simulator {
-    let mut s = Simulator::new(0, 1024, 0, 100, 0, false, false)
-        .ok()
-        .unwrap();
+    let mut s = Simulator::new(&SMALL, 100, false).ok().unwrap();
     s.load_program(&asm(source).words(), 0).ok().unwrap();
     s
 }
@@ -77,21 +79,24 @@ fn components_keep_their_numbers() {
 
 #[test]
 fn the_page_uses_the_same_constants() {
-    let path = concat!(
-        env!("CARGO_MANIFEST_DIR"),
-        "/../../apps/web/src/simulator/protocol.generated.ts"
-    );
-    let expected = typescript();
-    if std::env::var_os("UPDATE_PROTOCOL").is_some() {
-        std::fs::write(path, &expected).unwrap();
+    let folder = concat!(env!("CARGO_MANIFEST_DIR"), "/../../apps/web/src/simulator");
+    for (name, expected) in [
+        ("protocol", typescript()),
+        ("catalog", typescript_catalog()),
+    ] {
+        let path = format!("{folder}/{name}.generated.ts");
+        if std::env::var_os("UPDATE_PROTOCOL").is_some() {
+            std::fs::write(&path, &expected).unwrap();
+        }
+        let present = std::fs::read_to_string(&path).unwrap_or_default();
+        let present = present.replace("\r\n", "\n");
+        assert!(present == expected, "run with UPDATE_PROTOCOL=1");
     }
-    let present = std::fs::read_to_string(path).unwrap().replace("\r\n", "\n");
-    assert!(present == expected, "run with UPDATE_PROTOCOL=1");
 }
 
 #[test]
 fn pipeline_layout() {
-    let mut s = Simulator::new(0, 1024, 0, 100, 1, false, false)
+    let mut s = Simulator::new(&[0, 1, 4096, 0, 0, 0, 0, 0, 0, 0], 100, false)
         .ok()
         .unwrap();
     let program = asm("LOAD R1, [R0 + #64]\nADD R2, R1, R1\nHALT");
@@ -129,7 +134,7 @@ fn breakpoints_are_replaced() {
 #[test]
 fn memory_reads_are_clipped() {
     let s = simulator("HALT");
-    assert_eq!(s.read_memory(1020, 100).len(), 4);
+    assert_eq!(s.read_memory(4092, 100).len(), 4);
     assert_eq!(s.read_memory(u32::MAX, u32::MAX).len(), 0);
 }
 
@@ -174,17 +179,20 @@ fn hardware_layout() {
         "MOV R1, #65\nSTORE R1, [R0 - #256]\nSTORE R1, [R0 - #2044]\n\
          LOAD R2, [R0 + #64]\nLOAD R3, [R0 + #68]\nMOV R4, #7\nSTORE R4, [R0 - #240]\nHALT",
     );
-    let mut s = Simulator::new(0, 1024, 0, 100, 0, true, true).ok().unwrap();
+    let mut s = Simulator::new(&CACHED, 100, true).ok().unwrap();
     s.load_program(&program.words(), 0).ok().unwrap();
     s.type_character(b'x');
     s.run(1000);
     let caches = s.caches();
-    assert_eq!(caches.len(), 2 * (4 + 8 * 6));
+    // Code: 8 lines of 4 words. Data: 4 sets of 2 lines of 2 words.
+    let data = 7 + 8 * (3 + 4);
+    assert_eq!(caches.len(), data + 7 + 8 * (3 + 2));
     // Code: two lines and six hits. Data: one line and one hit.
-    assert_eq!(caches[..6], [6, 0, 2, 0, 1, 0]);
-    assert_eq!(caches[52..56], [1, 0, 1, 0]);
-    // 64 is in the line 4.
-    assert_eq!(caches[80..82], [1, 64]);
+    assert_eq!(caches[..10], [8, 1, 4, 6, 0, 2, 0, 1, 0, 0]);
+    assert_eq!(caches[data..data + 7], [4, 2, 2, 1, 0, 1, 0]);
+    // 64 is in the first way of the set 0, and nothing in the second one.
+    assert_eq!(caches[data + 7..data + 13], [1, 64, 0, 0, 0, 0]);
+    assert_eq!(s.configuration(), CACHED);
     let devices = s.devices();
     assert_eq!(devices.len(), 12);
     // Received and free to send; one waiting; period; and one sent.
@@ -194,9 +202,7 @@ fn hardware_layout() {
     assert_eq!(s.screen().len(), 256);
     assert_eq!(s.screen()[1], 65);
 
-    let s = Simulator::new(0, 1024, 0, 100, 0, false, false)
-        .ok()
-        .unwrap();
+    let s = Simulator::new(&SMALL, 100, false).ok().unwrap();
     assert!(s.caches().is_empty() && s.devices().is_empty() && s.screen().is_empty());
 }
 
@@ -206,7 +212,7 @@ fn rv32_layout() {
         .ok()
         .unwrap();
     assert_eq!(program.entry(), 4);
-    let mut s = Simulator::new(1, 1024, 0, 100, 0, false, false)
+    let mut s = Simulator::new(&[1, 0, 4096, 0, 0, 0, 0, 0, 0, 0], 100, false)
         .ok()
         .unwrap();
     s.load_program(&program.words(), program.entry())

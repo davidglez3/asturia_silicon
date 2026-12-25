@@ -19,7 +19,7 @@ Ver [[AUDITORIA_INTEGRAL]] e [[INVENTARIO_COMPONENTES]]. Gravedad respecto al al
 
 | Id | Problema | Dónde | Propuesta |
 |---|---|---|---|
-| D-07 | `setConfig` guarda la configuración antes de que el motor la acepte y `command` absorbe el error; UI y máquina pueden divergir (**confirmado leyendo el código**, C-2 en [[CAPACIDADES_SIMULADOR]]) | `web/simulator/session.ts:266-275,404` | Confirmar antes de publicar el estado |
+| D-07 | **Resuelta el 2026-12-25:** se muestra y se guarda lo que devuelve el motor. `setConfig` guarda la configuración antes de que el motor la acepte y `command` absorbe el error; UI y máquina pueden divergir (**confirmado leyendo el código**, C-2 en [[CAPACIDADES_SIMULADOR]]) | `web/simulator/session.ts:266-275,404` | Confirmar antes de publicar el estado |
 | D-08 | Añadir una ISA o extensión obliga a tocar enum, despachos `isa != V1` dispersos y dos procesadores | `core/cpu/operation.rs:49`; `core/computer.rs:154`; `core/access.rs:290` | Capacidades por ISA tras un trait |
 | D-09 | Periféricos monolíticos, sin registro de dispositivos ni rangos validados; el contrato de `ARCHITECTURE.md` no existe | `core/devices.rs:49` | Trait de dispositivo y mapa de memoria antes de nuevos periféricos |
 | D-10 | Ciclo de instrucción implementado dos veces (multiciclo y pipeline); mitigado por pruebas diferenciales | `core/machine.rs:220-330`; `core/pipeline.rs:405-600` | Mantener; no crear un tercero sin extraer semántica común |

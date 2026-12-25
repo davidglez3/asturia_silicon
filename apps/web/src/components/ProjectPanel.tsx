@@ -173,7 +173,7 @@ export function ProjectPanel({ workspace }: { workspace: Workspace }) {
       )}
       {task?.kind === 'import' && (
         <Confirm
-          text={`«${task.project.manifest.name}» tiene ${task.project.files.length} archivos y sustituirá al proyecto actual. No se ejecutará nada.`}
+          text={`«${task.project.name}» tiene ${task.project.files.length} archivos y sustituirá al proyecto actual. No se ejecutará nada.`}
           action="Importar"
           onDone={(accepted) => {
             setTask(null);

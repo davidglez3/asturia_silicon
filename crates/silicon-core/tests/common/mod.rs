@@ -8,6 +8,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use silicon_core::Computer;
 use silicon_core::cpu::alu::Flags;
 use silicon_core::machine::Stage;
+use silicon_core::memory::cache::{Geometry, LINE_SIZES, SIZES, WAYS};
 use silicon_core::trace::{Component, Event, EventKind, Input, Operand, TraceLevel};
 
 /// What a finished instruction did, obtained without the core.
@@ -29,6 +30,23 @@ pub struct Fact {
     pub flags: Option<[bool; 4]>,
     /// Those that decide a jump.
     pub reads_flags: Option<[bool; 4]>,
+}
+
+/// The usual caches, or none.
+pub fn caches(present: bool) -> [Option<Geometry>; 2] {
+    [present.then(Geometry::default); 2]
+}
+
+/// Any pair of caches: also without one of them.
+pub fn any_caches(mut below: impl FnMut(u32) -> u32) -> [Option<Geometry>; 2] {
+    [(); 2].map(|()| {
+        let shape = Geometry {
+            bytes: SIZES[below(SIZES.len() as u32) as usize],
+            line_bytes: LINE_SIZES[below(LINE_SIZES.len() as u32) as usize],
+            ways: WAYS[below(WAYS.len() as u32) as usize],
+        };
+        shape.is_valid().then_some(shape)
+    })
 }
 
 /// How many times each interesting case was checked.
@@ -120,7 +138,6 @@ pub fn check(machine: &dyn Computer, facts: &[Fact], seen: &mut Seen, context: &
     );
     assert!(decoded.len() >= facts.len(), "{context}");
 
-    let cached = machine.config().cache;
     // Only the pipeline fetches before knowing where the program goes on.
     let multicycle = by_instruction.values().flatten().all(|event| {
         !matches!(event.kind, EventKind::PcWritten { .. }) || event.stage != Stage::Fetch
@@ -218,6 +235,7 @@ pub fn check(machine: &dyn Computer, facts: &[Fact], seen: &mut Seen, context: &
         let (mut written, mut loaded, mut stored, mut jump, mut flags) =
             (vec![], vec![], vec![], vec![], vec![]);
         for event in events {
+            let cached = machine.cache(event.stage).is_some();
             let route = event.route(cached);
             match event.kind {
                 EventKind::PcWritten { old, new } if multicycle => {

@@ -1,4 +1,6 @@
 /** Messages between the page and the worker. See docs/architecture/WASM_PROTOCOL.md. */
+import type { Notice } from '../simulator/machine';
+
 export { PROTOCOL_VERSION } from '../simulator/protocol.generated';
 
 /** What is kept of each event: nothing, how many, or also the last ones. */
@@ -18,8 +20,15 @@ export interface MachineConfig {
   ramSize: number;
   waitStates: number;
   cpu: CpuModel;
-  /** One cache for instructions and another for data. */
-  cache: boolean;
+  /** Null where there is none. */
+  caches: { instruction: CacheShape | null; data: CacheShape | null };
+}
+
+export interface CacheShape {
+  bytes: number;
+  lineBytes: number;
+  /** Lines in which an address can be. */
+  ways: number;
 }
 
 export interface MemoryWindow {
@@ -33,7 +42,11 @@ export type StepUnit = 'phase' | 'cycle' | 'instruction';
 export type Speed = number | 'max';
 
 export type Command =
+  /** The answer is the machine that was created. If it cannot be, the previous
+   * one goes on. */
   | { type: 'initialize'; config: MachineConfig }
+  /** Says what is wrong with a machine, without creating it. */
+  | { type: 'checkMachine'; config: MachineConfig; programBytes: number }
   /** With the instruction set of the machine, unless another is given. */
   | { type: 'assemble'; source: string; isa?: Isa }
   | { type: 'load'; words: Uint32Array; entry: number }
@@ -80,7 +93,7 @@ export interface LabReply {
   charge: number;
 }
 
-export type Result = Assembly | Listing | LabReply | ExecutionPoint | { replayed: boolean } | null;
+export type Result = { applied: MachineConfig } | { notices: Notice[] } | Assembly | Listing | LabReply | ExecutionPoint | { replayed: boolean } | null;
 
 export interface Diagnostic {
   line: number;

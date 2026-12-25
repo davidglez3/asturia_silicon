@@ -5,6 +5,8 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
+mod common;
+
 use silicon_core::bus::{Bus, Driver};
 use silicon_core::cpu::alu::AluOp;
 use silicon_core::cpu::alu::Flags;
@@ -572,6 +574,7 @@ fn events_agree_with_the_hardware(part: u64) {
     let mut report = Report::default();
     let mut covered = Covered::default();
     for round in 0..50 {
+        let mut shapes = Rng(round as u64 ^ 0xCAC4);
         let isa = if round % 2 == 0 { Isa::V1 } else { Isa::Rv32i };
         let program = if isa == Isa::V1 {
             program_v1(&mut rng)
@@ -582,13 +585,13 @@ fn events_agree_with_the_hardware(part: u64) {
             isa,
             ram_size: RAM,
             wait_states: rng.pick(&[0, 0, 1, 3]),
-            cache: rng.below(2) == 0,
+            caches: common::any_caches(|limit| shapes.below(limit)),
             devices: true,
             trace_capacity: 0,
         };
         let context = format!(
-            "{round} {isa:?} esperas {} caché {}",
-            config.wait_states, config.cache
+            "{round} {isa:?} esperas {} caché {:?}",
+            config.wait_states, config.caches
         );
         let with = |trace_capacity| Config {
             trace_capacity,
@@ -640,7 +643,7 @@ fn an_interrupt_after_a_jump_tells_exactly_what_it_discards() {
         let program = program_v1(&mut rng);
         let config = Config {
             ram_size: RAM,
-            cache: true,
+            caches: common::caches(true),
             devices: true,
             trace_capacity: 65_536,
             ..Config::default()

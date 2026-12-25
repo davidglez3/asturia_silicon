@@ -1,6 +1,9 @@
+import { readFileSync } from 'node:fs';
 import { strToU8, zipSync, type Zippable } from 'fflate';
 import { describe, expect, it } from 'vitest';
 import { exportProject, LIMITS, readProject } from '../../../src/project/project-zip';
+import { INITIAL, newIdentity, toDocument } from '../../../src/simulator/machine';
+import { CACHED } from '../wasm';
 import { MemoryVfs } from '../../../src/project/vfs-memory';
 import { contentsOf } from '../../../src/project/vfs';
 
@@ -47,9 +50,13 @@ describe('.astur-silicon', () => {
     await source.write('programs/a.asm', strToU8('halt\n'));
     const target = new MemoryVfs();
     await target.write('old', strToU8('x'));
-    const { manifest: result, ...contents } = await readProject(await exportProject(await contentsOf(source), 'demo', 'rv32i', { cache: true }));
+    const machine = {
+      config: { ...INITIAL, isa: 'rv32i' as const, caches: { instruction: null, data: { bytes: 64, lineBytes: 8, ways: 4 } } },
+      identity: { id: 'una', name: 'Rápida', description: 'Con vías' },
+    };
+    const { name, machine: read, notes, ...contents } = await readProject(await exportProject(await contentsOf(source), 'demo', machine));
     await target.replaceAll(contents);
-    expect(result).toMatchObject({ name: 'demo', architecture: 'rv32i', configuration: { cache: true } });
+    expect({ name, machine: read, notes }).toEqual({ name: 'demo', machine, notes: [] });
     expect((await target.list()).map((e) => e.path)).toEqual(['programs', 'programs/a.asm', 'vacía']);
     expect(new TextDecoder().decode(await target.read('programs/a.asm'))).toBe('halt\n');
   });
@@ -114,7 +121,7 @@ describe('.astur-silicon', () => {
   });
 
   it('rejects unknown versions, foreign and broken manifests', async () => {
-    await rejects(zip({ 'manifest.json': manifest({ version: 2 }) }), /versión 2 .* más nueva/);
+    await rejects(zip({ 'manifest.json': manifest({ version: 3 }) }), /versión 3 .* más nueva/);
     await rejects(zip({ 'manifest.json': manifest({ version: '1' }) }), /desconocida/);
     await rejects(zip({ 'manifest.json': manifest({ format: 'otro' }) }), /No es un proyecto/);
     await rejects(zip({ 'manifest.json': strToU8('{') }), /JSON/);
@@ -143,6 +150,32 @@ describe('.astur-silicon', () => {
     [{ name: 'x'.repeat(100) }, /mal formado/],
   ])('has a closed schema: %j', async (extra, message) => {
     await rejects(zip({ 'manifest.json': manifest(extra) }), message);
+  });
+
+  it('reads a file saved by version 1', async () => {
+    const saved = readFileSync(new URL('../../fixtures/version-1.astur-silicon', import.meta.url));
+    const { name, machine, notes, files } = await readProject(new Uint8Array(saved));
+    expect(name).toBe('De la versión 1');
+    expect(files.map(({ path }) => path)).toEqual(['suma.s', 'datos/notas.md']);
+    expect(machine.config).toEqual({ isa: 'rv32i', cpu: 'pipeline', ramSize: 4096, waitStates: 4, caches: CACHED });
+    expect(notes).toEqual([]);
+  });
+
+  it('says what version 1 did not indicate', async () => {
+    const { machine, notes } = await readProject(zip({ 'manifest.json': manifest({ configuration: { waitStates: 3 } }) }));
+    expect(machine.config).toEqual({ ...INITIAL, waitStates: 3 });
+    expect(notes).toEqual([expect.stringMatching(/procesador, RAM, caché/)]);
+  });
+
+  it('does not mix both versions', async () => {
+    const document = toDocument({ config: INITIAL, identity: newIdentity() });
+    const { architecture: _, configuration: __, ...rest } = JSON.parse(new TextDecoder().decode(manifest()));
+    const second = (extra: object) => zip({ 'manifest.json': strToU8(JSON.stringify({ ...rest, version: 2, ...extra })) });
+    await expect(readProject(second({ machine: document }))).resolves.toMatchObject({ machine: { config: INITIAL } });
+    await rejects(second({}), /No es una máquina/);
+    await rejects(second({ machine: document, architecture: 'v1' }), /mal formado/);
+    await rejects(second({ machine: { ...document, extra: 1 } }), /campo desconocido «extra»/);
+    await rejects(zip({ 'manifest.json': manifest({ machine: document }) }), /mal formado/);
   });
 
   it('rejects a huge manifest and deceptive names', async () => {

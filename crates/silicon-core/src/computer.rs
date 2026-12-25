@@ -12,7 +12,7 @@ use crate::hash::{Fnv, flag_bits};
 use crate::machine::{Config, ConfigError, MAX_RAM_SIZE, MAX_TRACE_CAPACITY};
 use crate::machine::{MicroPhase, Stage, Status, StopReason};
 use crate::memory::Ram;
-use crate::memory::cache::{Cache, LINE_BYTES};
+use crate::memory::cache::Cache;
 use crate::trace::{At, Event, EventKind, KINDS, Trace, TraceLevel};
 
 /// State shared by every model. Read it through [`Computer`].
@@ -49,8 +49,13 @@ impl Common {
         {
             return Err(ConfigError::InvalidRamSize);
         }
-        if config.cache && !config.ram_size.is_multiple_of(LINE_BYTES) {
-            return Err(ConfigError::IncompleteLine);
+        for cache in config.caches.iter().flatten() {
+            if !cache.is_valid() {
+                return Err(ConfigError::InvalidCache);
+            }
+            if !config.ram_size.is_multiple_of(cache.line_bytes) {
+                return Err(ConfigError::IncompleteLine);
+            }
         }
         if config.trace_capacity > MAX_TRACE_CAPACITY {
             return Err(ConfigError::TraceTooLarge);
@@ -63,9 +68,9 @@ impl Common {
             flags: Flags::default(),
             ram: Ram::new(config.ram_size),
             bus: Bus::default(),
-            ports: [0; 2].map(|_| Port {
+            ports: config.caches.map(|cache| Port {
                 wait: config.wait_states,
-                cache: config.cache.then(Cache::default),
+                cache: cache.map(|shape| Box::new(Cache::new(shape))),
             }),
             devices: config.devices.then(Devices::default),
             interrupted: None,
@@ -89,10 +94,10 @@ impl Common {
                 .expect("program size was validated");
         }
         self.bus.release();
-        for port in &mut self.ports {
-            port.wait = self.config.wait_states;
-            port.cache = self.config.cache.then(Cache::default);
-        }
+        self.ports = self.config.caches.map(|cache| Port {
+            wait: self.config.wait_states,
+            cache: cache.map(|shape| Box::new(Cache::new(shape))),
+        });
         self.devices = self.config.devices.then(Devices::default);
         self.interrupted = None;
         self.status = Status::Running;
@@ -136,8 +141,15 @@ impl Common {
 
     /// Configuration and registers.
     pub(crate) fn hash_head(&self, hash: &mut Fnv) {
+        hash.word(self.config.isa as u32);
         hash.word(self.config.ram_size);
         hash.word(self.config.wait_states.into());
+        for cache in self.config.caches {
+            let shape = cache.map(|cache| [cache.bytes, cache.line_bytes, cache.ways]);
+            for value in shape.unwrap_or_default() {
+                hash.word(value);
+            }
+        }
         self.registers().iter().for_each(|reg| hash.word(*reg));
     }
 
@@ -333,7 +345,7 @@ pub trait Computer {
 
     /// Cache of a stage, Fetch or Memory, if there is one.
     fn cache(&self, stage: Stage) -> Option<&Cache> {
-        self.common().port(stage).cache.as_ref()
+        self.common().port(stage).cache.as_deref()
     }
 
     /// Devices, if they are connected.

@@ -15,7 +15,7 @@
       "registers": {
         "R3": 12
       },
-      "stateHash": "c2df41af24d89641"
+      "stateHash": "1ae172911f6c5a71"
     }
   },
   {
@@ -40,7 +40,7 @@
         "c": false,
         "v": false
       },
-      "stateHash": "3008b2b8abd6a118"
+      "stateHash": "6f59d399758e2908"
     }
   },
   {
@@ -61,7 +61,7 @@
         "R5": 6,
         "R6": 4294967283
       },
-      "stateHash": "43e06dd5d6b0fbe3"
+      "stateHash": "d4c849ea8f6b9713"
     }
   },
   {
@@ -81,7 +81,7 @@
         "R1": 0,
         "R2": 55
       },
-      "stateHash": "533a58532b6f4c4a"
+      "stateHash": "a44b52e2c0e0053a"
     }
   },
   {
@@ -100,7 +100,7 @@
       "registers": {
         "R3": 4
       },
-      "stateHash": "5e992ea52222895d"
+      "stateHash": "65c28a8cf7ee024d"
     }
   },
   {
@@ -124,7 +124,7 @@
         "268": 9,
         "272": 16
       },
-      "stateHash": "d221e7e51ae4f6e3"
+      "stateHash": "4dbffcd21c54f073"
     }
   },
   {
@@ -145,7 +145,7 @@
       "registers": {
         "R3": 42
       },
-      "stateHash": "3664c221fc087359"
+      "stateHash": "b74b25daf534e0a9"
     }
   },
   {
@@ -164,7 +164,7 @@
       "registers": {
         "R2": 25
       },
-      "stateHash": "d0674a9c3a86771e"
+      "stateHash": "1c010e6de58d1d0e"
     }
   },
   {
@@ -189,7 +189,7 @@
         "c": false,
         "v": true
       },
-      "stateHash": "0de98f370501ad81"
+      "stateHash": "4a5869f8262ee031"
     }
   },
   {
@@ -211,7 +211,7 @@
         "R1": 32,
         "R2": 0
       },
-      "stateHash": "7601441c8550d651"
+      "stateHash": "7398dd36bb5506c1"
     }
   },
   {
@@ -233,7 +233,7 @@
         "R2": 0
       },
       "console": "HOLA",
-      "stateHash": "3e4cf12285fd7aa5"
+      "stateHash": "047507e6468edab5"
     }
   },
   {
@@ -254,7 +254,7 @@
       "registers": {
         "R7": 5
       },
-      "stateHash": "da7b92bcd5e1667f"
+      "stateHash": "fb22d174217d3c8f"
     }
   },
   {
@@ -274,7 +274,7 @@
         "R1": 4294966272,
         "R4": 15728880
       },
-      "stateHash": "6896cafe0ed2e69c"
+      "stateHash": "403f06f254ce582c"
     }
   },
   {
@@ -293,7 +293,26 @@
         "R3": 144,
         "R5": 0
       },
-      "stateHash": "232d537a135d83fb"
+      "stateHash": "c975627894f6e28b"
+    }
+  },
+  {
+    "id": "15-vias",
+    "title": "Direcciones que chocan",
+    "objective": "Ver para qué sirven las vías de una caché.",
+    "result": "R3 vale 80.",
+    "explanation": "«izquierda» y «derecha» están a 128 bytes. En una caché de datos de 128 bytes con 1 vía les toca el mismo conjunto: cada lectura expulsa a la otra y fallan las 20. Con 2 vías caben las dos y solo fallan 2. Instala la caché de datos en «Máquina», prueba con 1 y con 2 vías y compara los fallos y los ciclos.",
+    "components": [
+      "cpu.cache",
+      "ram"
+    ],
+    "breakpointLines": [],
+    "expected": {
+      "registers": {
+        "R3": 80,
+        "R5": 0
+      },
+      "stateHash": "836460b82d7ad2d2"
     }
   },
   {
@@ -312,7 +331,7 @@
       "registers": {
         "x12": 12
       },
-      "stateHash": "055bf696d4c8fc47"
+      "stateHash": "996143de70d6eaca"
     }
   },
   {
@@ -332,7 +351,7 @@
       "registers": {
         "x10": 8
       },
-      "stateHash": "c02d4a0209fb1111"
+      "stateHash": "19bcbf27df43f0d0"
     }
   },
   {
@@ -352,7 +371,7 @@
         "x10": 31,
         "x11": 4294967287
       },
-      "stateHash": "79aad91dac5fdf35"
+      "stateHash": "5da50bb39f1634f4"
     }
   },
   {
@@ -372,7 +391,7 @@
       "registers": {
         "x10": 55
       },
-      "stateHash": "f714a29da0364518"
+      "stateHash": "ab075bf5effc0fdd"
     }
   },
   {
@@ -394,7 +413,7 @@
         "84": 524290,
         "88": 65536150
       },
-      "stateHash": "08b9f90b3fadcb76"
+      "stateHash": "d59582e93cabab0f"
     }
   },
   {
@@ -416,7 +435,7 @@
         "x10": 0
       },
       "console": "Hola, RISC-V",
-      "stateHash": "fc24f6a8d7311bb8"
+      "stateHash": "286bb0830978b379"
     }
   }
 ]

@@ -1,5 +1,4 @@
 import {
-  CPU_MODELS,
   ISAS,
   MAX_REPLAY,
   TRACE_LEVELS,
@@ -7,12 +6,15 @@ import {
   type Command,
   type ExecutionPoint,
   type LabReply,
+  type MachineConfig,
   type MemoryWindow,
   type Result,
   type Speed,
   type StateMessage,
   type StopReason,
 } from './protocol';
+import { PARAMETERS, SEVERITIES } from '../simulator/catalog.generated';
+import { fromValues, toValues, type Notice } from '../simulator/machine';
 import type * as Wasm from '../wasm/silicon';
 
 /** Events kept by the machine and sent in each update. */
@@ -45,6 +47,14 @@ export interface Clock {
   schedule(action: () => void, delay: number): void;
 }
 
+/** An array of integers would change what it cannot hold, and the simulator
+ * would not know. */
+function valuesOf(config: MachineConfig): Uint32Array {
+  const values = toValues(config);
+  if (!values.every((value) => Number.isInteger(value) && value >= 0 && value <= 0xffffffff)) throw new Error('La máquina tiene un valor que no es válido');
+  return Uint32Array.from(values);
+}
+
 /** Runs the machine in bounded bursts and publishes its state. */
 export class Engine {
   private machine: Wasm.Simulator | null = null;
@@ -72,25 +82,18 @@ export class Engine {
   execute(command: Command): Result {
     switch (command.type) {
       case 'initialize': {
-        const { ramSize, waitStates, cpu, cache } = command.config;
-        const isa = ISAS.indexOf(command.config.isa);
-        if (isa < 0) throw new Error('Arquitectura desconocida');
-        if (!Number.isInteger(waitStates) || waitStates < 0 || waitStates > 255) {
-          throw new Error('Los wait states deben estar entre 0 y 255');
-        }
-        if (!Number.isInteger(ramSize) || ramSize <= 0) {
-          throw new Error('Tamaño de RAM no válido');
-        }
-        const model = CPU_MODELS.indexOf(cpu);
-        if (model < 0) throw new Error('Procesador desconocido');
-        const machine = new this.wasm.Simulator(isa, ramSize, waitStates, EVENT_LIMIT, model, cache, true);
+        const machine = new this.wasm.Simulator(valuesOf(command.config), EVENT_LIMIT, true);
         machine.setTraceLevel(this.trace);
         this.machine?.free();
         this.machine = machine;
-        this.isa = isa;
+        const applied = fromValues(machine.configuration());
+        this.isa = ISAS.indexOf(applied.isa);
         this.halt('paused');
-        break;
+        this.update();
+        return { applied };
       }
+      case 'checkMachine':
+        return { notices: this.check(command.config, command.programBytes) };
       case 'type': {
         const machine = this.required();
         for (const character of command.text.slice(0, 256)) {
@@ -176,6 +179,14 @@ export class Engine {
     }
     this.update();
     return null;
+  }
+
+  private check(config: MachineConfig, programBytes: number): Notice[] {
+    return this.wasm.checkMachine(valuesOf(config), programBytes).map((notice) => {
+      const { parameter, code, severity, message, proposal } = notice;
+      notice.free();
+      return { parameter: PARAMETERS[parameter]!.id, code, severity: SEVERITIES[severity]!, message, proposal: proposal ?? null };
+    });
   }
 
   private openLab(kind: string, id: string): LabReply {

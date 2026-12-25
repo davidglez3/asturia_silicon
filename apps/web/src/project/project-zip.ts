@@ -2,11 +2,12 @@
 // An imported archive is untrusted: everything is checked before it is used.
 import { Unzip, UnzipInflate, zipSync, type Zippable } from 'fflate';
 import { keyOf, MAX_SEGMENT, parentOf, pathError } from './paths';
-import { CPU_MODELS, ISAS, type Isa, type MachineConfig } from '../workers/protocol';
+import { fromOldSettings, INITIAL, newIdentity, readDocument, toDocument, type Machine, type OldSettings } from '../simulator/machine';
+import { ISAS } from '../workers/protocol';
 import type { ProjectContents } from './vfs';
 
 export const FORMAT = 'astur-silicon';
-export const VERSION = 1;
+export const VERSION = 2;
 
 export const LIMITS = {
   archive: 10 * 1024 * 1024,
@@ -19,22 +20,28 @@ export const LIMITS = {
   ratioFloor: 1024 * 1024,
 };
 
-/** Settings of the machine that a project remembers. */
-export type Configuration = Partial<Omit<MachineConfig, 'isa'>>;
-
 export interface Manifest {
   format: typeof FORMAT;
   version: typeof VERSION;
   name: string;
-  architecture: Isa;
-  /** Empty in version 1. */
+  /** Checked with `readDocument`. */
+  machine: unknown;
+  /** Always empty so far. */
   dependencies: string[];
-  configuration: Configuration;
   resources: string[];
   metadata: { created: string };
   directories: string[];
   files: { path: string; size: number; sha256: string }[];
 }
+
+/** A project already checked, except whether its machine is possible, which the
+ * simulator says. */
+export type ImportedProject = ProjectContents & {
+  name: string;
+  machine: Machine;
+  /** What the user has to know about how it was read. */
+  notes: string[];
+};
 
 export class ImportError extends Error {
   constructor(message: string) {
@@ -54,16 +61,14 @@ async function sha256(data: Uint8Array): Promise<string> {
 export async function exportProject(
   { directories, files }: ProjectContents,
   name: string,
-  architecture: Isa = 'v1',
-  configuration: Configuration = {},
+  machine: Machine = { config: INITIAL, identity: newIdentity() },
 ): Promise<Uint8Array> {
   const manifest: Manifest = {
     format: FORMAT,
     version: VERSION,
     name,
-    architecture,
+    machine: toDocument(machine),
     dependencies: [],
-    configuration,
     resources: [],
     metadata: { created: new Date().toISOString() },
     directories,
@@ -156,19 +161,21 @@ const isObject = (value: unknown): value is Record<string, unknown> =>
 const hasOnly = (value: Record<string, unknown>, keys: string[]) => Object.keys(value).every((key) => keys.includes(key));
 const isWhole = (value: unknown, min: number, max: number) => Number.isInteger(value) && (value as number) >= min && (value as number) <= max;
 
-const SETTINGS: Record<keyof Configuration, (value: unknown) => boolean> = {
-  cpu: (value) => CPU_MODELS.some((model) => model === value),
-  cache: (value) => typeof value === 'boolean',
-  ramSize: (value) => [4096, 65536, 1048576].some((size) => size === value),
-  waitStates: (value) => isWhole(value, 0, 255),
-};
-
-const isConfiguration = (value: unknown): value is Configuration =>
-  isObject(value) &&
-  Object.entries(value).every(([key, item]) => Object.hasOwn(SETTINGS, key) && SETTINGS[key as keyof Configuration](item));
+/** Version 1 had some settings, all optional. */
+function readOldMachine({ architecture, configuration }: Record<string, unknown>, name: unknown): { machine: Machine; notes: string[] } {
+  const isa = ISAS.find((item) => item === architecture);
+  if (!isa) throw new ImportError('Arquitectura desconocida');
+  const settings = ['cpu', 'ramSize', 'waitStates', 'cache'];
+  if (!isObject(configuration) || !hasOnly(configuration, settings)) throw new ImportError('Configuración no válida');
+  const { config, replaced } = fromOldSettings(isa, configuration as OldSettings);
+  // What is missing has its initial value; what is wrong is not accepted.
+  if (replaced.length > settings.length - Object.keys(configuration).length) throw new ImportError('Configuración no válida');
+  const notes = replaced.length > 0 ? [`El proyecto es de una versión anterior y no indica: ${replaced.join(', ')}. Se usa el valor inicial.`] : [];
+  return { machine: { config, identity: newIdentity(`Máquina de ${String(name)}`.slice(0, 80)) }, notes };
+}
 
 /** The schema is closed: what is not known is rejected, not ignored. */
-function parseManifest(data: Uint8Array): Manifest {
+function parseManifest(data: Uint8Array): { manifest: Manifest; machine: Machine; notes: string[] } {
   let m: unknown;
   try {
     m = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(data));
@@ -176,7 +183,8 @@ function parseManifest(data: Uint8Array): Manifest {
     throw new ImportError('El manifiesto no es JSON válido');
   }
   if (!isObject(m) || m.format !== FORMAT) throw new ImportError('No es un proyecto AsturIA Silicon');
-  if (m.version !== VERSION) {
+  const isOld = m.version === 1;
+  if (m.version !== VERSION && !isOld) {
     throw new ImportError(
       isWhole(m.version, VERSION + 1, Number.MAX_SAFE_INTEGER)
         ? `El proyecto usa la versión ${String(m.version)} del formato: hace falta una aplicación más nueva`
@@ -185,7 +193,7 @@ function parseManifest(data: Uint8Array): Manifest {
   }
   const { files } = m;
   if (
-    !hasOnly(m, ['format', 'version', 'name', 'architecture', 'dependencies', 'configuration', 'resources', 'metadata', 'directories', 'files']) ||
+    !hasOnly(m, ['format', 'version', 'name', ...(isOld ? ['architecture', 'configuration'] : ['machine']), 'dependencies', 'resources', 'metadata', 'directories', 'files']) ||
     typeof m.name !== 'string' ||
     m.name.length > MAX_SEGMENT ||
     !isStrings(m.dependencies) ||
@@ -206,22 +214,31 @@ function parseManifest(data: Uint8Array): Manifest {
   ) {
     throw new ImportError('Manifiesto incompleto o mal formado');
   }
-  if (!ISAS.some((isa) => isa === m.architecture)) throw new ImportError('Arquitectura desconocida');
   if (m.dependencies.length > 0) throw new ImportError('Esta versión no admite dependencias');
-  if (!isConfiguration(m.configuration)) throw new ImportError('Configuración no válida');
   const declared = new Set(files.map((f) => f.path));
   if (!m.resources.every((path) => declared.has(path))) throw new ImportError('El manifiesto cita recursos que no existen');
-  return m as unknown as Manifest;
+  let machine: Machine;
+  let notes: string[] = [];
+  if (isOld) {
+    ({ machine, notes } = readOldMachine(m, m.name));
+  } else {
+    try {
+      machine = readDocument(m.machine);
+    } catch (error) {
+      throw new ImportError((error as Error).message);
+    }
+  }
+  return { manifest: m as unknown as Manifest, machine, notes };
 }
 
 export async function readProject(
   archive: Uint8Array,
-): Promise<ProjectContents & { manifest: Manifest }> {
+): Promise<ImportedProject> {
   if (archive.length > LIMITS.archive) throw new ImportError('El archivo es demasiado grande');
   const entries = extract(archive);
   const raw = entries.get(MANIFEST);
   if (!raw) throw new ImportError('Falta el manifiesto (o el archivo no es un ZIP)');
-  const manifest = parseManifest(raw);
+  const { manifest, machine, notes } = parseManifest(raw);
   if (manifest.files.length + manifest.directories.length > LIMITS.entries) {
     throw new ImportError('Demasiadas entradas');
   }
@@ -247,5 +264,5 @@ export async function readProject(
     files.push({ path, data });
   }
   if (entries.size !== files.length + 1) throw new ImportError('El ZIP contiene archivos no declarados');
-  return { manifest, directories: manifest.directories, files };
+  return { name: manifest.name, machine, notes, directories: manifest.directories, files };
 }

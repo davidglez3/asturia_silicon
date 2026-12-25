@@ -69,9 +69,10 @@ function read(id: ComponentId, { machine, memory, last, recent, aggregated, pipe
           (machine.isa === 'rv32i' ? `; BE: ${lines(bus.byteEnables, 4)}` : ''),
       };
     case 'cpu.cache': {
-      if (!caches) return { state: 'No instalada: actívala en la barra superior' };
-      const hits = caches.code.hits + caches.data.hits;
-      const total = hits + caches.code.misses + caches.data.misses;
+      if (!caches) return { state: 'No instalada: actívala en «Máquina»' };
+      const installed = [caches.code, caches.data].filter((cache) => cache !== null);
+      const hits = installed.reduce((sum, cache) => sum + cache.hits, 0);
+      const total = installed.reduce((sum, cache) => sum + cache.misses, hits);
       return { state: total === 0 ? 'Vacía' : `${Math.round((100 * hits) / total)} % de aciertos` };
     }
     case 'devices':

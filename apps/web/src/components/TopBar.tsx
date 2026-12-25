@@ -1,7 +1,7 @@
 import { useEffect, useRef, type ReactNode } from 'react';
 import { isLab, PANELS, useSpaces, type PanelId, type Scale, type Spaces } from '../spaces/spaces';
-import type { CpuModel } from '../workers/protocol';
-import { RAM_SIZES, useSession, type Session } from '../simulator/session';
+import { hasCache } from '../simulator/machine';
+import { useSession, type Session } from '../simulator/session';
 
 const SCALES: [Scale, name: string, size: string][] = [
   ['system', 'Placa', '24 cm'],
@@ -14,16 +14,9 @@ const SCALES: [Scale, name: string, size: string][] = [
 interface Props {
   session: Session;
   spaces: Spaces;
+  onMachine(): void;
   onHelp(): void;
 }
-
-const MODELS: [CpuModel, string][] = [
-  ['multicycle', 'Multiciclo'],
-  ['pipeline', 'Pipeline'],
-  ['pipeline-stalls', 'Pipeline sin forwarding'],
-];
-
-const WAIT_STATES = [0, 1, 2, 4, 8];
 
 const PANEL_NAMES: Record<Exclude<PanelId, 'program' | 'hardware'>, string> = {
   scene: 'Vista de la máquina',
@@ -34,7 +27,7 @@ const PANEL_NAMES: Record<Exclude<PanelId, 'program' | 'hardware'>, string> = {
   cache: 'Caché',
 };
 
-export function TopBar({ session, spaces, onHelp }: Props) {
+export function TopBar({ session, spaces, onMachine, onHelp }: Props) {
   const { scale, panels } = useSpaces(spaces, (state) => state.spaces[state.active]);
   const computer = !isLab(scale);
   const toggle = (panel: PanelId) => ({ 'aria-pressed': panels.includes(panel), onClick: () => spaces.show(panel, !panels.includes(panel)) });
@@ -57,7 +50,7 @@ export function TopBar({ session, spaces, onHelp }: Props) {
       <div className="topbar-actions">
         {computer && (
           <>
-            <Configuration session={session} />
+            <MachineButton session={session} onOpen={onMachine} />
             <button {...toggle('program')}>Programa</button>
             <button {...toggle('hardware')}>Hardware</button>
             <Panels session={session} spaces={spaces} />
@@ -101,7 +94,7 @@ function Menu({ className, title, children }: { className: string; title: ReactN
 /** Which parts of the space are in sight. */
 function Panels({ session, spaces }: { session: Session; spaces: Spaces }) {
   const panels = useSpaces(spaces, (state) => state.spaces[state.active].panels);
-  const cache = useSession(session, (state) => state.config.cache);
+  const cache = useSession(session, (state) => hasCache(state.config));
   return (
     <Menu className="panels" title="Paneles">
       {PANELS.map((panel) =>
@@ -123,75 +116,11 @@ function Panels({ session, spaces }: { session: Session; spaces: Spaces }) {
   );
 }
 
-function Configuration({ session }: { session: Session }) {
-  const config = useSession(session, (state) => state.config);
-  const current = MODELS.find(([value]) => value === config.cpu)![1];
+function MachineButton({ session, onOpen }: { session: Session; onOpen(): void }) {
+  const name = useSession(session, (state) => state.identity.name);
   return (
-    <Menu
-      className="settings"
-      title={
-        <>
-          Máquina <span>{current}</span>
-        </>
-      }
-    >
-        <label>
-          Procesador
-          <select
-            value={config.cpu}
-            onChange={(event) =>
-              void session.setConfig({ ...config, cpu: event.target.value as CpuModel })
-            }
-          >
-            {MODELS.map(([value, name]) => (
-              <option key={value} value={value}>
-                {name}
-              </option>
-            ))}
-          </select>
-        </label>
-        <label>
-          RAM
-          <select
-            value={config.ramSize}
-            onChange={(event) =>
-              void session.setConfig({ ...config, ramSize: Number(event.target.value) })
-            }
-          >
-            {RAM_SIZES.map((size) => (
-              <option key={size} value={size}>
-                {size >= 1048576 ? `${size / 1048576} MiB` : `${size / 1024} KiB`}
-              </option>
-            ))}
-          </select>
-        </label>
-        <label>
-          Caché
-          <select
-            value={config.cache ? 'si' : 'no'}
-            onChange={(event) =>
-              void session.setConfig({ ...config, cache: event.target.value === 'si' })
-            }
-          >
-            <option value="no">No</option>
-            <option value="si">Sí</option>
-          </select>
-        </label>
-        <label title="Ciclos de espera añadidos a cada acceso a la RAM">
-          Espera
-          <select
-            value={config.waitStates}
-            onChange={(event) =>
-              void session.setConfig({ ...config, waitStates: Number(event.target.value) })
-            }
-          >
-            {WAIT_STATES.map((count) => (
-              <option key={count} value={count}>
-                {count} {count === 1 ? 'ciclo' : 'ciclos'}
-              </option>
-            ))}
-          </select>
-        </label>
-    </Menu>
+    <button className="machine-button" aria-haspopup="dialog" onClick={onOpen}>
+      Máquina <span>{name}</span>
+    </button>
   );
 }

@@ -211,6 +211,11 @@ impl Pipeline {
         Ok(machine)
     }
 
+    /// Whether values reach the next instructions before being written.
+    pub fn forwarding(&self) -> bool {
+        self.forwarding
+    }
+
     /// Last word fetched.
     pub fn instruction_register(&self) -> u32 {
         self.ir

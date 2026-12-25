@@ -23,6 +23,10 @@ export function word(value: number, base: Base): string {
   return base === 'hex' ? hex(value) : base === 'bin' ? bin(value) : String(value | 0);
 }
 
+/** Bytes, in the unit in which they are a small whole number. */
+export const size = (bytes: number): string =>
+  bytes >= 1048576 ? `${bytes / 1048576} MiB` : bytes >= 1024 ? `${bytes / 1024} KiB` : `${bytes} bytes`;
+
 export const count = (value: number) => value.toLocaleString('es-ES', { useGrouping: 'always' });
 
 /** A group of lines: its number, or its individual levels if it has none. */
@@ -112,11 +116,11 @@ export function describeEvent(event: SimulatorEvent): string {
     case 'device':
       return `Periférico ${hex(event.address)} ← ${hex(event.value)}`;
     case 'cacheHit':
-      return `Acierto de caché en ${hex(event.address)}`;
+      return `Acierto de caché en ${hex(event.address)}: conjunto ${event.set}, vía ${event.way}`;
     case 'cacheMiss':
-      return `Fallo de caché en ${hex(event.address)}: hay que traer su línea`;
+      return `Fallo de caché en ${hex(event.address)}: hay que traer su línea al conjunto ${event.set}`;
     case 'lineFilled':
-      return `La caché guarda la línea ${hex(event.address)}`;
+      return `La caché guarda la línea ${hex(event.address)} en el conjunto ${event.set}, vía ${event.way}${event.evicted === null ? '' : `, y sale ${hex(event.evicted)}`}`;
     case 'interruptRequested':
       return `Petición de interrupción: ${SOURCE_TEXT[event.source]}`;
     case 'interruptTaken':

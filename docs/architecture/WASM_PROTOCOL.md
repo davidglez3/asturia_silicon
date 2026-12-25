@@ -1,8 +1,8 @@
-# Protocolo WASM v6
+# Protocolo WASM v7
 
 Implementado en `crates/silicon-wasm/src/encode.rs`, `apps/web/src/workers/` y `apps/web/src/simulator/decode.ts`. Cambiar un formato exige subir la versión, que se comprueba al arrancar.
 
-Las constantes de TypeScript (`apps/web/src/simulator/protocol.generated.ts`) salen de Rust: `UPDATE_PROTOCOL=1 cargo test -p silicon-wasm`. Sin esa variable, la prueba falla si no coinciden.
+Las constantes de TypeScript (`apps/web/src/simulator/protocol.generated.ts`) y el catálogo de parámetros (`catalog.generated.ts`) salen de Rust: `UPDATE_PROTOCOL=1 cargo test -p silicon-wasm`. Sin esa variable, la prueba falla si no coinciden.
 
 ## Mensajes
 
@@ -10,7 +10,8 @@ Cada petición lleva `version`, `id` y un comando; recibe un `reply` o un `error
 
 | Comando | Efecto |
 |---|---|
-| `initialize {isa, ramSize, waitStates, cpu, cache}` | Crea la máquina, vacía y sin breakpoints |
+| `initialize {isa, ramSize, waitStates, cpu, caches}` | Crea la máquina, vacía y sin breakpoints. Devuelve en `applied` la configuración que tiene el motor. Si la rechaza, la máquina anterior sigue como estaba |
+| `checkMachine {config, programBytes}` | Devuelve los errores y avisos de una configuración, sin crearla |
 | `assemble {source, isa?}` | Devuelve punto de entrada, palabras, líneas y diagnósticos, según la arquitectura de la máquina o la indicada. No la modifica |
 | `listExecutable {file}` | Convierte un ELF de RV32I en texto ensamblador |
 | `load {words, entry}` | Sustituye el programa y reinicia |
@@ -83,7 +84,9 @@ Componentes: 0 ninguno, 1 PC, 2 IR, 3 control, 4 registros, 5 flags, 6 ALU, 7 ca
 | 16 forwarding | operando (0 primero, 1 segundo, 2 flags), etapa de origen, valor, instrucción que lo produjo |
 | 17 flags calculados | flags, entrada A, entrada B |
 | 18 periférico escrito | dirección, valor |
-| 19 acierto, 20 fallo, 21 línea guardada | dirección |
+| 19 acierto | dirección, conjunto, vía |
+| 20 fallo | dirección, conjunto |
+| 21 línea guardada | dirección, conjunto, vía, línea expulsada (`0xffffffff` si ninguna) |
 | 22 petición de interrupción | 0 temporizador, 1 consola |
 | 23 interrupción | PC guardado, dirección de la rutina |
 | 24 fin de la interrupción | PC al que se vuelve |
@@ -103,7 +106,7 @@ Con el pipeline, cada estado incluye los últimos 16 ciclos: número de ciclo (2
 
 Cada estado incluye `hardware`:
 
-- `caches`: vacío sin cachés. Primero la de instrucciones y luego la de datos: aciertos (2 palabras), fallos (2) y 8 líneas de 6 palabras (válida, dirección y contenido).
+- `caches`: vacío sin cachés. Primero la de instrucciones y luego la de datos: conjuntos (0 si no está instalada, y no sigue nada más), vías, palabras por línea, aciertos (2 palabras), fallos (2) y, por cada línea, válida, dirección, antigüedad y contenido.
 - `devices`: estado de la consola, caracteres por leer, periodo, cuenta, permitidas, pendientes, rutina, si se atiende una interrupción, PC y flags guardados, y caracteres enviados (2).
 - `screen`: 256 colores. `console`: últimos 1.024 caracteres enviados.
 

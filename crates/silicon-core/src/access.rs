@@ -9,7 +9,7 @@ use crate::cpu::operation::{Isa, Operation};
 use crate::devices::Devices;
 use crate::machine::{Fault, Stage};
 use crate::memory::AccessError;
-use crate::memory::cache::Cache;
+use crate::memory::cache::{Cache, Filled};
 use crate::trace::{At, Component, EventKind, Operand};
 
 /// A read or write requested by Fetch or Memory.
@@ -57,7 +57,8 @@ impl Access {
 pub(crate) struct Port {
     /// Wait states left of the word on the bus.
     pub(crate) wait: u8,
-    pub(crate) cache: Option<Cache>,
+    /// Apart, so that the rest of the state stays together.
+    pub(crate) cache: Option<Box<Cache>>,
 }
 
 fn index(stage: Stage) -> usize {
@@ -65,6 +66,7 @@ fn index(stage: Stage) -> usize {
 }
 
 impl Common {
+    #[inline]
     pub(crate) fn port(&self, stage: Stage) -> &Port {
         &self.ports[index(stage)]
     }
@@ -86,7 +88,8 @@ impl Common {
     /// Whether a stage has not started any access.
     pub(crate) fn is_idle(&self, stage: Stage) -> bool {
         let port = self.port(stage);
-        port.wait == self.config.wait_states && port.cache.as_ref().is_none_or(Cache::is_idle)
+        port.wait == self.config.wait_states
+            && port.cache.as_ref().is_none_or(|cache| cache.is_idle())
     }
 
     pub(crate) fn check(&self, access: Access) -> Result<(), AccessError> {
@@ -104,24 +107,26 @@ impl Common {
     }
 
     /// The cache that has to serve an access, if any.
+    #[inline]
     fn cache_for(&self, access: Access) -> Option<&Cache> {
+        let cache = self.port(access.at.stage).cache.as_deref()?;
         let cacheable = access.write.is_none() && self.ram.check(access.word()).is_ok();
-        self.port(access.at.stage)
-            .cache
-            .as_ref()
-            .filter(|_| cacheable)
+        cacheable.then_some(cache)
     }
 
     /// Word of the cache that answers an access.
+    #[inline]
     fn cached(&self, access: Access) -> Option<u32> {
         self.cache_for(access)?.get(access.word())
     }
 
+    #[inline]
     pub(crate) fn needs_bus(&self, access: Access) -> bool {
         self.cached(access).is_none()
     }
 
     /// Whether the access finishes in this cycle.
+    #[inline]
     pub(crate) fn finishes(&self, access: Access) -> bool {
         self.check(access).is_err()
             || match self.cache_for(access) {
@@ -150,7 +155,8 @@ impl Common {
             && cache.miss()
         {
             let address = access.word();
-            self.emit(at, EventKind::CacheMissed { address });
+            let set = cache.set(address);
+            self.emit(at, EventKind::CacheMissed { address, set });
         }
         let address = self.bus_address(access);
         // A line is brought by whole words.
@@ -225,10 +231,13 @@ impl Common {
         if let Err(error) = self.check(access) {
             return Some(Err(error));
         }
-        if let Some(word) = self.cached(access) {
-            let cache = self.ports[index(stage)].cache.as_mut();
-            if cache.is_some_and(Cache::finish) {
-                self.emit(at, EventKind::CacheHit { address });
+        let cacheable = self.cache_for(access).is_some();
+        if cacheable
+            && let Some(cache) = &mut self.ports[index(stage)].cache
+            && let Some((word, hit)) = cache.serve(address)
+        {
+            if let Some((set, way)) = hit {
+                self.emit(at, EventKind::CacheHit { address, set, way });
             }
             return Some(Ok(word));
         }
@@ -242,11 +251,8 @@ impl Common {
             return Some(Ok(0));
         }
         let data = self.sample_data();
-        if self.cache_for(access).is_some() {
-            let cache = self.ports[index(stage)].cache.as_mut();
-            if let Some(address) = cache.and_then(|cache| cache.receive(address, data)) {
-                self.emit(at, EventKind::LineFilled { address });
-            }
+        if cacheable {
+            self.receive_word(at, address, data);
             return None;
         }
         // The character is in the first byte.
@@ -257,6 +263,27 @@ impl Common {
             devices.finish_read();
         }
         Some(Ok(data))
+    }
+
+    /// A word of a line has arrived.
+    #[inline(never)]
+    fn receive_word(&mut self, at: At, address: u32, data: u32) {
+        let cache = self.ports[index(at.stage)].cache.as_mut();
+        if let Some(filled) = cache.and_then(|cache| cache.receive(address, data)) {
+            let Filled {
+                address,
+                set,
+                way,
+                evicted,
+            } = filled;
+            let kind = EventKind::LineFilled {
+                address,
+                set,
+                way,
+                evicted,
+            };
+            self.emit(at, kind);
+        }
     }
 
     /// A load has finished with `value`.

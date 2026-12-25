@@ -5,7 +5,7 @@ mod common;
 use silicon_core::cpu::operation::Isa;
 use silicon_core::cpu::rv32::Instruction;
 use silicon_core::machine::Stage;
-use silicon_core::memory::cache::LINE_BYTES;
+use silicon_core::memory::cache::{Cache, Geometry};
 use silicon_core::trace::EventKind;
 use silicon_core::{Computer, Config, Fault, Machine, Pipeline, Status};
 
@@ -33,7 +33,7 @@ fn config(wait_states: u8, cache: bool) -> Config {
         isa: Isa::Rv32i,
         ram_size: RAM as u32,
         wait_states,
-        cache,
+        caches: common::caches(cache),
         ..Config::default()
     }
 }
@@ -275,14 +275,119 @@ fn random_word(rng: &mut Rng) -> u32 {
     }
 }
 
+/// A cache written apart: each set is a list, with the last used at the front.
+struct Lru {
+    shape: Geometry,
+    sets: Vec<Vec<u32>>,
+    hits: u64,
+    misses: u64,
+    evicted: u32,
+}
+
+impl Lru {
+    fn new(shape: Geometry) -> Self {
+        let sets = shape.bytes / shape.line_bytes / shape.ways;
+        Self {
+            shape,
+            sets: vec![Vec::new(); sets as usize],
+            hits: 0,
+            misses: 0,
+            evicted: 0,
+        }
+    }
+
+    fn read(&mut self, address: u32) {
+        let number = address / self.shape.line_bytes;
+        let count = self.sets.len();
+        let set = &mut self.sets[number as usize % count];
+        if let Some(position) = set.iter().position(|line| *line == number) {
+            self.hits += 1;
+            set.remove(position);
+        } else {
+            self.misses += 1;
+            if set.len() == self.shape.ways as usize {
+                set.pop();
+                self.evicted += 1;
+            }
+        }
+        set.insert(0, number);
+    }
+
+    fn check(&self, cache: &Cache, context: &str) {
+        let stats = cache.stats();
+        assert_eq!(
+            (stats.hits, stats.misses),
+            (self.hits, self.misses),
+            "{context}"
+        );
+        let lines: Vec<_> = cache.lines().collect();
+        for (expected, set) in self.sets.iter().zip(lines.chunks(self.shape.ways as usize)) {
+            let mut present: Vec<_> = set.iter().flatten().collect();
+            present.sort_by_key(|line| line.age);
+            let numbers: Vec<_> = present
+                .iter()
+                .map(|line| line.address / self.shape.line_bytes)
+                .collect();
+            assert_eq!(&numbers, expected, "{context}");
+        }
+    }
+}
+
+#[test]
+fn long_sequences_of_loads_match_an_independent_cache() {
+    let mut evicted = 0;
+    for seed in 0..600u64 {
+        let mut rng = Rng(seed);
+        // `lw x1, address(x0)`, mostly around a few places.
+        let places: Vec<u32> = (0..6).map(|_| 512 + 4 * rng.below(128)).collect();
+        let mut addresses = Vec::new();
+        for _ in 0..100 {
+            let place = places[rng.below(6) as usize];
+            addresses.push(512 + (place + 4 * rng.below(4)) % 512);
+        }
+        let mut program: Vec<u32> = addresses.iter().map(|a| a << 20 | 0x2083).collect();
+        program.push(0x0010_0073);
+        let mut config = config((seed % 3) as u8, false);
+        config.caches = common::any_caches(|limit| rng.below(limit));
+        let Some(shape) = config.caches[1] else {
+            continue;
+        };
+        let mut reference = Lru::new(shape);
+        addresses
+            .iter()
+            .for_each(|address| reference.read(*address));
+        evicted += reference.evicted;
+        let machines: [Box<dyn Computer>; 3] = [
+            Box::new(Machine::new(config, &program).unwrap()),
+            Box::new(Pipeline::new(config, true, &program).unwrap()),
+            Box::new(Pipeline::new(config, false, &program).unwrap()),
+        ];
+        for mut machine in machines {
+            machine.run(1_000_000);
+            assert_eq!(machine.status(), Status::Halted);
+            reference.check(
+                machine.cache(Stage::Memory).unwrap(),
+                &format!("seed {seed} {shape:?}"),
+            );
+        }
+    }
+    assert!(evicted > 5000, "{evicted}");
+}
+
 #[test]
 fn every_processor_matches_an_independent_interpreter() {
     let mut ends = [0u32; 7];
+    let (mut compared, mut evicted) = (0, 0);
     let mut executed = std::collections::BTreeMap::new();
     for seed in 0..4000u64 {
         let mut rng = Rng(seed);
         let program: Vec<u32> = (0..64).map(|_| random_word(&mut rng)).collect();
-        let config = config((seed % 3) as u8, seed / 3 % 2 == 1);
+        let mut config = config((seed % 3) as u8, false);
+        if seed / 3 % 2 == 1 {
+            let mut shapes = Rng(seed ^ 0xCAC4_E000);
+            config.caches = common::any_caches(|limit| shapes.below(limit));
+        }
+        let mut reference = config.caches.map(|shape| shape.map(Lru::new));
         let mut multicycle = Machine::new(config, &program).unwrap();
         let mut pipeline = Pipeline::new(config, seed / 6 % 2 == 0, &program).unwrap();
         let mut model = Model {
@@ -311,6 +416,24 @@ fn every_processor_matches_an_independent_interpreter() {
                     .entry((word & 0x7F, funct3, alternative))
                     .or_insert(0) += 1;
             }
+            let (pc, ram) = (model.pc, 0..RAM as u32);
+            if ram.contains(&pc) {
+                if let Some(code) = &mut reference[0] {
+                    code.read(pc);
+                }
+                let word = model.bytes(pc, 4);
+                let offset = (word as i32 >> 20) as u32;
+                let address = model.x[(word >> 15 & 31) as usize].wrapping_add(offset);
+                let size = 1 << (word >> 12 & 3);
+                if let Some(data) = &mut reference[1]
+                    && word & 0x7F == 3
+                    && is_legal(word)
+                    && address.is_multiple_of(size)
+                    && ram.contains(&address)
+                {
+                    data.read(address);
+                }
+            }
             if let Err(status) = model.step() {
                 model.status = status;
             }
@@ -331,6 +454,20 @@ fn every_processor_matches_an_independent_interpreter() {
                 assert!(cache.is_none_or(|cache| cache.is_coherent(machine.ram())));
             }
         }
+        // The pipeline also fetches what a jump discards, so only its data can
+        // be compared, and not while a younger instruction is reading.
+        let [code, data] = &reference;
+        let context = format!("seed {seed}, {:?}", config.caches);
+        for (cache, stage) in [(code, Stage::Fetch), (data, Stage::Memory)] {
+            if let Some(cache) = cache {
+                cache.check(multicycle.cache(stage).unwrap(), &context);
+                compared += 1;
+                evicted += cache.evicted;
+            }
+        }
+        if let (Some(data), Status::Halted) = (data, model.status) {
+            data.check(pipeline.cache(Stage::Memory).unwrap(), &context);
+        }
         ends[match model.status {
             Status::Running => 0,
             Status::Halted => 1,
@@ -342,6 +479,8 @@ fn every_processor_matches_an_independent_interpreter() {
         }] += 1;
     }
     println!("{ends:?} {executed:?}");
+    println!("{compared} caches, {evicted} lines evicted");
+    assert!(compared > 2000 && evicted > 400, "{compared} {evicted}");
     assert!(ends.iter().all(|count| *count > 5), "{ends:?}");
     // LUI, AUIPC, JAL, JALR, 6 branches, 5 loads, 3 stores, 9 with immediate,
     // 10 with registers, FENCE and SYSTEM.
@@ -406,7 +545,6 @@ fn starts_at_the_entry_point() {
     // The first word is illegal; the program is `ebreak` at 8.
     let program = [0, 0, 0x0010_0073];
     let config = config(0, true);
-    assert_eq!(config.ram_size % LINE_BYTES, 0);
     let mut machines: [Box<dyn Computer>; 2] = [
         Box::new(Machine::new(config, &[]).unwrap()),
         Box::new(Pipeline::new(config, true, &[]).unwrap()),

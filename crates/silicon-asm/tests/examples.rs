@@ -2,6 +2,7 @@
 
 use serde_json::Value;
 use silicon_core::cpu::operation::Isa;
+use silicon_core::memory::cache::Geometry;
 use silicon_core::{Computer, Config, Machine, Pipeline, Status, StopReason};
 
 #[test]
@@ -10,7 +11,7 @@ fn examples_produce_the_documented_result() {
     let read = |name: &str| std::fs::read_to_string(format!("{dir}{name}")).unwrap();
     let index: Value = serde_json::from_str(&read("index.json")).unwrap();
     let examples = index.as_array().unwrap();
-    assert_eq!(examples.len(), 20);
+    assert_eq!(examples.len(), 21);
 
     for example in examples {
         let id = example["id"].as_str().unwrap();
@@ -79,7 +80,8 @@ fn examples_produce_the_documented_result() {
         // Programs that wait for a device do it a different number of times.
         let timing = example["timing"].as_bool().unwrap_or(false);
         for (forwarding, cache) in [(true, false), (false, false), (true, true)] {
-            let config = Config { cache, ..config };
+            let caches = [cache.then(Geometry::default); 2];
+            let config = Config { caches, ..config };
             let mut p = Pipeline::new(config, forwarding, &[]).unwrap();
             p.load_image(&program.words, program.entry).unwrap();
             assert_eq!(p.run(100_000), StopReason::Halted, "{id}");

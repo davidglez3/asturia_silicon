@@ -3,6 +3,7 @@ import { Recovery } from '../../../src/simulator/recovery';
 import { Session, type Storage } from '../../../src/simulator/session';
 import { SPACE_IDS, SPACES, Spaces } from '../../../src/spaces/spaces';
 import { LocalWorker } from '../local-worker';
+import { CACHED, NO_CACHE } from '../wasm';
 
 function memory(): Storage & { values: Map<string, string> } {
   const values = new Map<string, string>();
@@ -138,7 +139,7 @@ describe('Spaces', () => {
     spaces.open('memory');
     session.showMemory(0xff00);
     spaces.open('computer');
-    await session.setConfig({ ...session.getState().config, ramSize: 4096 });
+    await session.setConfig({ ramSize: 4096 });
     spaces.open('memory');
     expect(session.getState().memoryAddress).toBe(4096 - 256);
     expect(current().memoryAddress).toBe(4096 - 256);
@@ -149,7 +150,7 @@ describe('what is remembered of the machine', () => {
   it('recovers its configuration, the example and the breakpoints', async () => {
     await session.openExample('04-bucle');
     session.setBreakpointLines([3]);
-    await session.setConfig({ ...session.getState().config, cpu: 'pipeline', cache: true, waitStates: 4, ramSize: 4096 });
+    await session.setConfig({ cpu: 'pipeline', caches: CACHED, waitStates: 4, ramSize: 4096 });
     session.setSpeed('max');
     await session.setTrace('summary');
     const { config } = session.getState();
@@ -171,7 +172,8 @@ describe('what is remembered of the machine', () => {
     await start();
     expect(session.getState()).toMatchObject({
       phase: 'ready', speed: 2, trace: 'full', exampleId: '01-suma', breakpointLines: [],
-      config: { ramSize: 65536, waitStates: 0, cpu: 'multicycle', cache: false },
+      config: { ramSize: 65536, waitStates: 0, cpu: 'multicycle', caches: NO_CACHE },
+      notice: expect.stringMatching(/procesador, RAM, espera, caché/),
     });
   });
 });
@@ -196,7 +198,7 @@ describe('Recovery', () => {
 
   it('goes back to the same state, on every processor, only when asked', async () => {
     for (const cpu of ['multicycle', 'pipeline', 'pipeline-stalls'] as const) {
-      await session.setConfig({ ...session.getState().config, cpu, cache: true, waitStates: 2 });
+      await session.setConfig({ cpu, caches: CACHED, waitStates: 2 });
       await session.openExample('04-bucle');
       // Neither this nor the breakpoints may change where it arrives.
       session.setBreakpointLines([3, 4]);
@@ -228,7 +230,7 @@ describe('Recovery', () => {
     expect(recovery.getState().offer).toBeNull();
     await session.openExample('01-suma');
     expect(recovery.getState().offer).toBeGreaterThan(0);
-    await session.setConfig({ ...session.getState().config, waitStates: 1 });
+    await session.setConfig({ waitStates: 1 });
     expect(recovery.getState().offer).toBeNull();
     // Executing something forgets the last time.
     await session.step('instruction');

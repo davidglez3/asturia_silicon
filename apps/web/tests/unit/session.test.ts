@@ -5,6 +5,7 @@ import { EXAMPLES } from '../../src/simulator/examples';
 import { componentsOf, pathsOf, wiresOf } from '../../src/simulator/activity';
 import { Session, type Storage } from '../../src/simulator/session';
 import { LocalWorker } from './local-worker';
+import { CACHED, NO_CACHE } from './wasm';
 
 let session: Session;
 let workers: LocalWorker[];
@@ -117,7 +118,7 @@ describe('Session', () => {
   it('keeps showing memory after reducing the RAM', async () => {
     await start();
     session.showMemory(60000);
-    await session.setConfig({ isa: 'v1', ramSize: 4096, waitStates: 0, cpu: 'multicycle', cache: false });
+    await session.setConfig({ isa: 'v1', ramSize: 4096, waitStates: 0, cpu: 'multicycle', caches: NO_CACHE });
     expect(session.getState().memoryAddress).toBe(4096 - 256);
     expect(session.getState().snapshot!.memory).toMatchObject({ address: 4096 - 256 });
     expect(session.getState().snapshot!.memory.bytes).toHaveLength(256);
@@ -149,7 +150,7 @@ describe('Session', () => {
     await start();
     session.setSource('MOV R1, #64\nMOV R2, #5\nSTORE R2, [R1 + #0]\nLOAD R3, [R1 + #0]\nHALT');
     for (const cache of [false, true]) {
-      await session.setConfig({ ...session.getState().config, cpu, cache });
+      await session.setConfig({ cpu, caches: cache ? CACHED : NO_CACHE });
       await session.load();
       const written: Record<string, string[]> = {};
       const seen = new Set<string>();
@@ -186,7 +187,7 @@ describe('Session', () => {
     await until('halted');
     const expected = machine();
     for (const cpu of ['pipeline', 'pipeline-stalls'] as const) {
-      await session.setConfig({ ...session.getState().config, cpu });
+      await session.setConfig({ cpu });
       await session.run();
       await until('halted');
       const { registers, flags, pc, retired, cycles } = machine();
@@ -203,7 +204,7 @@ describe('Session', () => {
   it('shows what each stage of the pipeline did', async () => {
     await start();
     session.setSource('LOAD R1, [R0 + #64]\nADD R2, R1, R1\nHALT');
-    await session.setConfig({ ...session.getState().config, cpu: 'pipeline' });
+    await session.setConfig({ cpu: 'pipeline' });
     expect(session.getState().snapshot).toMatchObject({ last: null, pipeline: { cycles: [] } });
     const seen: string[] = [];
     for (let i = 0; i < 5; i++) {
@@ -237,7 +238,7 @@ describe('Session', () => {
   it('knows what will wait before the end of the cycle', async () => {
     await start();
     session.setSource('LOAD R1, [R0 + #64]\nADD R2, R1, R1\nHALT');
-    await session.setConfig({ ...session.getState().config, cpu: 'pipeline' });
+    await session.setConfig({ cpu: 'pipeline' });
     for (let i = 0; i < 2; i++) await session.step('cycle');
     await session.step('phase');
     const { pipeline, machine: state } = session.getState().snapshot!;
@@ -252,7 +253,7 @@ describe('Session', () => {
   it('shows the ALU at work in the pipeline, also in comparisons', async () => {
     await start();
     session.setSource('CMP R1, #0\nADD R2, R1, R1\nHALT');
-    await session.setConfig({ ...session.getState().config, cpu: 'pipeline' });
+    await session.setConfig({ cpu: 'pipeline' });
     for (const [kind, text] of [['flagsComputed', 'CMP R1, #0'], ['result', 'ADD R2, R1, R1']]) {
       do await session.step('cycle');
       while (!session.getState().snapshot!.recent.some((event) => event.kind === kind));
@@ -267,7 +268,7 @@ describe('Session', () => {
   it('shows forwarded operands coming from the latch, not from the registers', async () => {
     await start();
     session.setSource('MOV R1, #1\nADD R2, R1, R1\nHALT');
-    await session.setConfig({ ...session.getState().config, cpu: 'pipeline' });
+    await session.setConfig({ cpu: 'pipeline' });
     const forwards = () => session.getState().snapshot!.pipeline!.cycles.some(({ forwarded }) => forwarded.length > 0);
     for (let i = 0; i < 12 && !forwards(); i++) await session.step('cycle');
     expect(forwards()).toBe(true);
@@ -287,7 +288,7 @@ describe('Session', () => {
     await start();
     session.setSource(source);
     for (const cache of [false, true]) {
-      await session.setConfig({ ...session.getState().config, cpu: 'pipeline', cache });
+      await session.setConfig({ cpu: 'pipeline', caches: cache ? CACHED : NO_CACHE });
       await session.load();
       const used = { alu: new Set<string>(), data: new Set<string>() };
       for (let i = 0; i < 200 && !session.getState().snapshot!.recent.some(({ kind }) => kind === 'halted'); i++) {
@@ -307,13 +308,13 @@ describe('Session', () => {
     await start();
     session.setSource('LOAD R1, [R0 + #64]\nHALT');
     expect(session.getState().snapshot!.caches).toBeNull();
-    await session.setConfig({ ...session.getState().config, cache: true });
+    await session.setConfig({ caches: CACHED });
     const { cycles } = machine();
     expect(cycles).toBe(0);
     await session.step('phase');
     let { recent } = session.getState().snapshot!;
     expect(recent.map(describeEvent)).toEqual([
-      'Fallo de caché en 0x00000000: hay que traer su línea',
+      'Fallo de caché en 0x00000000: hay que traer su línea al conjunto 0',
       'La CPU pide leer 0x00000000',
     ]);
     for (let i = 0; i < 4; i++) await session.step('cycle');
@@ -324,11 +325,11 @@ describe('Session', () => {
     expect(wiresOf(fetched)).toEqual(['cache-ir']);
     await session.step('instruction');
     const { caches } = session.getState().snapshot!;
-    expect(caches!.code.lines[0]).toMatchObject({ address: 0 });
-    expect(caches!.code.misses).toBe(1);
+    expect(caches!.code!.lines[0]).toMatchObject({ address: 0 });
+    expect(caches!.code!.misses).toBe(1);
     expect(caches!.data).toMatchObject({ hits: 0, misses: 1 });
-    expect(caches!.data.lines[4]).toEqual({ address: 64, words: [0, 0, 0, 0] });
-    expect(caches!.data.lines.filter(Boolean)).toHaveLength(1);
+    expect(caches!.data!.lines[4]).toEqual({ address: 64, age: 0, words: [0, 0, 0, 0] });
+    expect(caches!.data!.lines.filter(Boolean)).toHaveLength(1);
   });
 
   it('receives text and shows the devices', async () => {
@@ -400,7 +401,7 @@ describe('Session', () => {
   it('applies the configuration and keeps the program and breakpoints', async () => {
     await start();
     await session.openExample('10-breakpoint');
-    await session.setConfig({ isa: 'v1', ramSize: 4096, waitStates: 2, cpu: 'multicycle', cache: false });
+    await session.setConfig({ isa: 'v1', ramSize: 4096, waitStates: 2, cpu: 'multicycle', caches: NO_CACHE });
     expect(session.getState()).toMatchObject({ dirty: false, error: null });
     session.setSpeed('max');
     await session.run();
@@ -411,7 +412,7 @@ describe('Session', () => {
 
   it('reports a program that does not fit', async () => {
     await start();
-    await session.setConfig({ isa: 'v1', ramSize: 4096, waitStates: 0, cpu: 'multicycle', cache: false });
+    await session.setConfig({ isa: 'v1', ramSize: 4096, waitStates: 0, cpu: 'multicycle', caches: NO_CACHE });
     session.setSource('.org 4096\nHALT');
     expect(await session.load()).toBe(false);
     expect(session.getState().error).toMatch(/no cabe/);
@@ -543,14 +544,14 @@ describe('Session', () => {
 
     session.select('cpu.flags');
     const again = session.openFile(elf);
-    await Promise.all([again, session.setConfig({ ...session.getState().config, waitStates: 4 })]);
+    await Promise.all([again, session.setConfig({ waitStates: 4 })]);
     expect(session.getState()).toMatchObject({ exampleId: null, dirty: false, selected: 'cpu' });
     expect(session.getState().config).toMatchObject({ isa: 'rv32i', waitStates: 4 });
   });
 
   it.each(['multicycle', 'pipeline'] as const)('RTI does not use the ALU for the flags: %s', async (cpu) => {
     await start();
-    await session.setConfig({ ...session.getState().config, cpu });
+    await session.setConfig({ cpu });
     await session.openExample('12-interrupciones');
     let found = 0;
     for (let i = 0; i < 1500 && found < 1; i++) {
@@ -570,7 +571,7 @@ describe('Session', () => {
   it('says why a stage waits and where each value comes from', async () => {
     await start();
     session.setSource('LOAD R1, [R0 + #64]\nADD R2, R1, R1\nHALT');
-    await session.setConfig({ ...session.getState().config, cpu: 'pipeline' });
+    await session.setConfig({ cpu: 'pipeline' });
     for (let i = 0; i < 5; i++) await session.step('cycle');
     const { events } = session.getState().snapshot!;
     const waiting = events.find(({ kind }) => kind === 'stalled')!;
@@ -609,7 +610,7 @@ describe('Session', () => {
     for (const level of ['full', 'summary', 'off'] as const) {
       await session.setTrace(level);
       // The level survives a new machine.
-      await session.setConfig({ ...session.getState().config });
+      await session.setConfig({});
       await session.run();
       await until('halted');
       const { events, counts, machine: state } = session.getState().snapshot!;

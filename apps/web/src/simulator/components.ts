@@ -131,7 +131,7 @@ export const COMPONENTS: Record<ComponentId, ComponentInfo> = {
     parent: 'cpu',
     rigor: 'timing',
     description:
-      'Guarda copias de lo último leído de la RAM: ocho líneas de 16 bytes para instrucciones y otras ocho para datos. Si el dato está, la lectura no usa el bus. Las escrituras van siempre a la RAM y actualizan la copia.',
+      'Guarda copias de lo último leído de la RAM: una para instrucciones, otra para datos o las dos, según la máquina. Si el dato está, la lectura no usa el bus. Las escrituras van siempre a la RAM y actualizan la copia.',
     inputs: 'Dirección que se lee, bus de datos',
     outputs: 'IR en Fetch, dato leído en Memory',
   },

@@ -50,9 +50,9 @@ Los 26 de la versión 1 conservan número y significado. **Novedades en negrita.
 | 16 forwarding | operando, etapa de origen, **valor e instrucción que lo produjo** | `Latch` → `Alu` |
 | 17 flags calculados | flags y **entradas**. Ahora también en el multiciclo | `Alu` → `Latch` |
 | 18 periférico escrito | dirección y valor | `Bus` → `Devices` |
-| 19 acierto de caché | dirección | — |
-| 20 fallo de caché | dirección | — |
-| 21 línea guardada | dirección | `Ram` → `Cache` |
+| 19 acierto de caché | dirección, conjunto y vía | — |
+| 20 fallo de caché | dirección y conjunto | — |
+| 21 línea guardada | dirección, conjunto, vía y línea expulsada | `Ram` → `Cache` |
 | 22 petición de interrupción, 23 interrupción, 24 fin, 25 carácter enviado | como en la versión 1 | — |
 | **26 registro leído** | operando, número y valor. En el pipeline puede quedar anticuado: si se adelanta otro, un evento 16 lo dice | `Registers` → `Alu`, `Latch` o `Bus` |
 | **27 salto resuelto** | si se toma, dirección siguiente y las entradas de la condición | — |

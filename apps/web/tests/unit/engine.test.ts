@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { decodeEvents, decodeState } from '../../src/simulator/decode';
 import { Engine, EVENT_LIMIT } from '../../src/workers/engine';
 import type { Assembly, StateMessage } from '../../src/workers/protocol';
-import { readExample, wasm } from './wasm';
+import { NO_CACHE, readExample, wasm } from './wasm';
 
 /** Clock that only advances when told to; `now` can also cost time. */
 class FakeClock {
@@ -48,7 +48,7 @@ beforeEach(() => {
   clock = new FakeClock();
   messages = [];
   engine = new Engine(wasm, (message) => messages.push(message), clock);
-  engine.execute({ type: 'initialize', config: { isa: 'v1', ramSize: 65536, waitStates: 0, cpu: 'multicycle', cache: false } });
+  engine.execute({ type: 'initialize', config: { isa: 'v1', ramSize: 65536, waitStates: 0, cpu: 'multicycle', caches: NO_CACHE } });
 });
 
 describe('Engine', () => {
@@ -185,9 +185,13 @@ describe('Engine', () => {
 
   it('reports errors without losing the machine', () => {
     load('MOV R1, #3\nHALT');
-    const config = { isa: 'v1', ramSize: 65536, waitStates: 0, cpu: 'multicycle', cache: false } as const;
+    const config = { isa: 'v1', ramSize: 65536, waitStates: 0, cpu: 'multicycle', caches: NO_CACHE } as const;
     expect(() => engine.execute({ type: 'initialize', config: { ...config, ramSize: 7 } })).toThrow();
     expect(() => engine.execute({ type: 'initialize', config: { ...config, waitStates: 256 } })).toThrow();
+    // An array of integers would turn these into valid ones.
+    for (const waitStates of [2 ** 32, 1.5, -(2 ** 32), Number.NaN]) {
+      expect(() => engine.execute({ type: 'initialize', config: { ...config, waitStates } })).toThrow(/no es válido/);
+    }
     expect(() => engine.execute({ type: 'setSpeed', speed: 0 })).toThrow();
     // The worker takes a RangeError for a full stack, and would restart.
     for (const speed of [0, Number.NaN]) {

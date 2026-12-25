@@ -194,9 +194,10 @@ export type EventBody =
   | { kind: 'faulted'; fault: Fault }
   | { kind: 'flagsComputed'; flags: Flags; inputs: Inputs }
   | { kind: 'device'; address: number; value: number }
-  | { kind: 'cacheHit'; address: number }
-  | { kind: 'cacheMiss'; address: number }
-  | { kind: 'lineFilled'; address: number }
+  | { kind: 'cacheHit'; address: number; set: number; way: number }
+  | { kind: 'cacheMiss'; address: number; set: number }
+  /** `evicted`: address of the line that was there. */
+  | { kind: 'lineFilled'; address: number; set: number; way: number; evicted: number | null }
   | { kind: 'interruptRequested'; source: Source }
   | { kind: 'interruptTaken'; pc: number; vector: number }
   | { kind: 'interruptFinished'; pc: number }
@@ -226,7 +227,7 @@ export type SimulatorEvent = {
 } & EventBody;
 
 function decodeBody(isa: Isa, kind: EventKind, inputs: Inputs, values: Uint32Array): EventBody {
-  const [a = 0, b = 0, c = 0, d = 0] = values;
+  const [a = 0, b = 0, c = 0, d = 0, e = 0] = values;
   switch (kind) {
     case 'stage':
       return { kind, stage: STAGES[a]! };
@@ -235,10 +236,13 @@ function decodeBody(isa: Isa, kind: EventKind, inputs: Inputs, values: Uint32Arr
       return { kind };
     case 'read':
     case 'write':
-    case 'cacheHit':
-    case 'cacheMiss':
-    case 'lineFilled':
       return { kind, address: a };
+    case 'cacheHit':
+      return { kind, address: a, set: b, way: c };
+    case 'cacheMiss':
+      return { kind, address: a, set: b };
+    case 'lineFilled':
+      return { kind, address: a, set: b, way: c, evicted: d === 1 ? e : null };
     case 'data':
       return { kind, driver: DRIVERS[a]!, data: b };
     case 'fetched':
@@ -366,39 +370,45 @@ export function decodeCycles(words: Uint32Array): CycleView[] {
 
 export interface CacheLine {
   address: number;
+  /** Lines of its set used after it. */
+  age: number;
   words: number[];
 }
 
 export interface CacheState {
+  sets: number;
+  ways: number;
+  lineBytes: number;
   /** Reads without using the bus, and those that had to bring a line. */
   hits: number;
   misses: number;
+  /** By sets, and inside each one by ways. */
   lines: (CacheLine | null)[];
 }
 
-const CACHE_LINES = 8;
-const LINE_WORDS = 4;
-const CACHE_WORDS = 4 + CACHE_LINES * (2 + LINE_WORDS);
+export interface Caches {
+  code: CacheState | null;
+  data: CacheState | null;
+}
 
-/** Caches of instructions and data, or null without them. */
-export function decodeCaches(words: Uint32Array): { code: CacheState; data: CacheState } | null {
+/** Caches of instructions and data, or null without any. */
+export function decodeCaches(words: Uint32Array): Caches | null {
   if (words.length === 0) return null;
-  const cache = (start: number): CacheState => {
-    const at = (offset: number) => words[start + offset]!;
-    return {
-      hits: wide(at(0), at(1)),
-      misses: wide(at(2), at(3)),
-      lines: Array.from({ length: CACHE_LINES }, (_, index) => {
-        const line = 4 + index * (2 + LINE_WORDS);
-        if (at(line) === 0) return null;
-        return {
-          address: at(line + 1),
-          words: Array.from({ length: LINE_WORDS }, (_word, i) => at(line + 2 + i)),
-        };
-      }),
-    };
+  let position = 0;
+  const next = () => words[position++]!;
+  const cache = (): CacheState | null => {
+    const sets = next();
+    if (sets === 0) return null;
+    const [ways, lineWords] = [next(), next()];
+    const [hits, misses] = [wide(next(), next()), wide(next(), next())];
+    const lines = Array.from({ length: sets * ways }, () => {
+      const [valid, address, age] = [next(), next(), next()];
+      const contents = [...words.subarray(position, (position += lineWords))];
+      return valid === 1 ? { address, age, words: contents } : null;
+    });
+    return { sets, ways, lineBytes: 4 * lineWords, hits, misses, lines };
   };
-  return { code: cache(0), data: cache(CACHE_WORDS) };
+  return { code: cache(), data: cache() };
 }
 
 export interface DevicesState {

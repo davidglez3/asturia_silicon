@@ -5,6 +5,7 @@ pub mod encode;
 pub mod lab;
 
 use silicon_asm::elf;
+use silicon_core::catalog;
 use silicon_core::cpu::operation::Isa;
 use silicon_core::machine::Stage;
 use silicon_core::trace::TraceLevel;
@@ -109,6 +110,37 @@ pub fn assemble(set: u8, source: &str) -> Result<Assembly, JsError> {
     Ok(Assembly(silicon_asm::assemble_for(isa(set)?, source)))
 }
 
+/// Something to know about a machine before creating it.
+#[wasm_bindgen(getter_with_clone)]
+pub struct Notice {
+    /// Position of the parameter.
+    pub parameter: usize,
+    /// Identifier of the notice.
+    pub code: String,
+    /// Position in `SEVERITIES`.
+    pub severity: u8,
+    /// Explanation.
+    pub message: String,
+    /// Value of the parameter that solves it.
+    pub proposal: Option<u32>,
+}
+
+/// Checks the values of a machine, in the order of the catalogue, for a
+/// program of some bytes.
+#[wasm_bindgen(js_name = checkMachine)]
+pub fn check_machine(values: &[u32], program_bytes: u32) -> Vec<Notice> {
+    catalog::check(values, program_bytes)
+        .into_iter()
+        .map(|notice| Notice {
+            parameter: notice.parameter,
+            code: notice.code.into(),
+            severity: notice.severity as u8,
+            message: notice.message,
+            proposal: notice.proposal,
+        })
+        .collect()
+}
+
 /// Processor models.
 enum Model {
     Multicycle(Box<Machine>),
@@ -137,32 +169,32 @@ impl Simulator {
 
 #[wasm_bindgen]
 impl Simulator {
-    /// Creates a machine without a program, with or without caches and
-    /// memory-mapped devices. `model` is 0 for the multicycle
-    /// processor, 1 for the pipeline and 2 for the pipeline without forwarding.
+    /// Creates a machine without a program, from its values in the order of the
+    /// catalogue, with or without memory-mapped devices.
     #[wasm_bindgen(constructor)]
-    pub fn new(
-        set: u8,
-        ram_size: u32,
-        wait_states: u8,
-        trace_capacity: usize,
-        model: u8,
-        cache: bool,
-        devices: bool,
-    ) -> Result<Self, JsError> {
+    pub fn new(values: &[u32], trace_capacity: usize, devices: bool) -> Result<Self, JsError> {
+        let (config, model) =
+            catalog::read(values).map_err(|notice| JsError::new(&notice.message))?;
         let config = Config {
-            isa: isa(set)?,
-            ram_size,
-            wait_states,
-            cache,
             devices,
             trace_capacity,
+            ..config
         };
+        let forwarding = model == catalog::Model::Pipeline;
         Ok(Self(match model {
-            0 => Model::Multicycle(Box::new(Machine::new(config, &[])?)),
-            1 | 2 => Model::Pipeline(Box::new(Pipeline::new(config, model == 1, &[])?)),
-            _ => return Err(JsError::new("modelo de procesador desconocido")),
+            catalog::Model::Multicycle => Model::Multicycle(Box::new(Machine::new(config, &[])?)),
+            _ => Model::Pipeline(Box::new(Pipeline::new(config, forwarding, &[])?)),
         }))
+    }
+
+    /// Values of this machine, taken from the machine itself.
+    pub fn configuration(&self) -> Vec<u32> {
+        let model = match &self.0 {
+            Model::Multicycle(_) => catalog::Model::Multicycle,
+            Model::Pipeline(machine) if machine.forwarding() => catalog::Model::Pipeline,
+            Model::Pipeline(_) => catalog::Model::PipelineStalls,
+        };
+        catalog::values(self.get().config(), model).to_vec()
     }
 
     /// Replaces the program and resets. `entry` is the address of its first
@@ -217,11 +249,11 @@ impl Simulator {
     /// Contents and statistics of the caches of Fetch and Memory; empty
     /// without them.
     pub fn caches(&self) -> Vec<u32> {
-        [Stage::Fetch, Stage::Memory]
-            .into_iter()
-            .filter_map(|stage| self.get().cache(stage))
-            .flat_map(encode::cache)
-            .collect()
+        let caches = [Stage::Fetch, Stage::Memory].map(|stage| self.get().cache(stage));
+        if caches == [None; 2] {
+            return Vec::new();
+        }
+        caches.into_iter().flat_map(encode::cache).collect()
     }
 
     /// Registers of the devices; empty without them.
@@ -250,9 +282,9 @@ impl Simulator {
     /// The last `limit` events recorded, oldest first.
     pub fn events(&self, limit: usize) -> Vec<u32> {
         let events = self.get().last_events(limit);
-        let cached = self.get().config().cache;
         let mut words = Vec::with_capacity(events.len() * encode::EVENT_WORDS);
         for event in &events {
+            let cached = self.get().cache(event.stage).is_some();
             words.extend(encode::event(event, cached));
         }
         words

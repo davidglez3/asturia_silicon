@@ -21,7 +21,7 @@ import {
   type Material,
   type Object3D,
 } from 'three';
-import { pathsOf } from '../simulator/activity';
+import { hasPath, pathsOf } from '../simulator/activity';
 import { isInstalled, type ComponentId } from '../simulator/components';
 import type { Isa } from '../workers/protocol';
 import type { Level } from '../simulator/decode';
@@ -289,8 +289,8 @@ export class Board {
     const used = pathsOf(snapshot);
     for (const [wire, meshes] of this.plan.wires) {
       for (const { material, userData } of meshes) material.emissive.setHex(used.has(wire) ? userData.colour : 0);
-      const visible = cached ? wire !== 'data-ir' : !wire.includes('cache');
-      for (const mesh of meshes) mesh.visible = visible && (wire !== 'alu-flags' || this.isa === 'v1');
+      const visible = hasPath(wire, snapshot.caches, this.isa);
+      for (const mesh of meshes) mesh.visible = visible;
     }
   }
 

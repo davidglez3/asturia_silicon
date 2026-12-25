@@ -132,8 +132,8 @@ export function HelpDialog({ open, onClose }: { open: boolean; onClose(): void }
         que consultan la consola o el temporizador, porque lo que leen depende del ciclo.</p>
       <h3>Caché y periféricos</h3>
       <p>
-        La caché se activa en la barra superior. Compara los ciclos con y sin ella, sobre todo cuando la RAM
-        tiene espera. La consola, el temporizador y la pantalla se manejan leyendo y escribiendo en memoria;
+        El botón «Máquina» cambia el procesador, la RAM y las cachés, cada una con su tamaño, línea y vías.
+        Compara los ciclos con y sin ellas, sobre todo cuando la RAM tiene espera. La consola, el temporizador y la pantalla se manejan leyendo y escribiendo en memoria;
         hay ejemplos para las dos arquitecturas.
       </p>
       <h3>Puertas y transistores</h3>

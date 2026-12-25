@@ -9,6 +9,8 @@
 | RV32I | 4.000 programas coinciden con un intérprete independiente en los dos procesadores | `silicon-core/tests/rv32.rs` |
 | Eventos | Repetirlos reconstruye el estado y cada instrucción coincide con los intérpretes independientes; los niveles no cambian la ejecución | `silicon-core/tests/common/mod.rs` |
 | Eventos frente al hardware | Unos 2 millones de eventos comparados, en cada microfase, con el bus, las etapas y los contadores; marcha atrás hasta cada estado; cambios de nivel al azar | `silicon-core/tests/events_review.rs` |
+| Caché configurable | Un modelo LRU independiente coincide con miles de cachés de geometría aleatoria; ciclos calculados a mano; línea expulsada | `silicon-core/tests/{rv32,hardware}.rs`, `memory/cache.rs` |
+| Máquina | Documento cerrado, rechazos que no cambian nada, preferencias y proyectos antiguos, teclado, axe y móvil | `machine.test.ts`, `machine.spec.ts` |
 | Proyecto | Un mismo contrato para memoria e IndexedDB, archivos hostiles, 1.500 archivos dañados, recuperación y dos ventanas | `tests/unit/project/`, `project.spec.ts` |
 | Espacios de trabajo | Estado propio de cada uno, 600 cambios seguidos sin alterar la máquina, datos guardados dañados, repetición hasta el mismo estado en los tres procesadores, teclado, axe y tres tamaños | `tests/unit/spaces/`, `spaces.spec.ts` |
 | Puertas y transistores | Tablas de verdad, tiempos, carga eléctrica y dibujo igual a lo simulado | `silicon-core/tests/{logic,cmos}.rs`, `lab.test.ts` |

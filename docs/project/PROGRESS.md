@@ -89,6 +89,15 @@
 - **Revisión del contrato de eventos** ([[REVISION_EVENTOS_V2]]): cuatro defectos corregidos. Protocolo 6.
 - Prompt maestro definitivo guardado y clasificado en [[ROADMAP_MAESTRO]]. Nada de él implementado todavía.
 
+### Modelo de máquina y caché configurable (M1a y M1b)
+- Diseño y ADR-019 aprobados por el usuario. Resultado, mediciones y cambios respecto al diseño: [[CONFIGURADOR_HARDWARE]], sección 14.
+- Cada caché elige tamaño, línea y vías, con reemplazo LRU. Límites y avisos salen de un solo catálogo, en el motor.
+- La web muestra y guarda la máquina que el motor confirma; si la rechaza, no cambia nada y se explica. Resuelve D-07 y C-1 a C-6 y C-8.
+- El proyecto pasa a la versión 2 y lleva la máquina entera. La versión 1 se sigue leyendo; la prueba usa un archivo generado con el código anterior.
+- Las primeras pruebas dejaban pasar tres errores introducidos a propósito en la caché. Se añadieron pruebas y ahora se detectan los seis.
+- La primera versión de la caché era entre un 5 y un 50 % más lenta. Corregida antes de integrarla.
+- Revisión independiente: motor sin fallos; en la web, 1 hallazgo alto, 2 medios y 5 bajos, todos corregidos. Sin segunda revisión.
+
 ## Pendiente del usuario
 1. ~~Importar el repositorio en Vercel.~~ Sustituido por GitHub Pages: [[INFRAESTRUCTURA]].
 2. Resolver el dominio `asturi.es` y crear `sim.asturi.es`.

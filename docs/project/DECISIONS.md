@@ -175,7 +175,9 @@ La propuesta original queda **sustituida** por esta:
 
 ## ADR-019 — Modelo declarativo de máquina
 
-**Propuesta, 2026-12-25. Pendiente del usuario.** Diseño, ya revisado: [[CONFIGURADOR_HARDWARE]].
+**Propuesta, 2026-12-25.** Diseño, ya revisado: [[CONFIGURADOR_HARDWARE]].
+
+**Aceptada por el usuario el 2026-12-25**, con la corrección de C-1. Propuesta original a continuación.
 
 - **Contexto:** la configuración son cinco valores sin versión, con sus límites repetidos en tres sitios de la web, y la web puede mostrar una que el motor ha rechazado.
 - **Alternativas:** esquema JSON validado en la web, que separa los límites del motor que los cumple; un documento genérico de componentes y conexiones, que permitiría describir máquinas que el motor no sabe ejecutar.

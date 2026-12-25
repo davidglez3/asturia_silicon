@@ -363,10 +363,14 @@ fn pipeline_matches_the_multicycle_machine() {
                 }
             }
         }
+        let mut shapes = Rng(seed ^ 0xCAC4_E000);
         let config = Config {
             ram_size: RAM as u32,
             wait_states: (seed % 4) as u8,
-            cache: seed / 8 % 2 == 1,
+            caches: match seed / 8 % 2 {
+                1 => common::any_caches(|limit| shapes.below(limit)),
+                _ => [None; 2],
+            },
             trace_capacity: 0,
             ..Config::default()
         };
@@ -479,11 +483,15 @@ fn events_tell_what_happened() {
     let mut seen = common::Seen::default();
     for seed in 0..1500u64 {
         let mut rng = Rng(seed ^ 0x5A5A_0000);
+        let mut shapes = Rng(seed ^ 0xCAC4_E000);
         let program: Vec<u32> = (0..64).map(|_| random_word(&mut rng)).collect();
         let config = Config {
             ram_size: RAM as u32,
             wait_states: (seed % 3) as u8,
-            cache: seed / 3 % 2 == 1,
+            caches: match seed / 3 % 2 {
+                1 => common::any_caches(|limit| shapes.below(limit)),
+                _ => [None; 2],
+            },
             trace_capacity: 65_536,
             ..Config::default()
         };

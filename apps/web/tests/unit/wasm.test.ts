@@ -9,7 +9,7 @@ const RUN_ALL = 1_000_000;
 function load(source: string, waitStates = 0, devices = false, isa = 0) {
   const assembly = wasm.assemble(isa, source);
   expect(assembly.diagnostics).toHaveLength(0);
-  const machine = new wasm.Simulator(isa, 65536, waitStates, 256, 0, false, devices);
+  const machine = new wasm.Simulator(Uint32Array.of(isa, 0, 65536, waitStates, 0, 0, 0, 0, 0, 0), 256, devices);
   machine.loadProgram(assembly.words, assembly.entry);
   return machine;
 }
@@ -29,10 +29,12 @@ describe('WebAssembly module', () => {
   });
 
   it('rejects invalid configurations and programs with an explanation', () => {
-    expect(() => new wasm.Simulator(0, 6, 0, 0, 0, false, false)).toThrow(/RAM/);
-    const machine = new wasm.Simulator(0, 8, 0, 0, 0, false, false);
-    expect(() => new wasm.Simulator(2, 1024, 0, 0, 0, false, false)).toThrow(/arquitectura/);
-    expect(() => machine.loadProgram(new Uint32Array(3), 0)).toThrow(/program/);
+    const values = (isa: number, ram: number) => Uint32Array.of(isa, 0, ram, 0, 0, 0, 0, 0, 0, 0);
+    expect(() => new wasm.Simulator(values(0, 6), 0, false)).toThrow(/RAM/);
+    const machine = new wasm.Simulator(values(0, 4096), 0, false);
+    expect(() => new wasm.Simulator(values(2, 4096), 0, false)).toThrow(/Arquitectura/);
+    expect(() => new wasm.Simulator(values(0, 4096).subarray(1), 0, false)).toThrow(/todos sus valores/);
+    expect(() => machine.loadProgram(new Uint32Array(1025), 0)).toThrow(/program/);
   });
 });
 

@@ -1,6 +1,6 @@
 /** Translation from machine state to what the scene shows, without Three.js. */
 import type { ComponentId } from '../simulator/components';
-import { level, STAGES, PHASES, type Driver, type Level, type Lines } from '../simulator/decode';
+import { level, STAGES, PHASES, type CacheState, type Driver, type Level, type Lines } from '../simulator/decode';
 import type { Snapshot } from '../simulator/session';
 
 export type BusId = 'bus.address' | 'bus.data' | 'bus.control';
@@ -34,6 +34,18 @@ const levels = (lines: Lines, width: number): Level[] =>
 const oneOf = (names: readonly string[], current: string): Level[] =>
   names.map((name) => (name === current ? '1' : '0'));
 
+/** Half of the cells for each cache. With more lines, each cell stands for
+ * several and is lit when any is in use; with fewer, the rest are not there. */
+function cacheCells(cache: CacheState | null): Level[] {
+  const count = CELL_COUNT['cpu.cache'] / 2;
+  const lines = cache?.lines ?? [];
+  const each = Math.max(1, lines.length / count);
+  return Array.from({ length: count }, (_, i) => {
+    const group = lines.slice(i * each, (i + 1) * each);
+    return group.length === 0 ? 'Z' : group.some(Boolean) ? '1' : '0';
+  });
+}
+
 export function cells({ machine, memory, last, pipeline, caches, devices }: Snapshot): Record<CellsId, Level[]> {
   const { bus, flags } = machine;
   return {
@@ -52,9 +64,7 @@ export function cells({ machine, memory, last, pipeline, caches, devices }: Snap
       : oneOf(STAGES, last?.stage ?? ''),
     clock: oneOf(PHASES, last?.phase ?? ''),
     // Lines in use: instructions first, then data.
-    'cpu.cache': [caches?.code, caches?.data].flatMap((cache) =>
-      cache ? cache.lines.map((line): Level => (line ? '1' : '0')) : Array<Level>(8).fill('Z'),
-    ),
+    'cpu.cache': [caches?.code, caches?.data].flatMap((cache) => cacheCells(cache ?? null)),
     // The screen: a pixel is 1 when it is not black.
     devices: Array.from({ length: CELL_COUNT.devices }, (_, i) =>
       devices ? (devices.screen[i] ? '1' : '0') : 'Z',

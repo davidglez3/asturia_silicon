@@ -7,6 +7,7 @@ use silicon_core::cpu::isa::{Condition, Instruction as I, JumpTarget, Reg, Src};
 use silicon_core::cpu::operation::Isa;
 use silicon_core::machine::MAX_TRACE_CAPACITY;
 use silicon_core::machine::Stage;
+use silicon_core::memory::cache::Geometry;
 use silicon_core::trace::EventKind;
 use silicon_core::{Computer, Config, ConfigError, Fault, Machine, Pipeline, Status};
 
@@ -62,7 +63,7 @@ fn config(wait_states: u8, cache: bool, devices: bool) -> Config {
         isa: Isa::V1,
         ram_size: 1024,
         wait_states,
-        cache,
+        caches: common::caches(cache),
         devices,
         trace_capacity: 10_000,
     }
@@ -89,8 +90,9 @@ fn a_miss_brings_the_whole_line_and_then_hits() {
     let data = machine.cache(Stage::Memory).unwrap();
     // 0x104 and 0x204 share the line 0, so the second one takes its place.
     assert_eq!((data.stats().hits, data.stats().misses), (1, 2));
-    assert_eq!(data.lines()[0].unwrap().address, 0x200);
-    assert!(data.lines()[1..].iter().all(Option::is_none));
+    let mut lines = data.lines();
+    assert_eq!(lines.next().unwrap().unwrap().address, 0x200);
+    assert!(lines.all(|line| line.is_none()));
     let code = machine.cache(Stage::Fetch).unwrap();
     assert_eq!((code.stats().hits, code.stats().misses), (3, 1));
     // A line costs 4 words of 3 cycles, and then every read takes one:
@@ -162,11 +164,179 @@ fn stores_reach_memory_and_both_caches() {
     }
 }
 
+/// Only the cache of data, with this shape.
+fn data_cache(wait_states: u8, bytes: u32, line_bytes: u32, ways: u32) -> Config {
+    let shape = Geometry {
+        bytes,
+        line_bytes,
+        ways,
+    };
+    Config {
+        caches: [None, Some(shape)],
+        ..config(wait_states, false, false)
+    }
+}
+
+#[test]
+fn a_miss_costs_the_words_of_its_line() {
+    // 0x100 and 0x180 are 128 bytes apart: with one way they are in the same
+    // place, and with two they fit together.
+    let loads = [0x100, 0x180, 0x100, 0x180, 0x104];
+    let mut program: Vec<I> = loads.map(|address| load(1, address)).to_vec();
+    program.push(I::Halt);
+    let program = words(&program);
+    for wait in [0, 1, 3, 7] {
+        for line_bytes in [8, 16, 32, 64] {
+            for (ways, misses) in [(1, 5), (2, 2)] {
+                let config = data_cache(wait, 128, line_bytes, ways);
+                let mut machine = Machine::new(config, &program).unwrap();
+                machine.run(10_000);
+                let context = format!("{wait} {line_bytes} {ways}");
+                assert_eq!(machine.status(), Status::Halted, "{context}");
+                let stats = machine.cache(Stage::Memory).unwrap().stats();
+                assert_eq!(
+                    (stats.hits, stats.misses),
+                    (5 - misses, misses),
+                    "{context}"
+                );
+                assert!(machine.cache(Stage::Fetch).is_none());
+                // Every word costs `1 + wait`. LOAD: Fetch, three stages and
+                // one cycle to read the cache. HALT: Fetch and two stages.
+                let word = 1 + u64::from(wait);
+                let filled = misses * u64::from(line_bytes / 4) * word;
+                assert_eq!(
+                    machine.cycles(),
+                    5 * (word + 4) + (word + 2) + filled,
+                    "{context}"
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn the_line_unused_for_longest_goes_away() {
+    // Four addresses of the only set; 0x100 is used again before the last one.
+    let program = words(&[
+        load(1, 0x100),
+        load(1, 0x200),
+        load(1, 0x100),
+        load(1, 0x300),
+        load(1, 0x100),
+        I::Halt,
+    ]);
+    for mut machine in computers(data_cache(1, 32, 16, 2), &program) {
+        machine.run(1000);
+        let told: Vec<_> = kinds(machine.as_ref())
+            .into_iter()
+            .filter_map(|kind| match kind {
+                EventKind::LineFilled {
+                    address,
+                    set,
+                    way,
+                    evicted,
+                } => Some((address, set, way, evicted)),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(
+            told,
+            [
+                (0x100, 0, 0, None),
+                (0x200, 0, 1, None),
+                (0x300, 0, 1, Some(0x200)),
+            ]
+        );
+        let cache = machine.cache(Stage::Memory).unwrap();
+        let lines: Vec<_> = cache.lines().map(|line| line.unwrap()).collect();
+        assert_eq!([lines[0].address, lines[0].age.into()], [0x100, 0]);
+        assert_eq!([lines[1].address, lines[1].age.into()], [0x300, 1]);
+        assert_eq!((cache.stats().hits, cache.stats().misses), (2, 3));
+    }
+}
+
+/// A line is brought while older stores write somewhere else.
+#[test]
+fn a_store_does_not_start_the_line_again() {
+    // The store ends the first line of 64 bytes, so two words of the second one
+    // have arrived when it writes.
+    let mut program = vec![mov(1, 7)];
+    program.resize(15, I::Nop);
+    program.push(store(1, 0x200));
+    program.resize(24, I::Nop);
+    program.push(I::Halt);
+    let shape = Geometry {
+        bytes: 128,
+        line_bytes: 64,
+        ways: 1,
+    };
+    let config = Config {
+        caches: [Some(shape), None],
+        ..config(0, false, false)
+    };
+    let mut machine = Pipeline::new(config, true, &words(&program)).unwrap();
+    machine.run(5000);
+    assert_eq!(machine.status(), Status::Halted);
+    let received = machine.events().filter(|event| {
+        event.stage == Stage::Fetch && matches!(event.kind, EventKind::DataDriven { .. })
+    });
+    assert_eq!(received.count(), 2 * 16);
+    let cache = machine.cache(Stage::Fetch).unwrap();
+    assert!(cache.is_coherent(machine.ram()));
+}
+
+#[test]
+fn each_geometry_has_its_own_hash() {
+    let mut seen = std::collections::HashSet::new();
+    let mut expected = 0;
+    for bytes in [64, 128] {
+        for line_bytes in [8, 16] {
+            for ways in [1, 2, 4] {
+                let data = data_cache(0, bytes, line_bytes, ways);
+                let code = Config {
+                    caches: [data.caches[1], None],
+                    ..data
+                };
+                for config in [data, code] {
+                    let program = words(&[I::Nop, I::Halt]);
+                    seen.insert(computers(config, &program)[0].state_hash());
+                    expected += 1;
+                }
+            }
+        }
+    }
+    assert_eq!(seen.len(), expected);
+}
+
+#[test]
+fn impossible_caches_are_rejected() {
+    for (bytes, line_bytes, ways) in [
+        (0, 16, 1),
+        (8, 4, 1),
+        (2048, 16, 1),
+        (96, 16, 1),
+        (128, 2, 1),
+        (1024, 128, 1),
+        (128, 16, 0),
+        (128, 16, 3),
+        (1024, 16, 16),
+        (32, 64, 1),
+        (64, 16, 8),
+    ] {
+        let config = data_cache(0, bytes, line_bytes, ways);
+        assert_eq!(
+            Machine::new(config, &[]).unwrap_err(),
+            ConfigError::InvalidCache,
+            "{bytes} {line_bytes} {ways}"
+        );
+    }
+}
+
 #[test]
 fn the_cache_needs_whole_lines() {
     let config = Config {
         ram_size: 1032,
-        cache: true,
+        caches: common::caches(true),
         ..Config::default()
     };
     assert_eq!(

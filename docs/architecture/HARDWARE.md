@@ -4,20 +4,24 @@ Complementa `ISA_V1.md` y sirve para los dos procesadores. Categoría: lógica e
 
 ## Cachés
 
-Son opcionales. Hay dos iguales, una para las instrucciones y otra para los datos, así que Fetch y Memory pueden trabajar a la vez.
+Son opcionales. Hay una para las instrucciones y otra para los datos, así que Fetch y Memory pueden trabajar a la vez. Cada una se instala y se configura por separado.
 
 | Característica | Valor |
 |---|---|
-| Líneas | 8, de 16 bytes |
-| Colocación | Directa: los bits 4 a 6 de la dirección eligen la línea |
+| Tamaño | De 16 a 1.024 bytes; 128 al instalarla |
+| Línea | De 4 a 64 bytes; 16 al instalarla |
+| Vías | 1, 2, 4 u 8; 1 al instalarla |
+| Conjuntos | `tamaño / (línea × vías)`. Los bits de la dirección que siguen al desplazamiento en la línea eligen el conjunto |
+| Reemplazo | Una vía vacía o, si no hay, la usada hace más tiempo (LRU exacto). Solo cuentan como uso las lecturas terminadas |
 | Escritura | Directa a la RAM; actualiza la copia si existe y no trae líneas nuevas |
 | Acierto | 1 ciclo y no usa el bus |
-| Fallo | 4 lecturas de la RAM, `4 × (1 + W)` ciclos, y después el acierto |
+| Fallo | Una lectura de la RAM por palabra de la línea, `palabras × (1 + W)` ciclos, y después el acierto |
 
 - La RAM siempre está al día. Un `STORE` también actualiza la caché de instrucciones, de modo que el código que se modifica a sí mismo da el mismo resultado.
 - El recuento de aciertos y fallos solo incluye lecturas terminadas; las que descarta un salto no cuentan.
-- Mientras se trae una línea, cualquier escritura en la RAM obliga a empezarla de nuevo, aunque sea de otra dirección. Ocurre en el pipeline; ver C-1 en [[CAPACIDADES_SIMULADOR]].
-- Con caché, el tamaño de la RAM debe ser múltiplo de 16.
+- Una escritura mientras se trae una línea actualiza la palabra si ya había llegado. Hasta la versión temporal 1, obligaba a empezar la línea de nuevo (C-1 en [[CAPACIDADES_SIMULADOR]]).
+- La RAM debe ser múltiplo del tamaño de la línea.
+- **Simplificación:** un acierto tarda lo mismo con cualquier tamaño y número de vías.
 - Sin espera de la RAM, la caché puede costar ciclos: traer una línea entera no compensa si solo se usa una palabra.
 
 ## Periféricos
@@ -58,4 +62,4 @@ El resultado depende solo de la configuración, el programa y la microfase en qu
 
 ## Fuera de alcance
 
-DMA, otros buses, niveles de caché y cachés asociativas. `SPEC.md` pide no hacer DMA ni coherencia hasta que haga falta, y con un solo procesador no hace falta.
+DMA, otros buses, más niveles de caché, otras políticas de reemplazo y escritura diferida. `SPEC.md` pide no hacer DMA ni coherencia hasta que haga falta, y con un solo procesador no hace falta.

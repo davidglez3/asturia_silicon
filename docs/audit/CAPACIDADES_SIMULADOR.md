@@ -62,6 +62,8 @@ Reguladores, chipset, PCIe, M.2, SATA, USB, batería y ventiladores están marca
 
 ## Hallazgos
 
+**Resueltos el 2026-12-25** con [[CONFIGURADOR_HARDWARE]]: C-1 a C-6 y C-8. La caché ya es configurable en tamaño, línea y vías, con reemplazo LRU. Sigue abierto C-7.
+
 | # | Gravedad | Hallazgo |
 |---|---|---|
 | C-1 | Media | **Cualquier escritura en la RAM reinicia el relleno de una línea en curso**, aunque sea de otra (`cache.rs`, `update`). El resultado es correcto, pero en el pipeline los fallos cuestan de más. `HARDWARE.md` no lo decía |

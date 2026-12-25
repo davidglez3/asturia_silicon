@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import { wiresOf, type Wire } from '../simulator/activity';
+import { hasPath, wiresOf, type Wire } from '../simulator/activity';
 import type { ComponentId } from '../simulator/components';
 import { level, registerName } from '../simulator/decode';
 import { count, hex, lines, word } from '../simulator/format';
@@ -74,12 +74,7 @@ export function Diagram({ session, onInspect }: Props) {
   const last = snapshot?.last;
   const caches = snapshot?.caches ?? null;
   const devices = snapshot?.devices;
-  // With a cache, what is read goes through it.
-  const wires = (Object.keys(WIRES) as Wire[]).filter(
-    (wire) =>
-      (caches ? wire !== 'data-ir' : !wire.includes('cache')) &&
-      (wire !== 'alu-flags' || machine?.isa !== 'rv32i'),
-  );
+  const wires = (Object.keys(WIRES) as Wire[]).filter((wire) => hasPath(wire, caches, machine?.isa ?? 'v1'));
   const used = new Set(
     snapshot && !snapshot.aggregated
       ? snapshot.recent.flatMap(wiresOf)
@@ -147,7 +142,7 @@ export function Diagram({ session, onInspect }: Props) {
             <Box x={350} y={280} w={110} h={56} title="Caché" />
             <text x={360} y={326}>
               <tspan className="dim">✓ </tspan>
-              {count(caches.code.hits + caches.data.hits)}
+              {count((caches.code?.hits ?? 0) + (caches.data?.hits ?? 0))}
             </text>
           </Part>
         )}

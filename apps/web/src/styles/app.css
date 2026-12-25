@@ -821,7 +821,8 @@ input {
   cursor: pointer;
 }
 
-.menu summary span {
+.menu summary span,
+.machine-button span {
   color: var(--dim);
 }
 
@@ -1645,6 +1646,127 @@ dialog li {
   }
 }
 
+/* Machine */
+
+dialog.machine {
+  width: min(760px, calc(100vw - 24px));
+}
+
+.machine-button span {
+  display: inline-block;
+  max-width: 18ch;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  vertical-align: bottom;
+  white-space: nowrap;
+}
+
+.machine-form {
+  display: grid;
+  gap: 14px;
+}
+
+.machine-form fieldset {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+  margin: 0;
+  padding: 10px 0 0;
+  border: 0;
+  border-top: 1px solid var(--line);
+}
+
+.machine-form legend {
+  float: left;
+  padding: 0;
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.machine-form legend + * {
+  clear: both;
+}
+
+.machine-names {
+  display: grid;
+  grid-template-columns: 1fr 1.6fr;
+  gap: 12px;
+}
+
+.machine-names label {
+  display: grid;
+  gap: 4px;
+}
+
+.machine-form .check {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.machine-form .check input {
+  margin: 0;
+}
+
+.machine-form details > :not(summary) {
+  margin-top: 12px;
+}
+
+.machine-form summary {
+  cursor: pointer;
+}
+
+.setting {
+  display: grid;
+  grid-template-columns: 270px minmax(0, 1fr);
+  gap: 2px 18px;
+  align-items: start;
+}
+
+.setting > div {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.setting input {
+  width: 9ch;
+}
+
+.setting .field-error {
+  grid-column: 1 / -1;
+}
+
+.machine-form footer {
+  position: sticky;
+  bottom: -18px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+  margin-bottom: -18px;
+  padding: 12px 0;
+  border-top: 1px solid var(--line);
+  background: var(--panel);
+}
+
+.machine-form footer p {
+  flex: 1 1 200px;
+}
+
+.banner.notice {
+  border-color: var(--copper);
+  color: var(--text);
+}
+
+@media (width < 640px) {
+  .setting,
+  .machine-names {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
 /* Devices and caches */
 
 .panel.devices,
@@ -1732,6 +1854,22 @@ dialog li {
 .cache tbody th {
   font-family: var(--mono);
   white-space: nowrap;
+}
+
+.cache caption .dim {
+  display: block;
+}
+
+.cache tbody th {
+  vertical-align: top;
+}
+
+.cache tr[data-set-start='true'] > * {
+  border-top: 1px solid var(--line);
+}
+
+.cache .evicted {
+  color: var(--text);
 }
 
 .cache tr[data-changed='true'] td {

@@ -41,7 +41,7 @@ Respuesta a [[PROMPT_MAESTRO]]. **Desde el 2026-12-25 el orden lo fija [[ROADMAP
 | Depurador | P | Breakpoints, pasos, registros, memoria y etapas. Faltan variables, puntos de observación y Linux |
 | Espacios de trabajo | P | Seis de diez ([[ESPACIOS]]): Ordenador, Electrónica, Procesador, Memoria, Programación y Depuración. Linux, Sistemas Operativos, Laboratorios y Evaluación no se muestran porque aún no tienen contenido |
 | Paneles | P | Se eligen y cambian de tamaño en cada espacio. No se pueden arrastrar a otro sitio |
-| Prácticas | N | Hay 20 ejemplos con objetivo y resultado, sin comprobación automática |
+| Prácticas | N | Hay 21 ejemplos con objetivo y resultado, sin comprobación automática |
 | Explicaciones | N | Aplazadas (ADR-017) hasta que se apruebe la demostración del contrato |
 | Evaluación y progreso | N | |
 | Comparadores | N | La misma máquina se puede ejecutar con otra configuración, a mano |

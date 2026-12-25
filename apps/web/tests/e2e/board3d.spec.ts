@@ -396,13 +396,14 @@ test('a narrow screen has the key and the values', async ({ page }) => {
   }
 });
 
-test('the machine menu closes when the scene is touched', async ({ page }) => {
+test('the list of panels closes when the scene is touched', async ({ page }) => {
   await open(page);
-  await page.locator('.settings summary').click();
-  await expect(page.getByLabel('Procesador')).toBeVisible();
+  const item = page.locator('.panels').getByLabel('Eventos');
+  await page.locator('.panels summary').click();
+  await expect(item).toBeVisible();
   const box = (await canvas(page).boundingBox())!;
   await page.mouse.click(box.x + 20, box.y + box.height / 2);
-  await expect(page.getByLabel('Procesador')).toBeHidden();
+  await expect(item).toBeHidden();
 });
 
 test('the blocks say what the engine says', async ({ page }) => {

@@ -6,6 +6,7 @@
 
 mod access;
 pub mod bus;
+pub mod catalog;
 pub mod cmos;
 pub mod computer;
 pub mod cpu;

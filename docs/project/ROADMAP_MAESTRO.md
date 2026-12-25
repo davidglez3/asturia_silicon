@@ -76,7 +76,7 @@ Respuesta a la tarea obligatoria (§32) de [[PROMPT_MAESTRO_DEFINITIVO]]. Fija e
 |---|---|---|
 | Explicaciones | Pl | ADR-017 las aplaza hasta aceptar los eventos |
 | Laboratorios, evaluación y modo profesor | N | |
-| Biblioteca de contenido | P | 20 ejemplos con resultado esperado, sin evaluación |
+| Biblioteca de contenido | P | 21 ejemplos con resultado esperado, sin evaluación |
 | Asistente | N | Solo hay que dejar sitio en la arquitectura |
 
 ### Interfaz y calidad (§12, §15, §20 a §23)

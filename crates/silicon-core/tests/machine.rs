@@ -375,7 +375,7 @@ fn golden_state_hash() {
     m.run(u64::MAX);
     assert_eq!(m.state_hash(), GOLDEN, "actual: {:#018x}", m.state_hash());
 }
-const GOLDEN: u64 = 0xc841_82fa_206e_0268;
+const GOLDEN: u64 = 0x91be_3fdf_3028_8338;
 
 #[test]
 fn breakpoints_stop_before_the_instruction_and_resume() {

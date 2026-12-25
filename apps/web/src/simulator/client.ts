@@ -4,11 +4,14 @@ import {
   type Assembly,
   type Command,
   type ExecutionPoint,
+  type MachineConfig,
   type Request,
   type Response,
   type Result,
   type StateMessage,
 } from '../workers/protocol';
+
+import type { Notice } from './machine';
 
 /** The part of `Worker` that the client needs. */
 export interface WorkerLike {
@@ -59,6 +62,19 @@ export class SimulatorClient {
     const result = await this.send({ type: 'assemble', source, isa });
     if (!result || !('words' in result)) throw new Error('Respuesta inesperada del simulador');
     return result;
+  }
+
+  /** Returns the machine that was created. */
+  async initialize(config: MachineConfig): Promise<MachineConfig> {
+    const result = await this.send({ type: 'initialize', config });
+    if (!result || !('applied' in result)) throw new Error('Respuesta inesperada del simulador');
+    return result.applied;
+  }
+
+  async checkMachine(config: MachineConfig, programBytes: number): Promise<Notice[]> {
+    const result = await this.send({ type: 'checkMachine', config, programBytes });
+    if (!result || !('notices' in result)) throw new Error('Respuesta inesperada del simulador');
+    return result.notices;
   }
 
   async fingerprint(): Promise<ExecutionPoint> {

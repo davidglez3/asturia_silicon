@@ -1,4 +1,5 @@
 import { useSyncExternalStore } from 'react';
+import type { Machine } from '../simulator/machine';
 import type { Session, Storage } from '../simulator/session';
 import type { Diagnostic, Isa } from '../workers/protocol';
 import type { ImportedProject } from './import';
@@ -95,6 +96,8 @@ interface Before {
   imported: boolean;
   breakpoints: Record<string, number[]>;
   touched: Set<string>;
+  /** Only if the action changed it. */
+  machine?: Machine;
 }
 
 const sameBytes = (a: Uint8Array, b: Uint8Array) => a.length === b.length && a.every((byte, index) => byte === b[index]);
@@ -359,41 +362,67 @@ export class Workspace {
     let archive: Uint8Array | null = null;
     await this.save();
     await this.attempt(async () => {
-      const { isa, ...configuration } = this.session.getState().config;
-      archive = await exportProject(await contentsOf(this.required()), this.state.name, isa, configuration);
+      const { config, identity } = this.session.getState();
+      archive = await exportProject(await contentsOf(this.required()), this.state.name, { config, identity });
     });
     return archive;
   }
 
   /** Replaces the project with one already validated. Nothing of it is run. */
-  async adopt({ manifest, directories, files }: ImportedProject): Promise<boolean> {
+  adopt(project: ImportedProject): Promise<boolean> {
+    return this.session.together(() => this.replaceWith(project));
+  }
+
+  private async replaceWith({ name, machine, notes, directories, files }: ImportedProject): Promise<boolean> {
+    // Before touching anything: a project with a machine that is not possible
+    // must not take the place of this one.
+    let error: string | undefined;
+    try {
+      error = (await this.session.checkMachine(machine.config, 0)).find(({ severity }) => severity === 'error')?.message;
+    } catch (failure) {
+      error = message(failure);
+    }
+    if (error !== undefined) {
+      this.set({ error: `El proyecto no se ha importado, porque su máquina no es posible. ${error}` });
+      return false;
+    }
+    const { config, identity } = this.session.getState();
     const done = await this.replacing(`el proyecto «${this.state.name}»`, async () => {
       await this.session.pause();
       await this.required().replaceAll({ directories, files });
-      this.set({ name: manifest.name || 'Proyecto importado', imported: true, tabs: [], active: null });
+      this.set({ name: name || 'Proyecto importado', imported: true, tabs: [], active: null });
       this.breakpoints = {};
     });
     if (!done) return false;
     await this.session.closeDocument();
-    await this.session.setIsa(manifest.architecture);
-    await this.session.setConfig({ ...this.session.getState().config, ...manifest.configuration });
-    const program = files.find(({ path }) => isaOf(path) === manifest.architecture) ?? files[0];
+    await this.session.setMachine(machine);
+    if (this.before) this.before.machine = { config, identity };
+    if (notes.length > 0) this.session.tell(notes.join(' '));
+    const program = files.find(({ path }) => isaOf(path) === machine.config.isa) ?? files[0];
     if (program) await this.activate(program.path);
     return true;
   }
 
   /** Reverts what the last deletion, replacement or import changed, and nothing
-   * else. It can be undone too. */
-  async undo(): Promise<void> {
+   * else: an import also changed the machine. It can be undone too. */
+  undo(): Promise<void> {
+    return this.session.together(() => this.goBack());
+  }
+
+  private async goBack(): Promise<void> {
     const { before } = this;
     if (!before) return;
-    await this.replacing('la vuelta atrás', async () => {
+    const { config, identity } = this.session.getState();
+    const done = await this.replacing('la vuelta atrás', async () => {
       await this.required().replaceAll(revert(await contentsOf(this.required()), before));
       const { name, imported, breakpoints, touched } = before;
       const lines = (from: Record<string, number[]>, old: boolean) => Object.entries(from).filter(([path]) => touched.has(path) === old);
       this.breakpoints = Object.fromEntries([...lines(this.breakpoints, false), ...lines(breakpoints, true)]);
       this.set({ name, imported });
     });
+    if (!done || !before.machine) return;
+    await this.session.setMachine(before.machine);
+    if (this.before) this.before.machine = { config, identity };
   }
 
   setName(name: string): void {
@@ -407,7 +436,7 @@ export class Workspace {
 
   /** Keeps a copy of everything, does it and shows the result. */
   private replacing(name: string, action: () => Promise<void>): Promise<boolean> {
-    return this.changing(async () => {
+    const change = async () => {
       await this.storeAll();
       const { name: project, imported } = this.state;
       const breakpoints = { ...this.breakpoints };
@@ -417,7 +446,8 @@ export class Workspace {
       this.before = { contents, name: project, imported, breakpoints, touched };
       this.set({ undoable: name });
       await this.reload(touched);
-    });
+    };
+    return this.session.together(() => this.changing(change));
   }
 
   /** Some files have changed: if they are open, they are read again. */

@@ -6,7 +6,7 @@ tags: [diseño, arquitectura, propuesta]
 
 # Modelo de máquina y configurador
 
-**Propuesta, sin implementar.** Decisión: ADR-019 en [[DECISIONS]]. Punto de partida: [[CAPACIDADES_SIMULADOR]].
+**M1a y M1b implementados el 2026-12-25** (sección 14); el resto es propuesta. Decisión: ADR-019, aceptada, en [[DECISIONS]]. Punto de partida: [[CAPACIDADES_SIMULADOR]].
 
 ## 1. Idea
 
@@ -218,6 +218,8 @@ Va en los espacios actuales, sin otra aplicación:
 
 ## 12. Decisiones pendientes
 
+Resueltas las dos por el usuario el 2026-12-25: aprobadas.
+
 1. **C-1:** corregir el reinicio del relleno cambia los ciclos de programas con caché en el pipeline. Recomendación: corregirlo en M1a, porque con líneas grandes el error crece.
 2. Aprobar el primer incremento.
 
@@ -226,3 +228,33 @@ Va en los espacios actuales, sin otra aplicación:
 La hizo un subagente que no participó en el diseño, leyendo el código. Veredicto: **apto con cambios**. Halló 2 problemas altos, 8 medios y 4 bajos. Los 14 están incorporados arriba. Los altos: LRU no decía qué pasa con una línea traída y nunca leída, y la ISA la cambia el archivo abierto.
 
 Queda una sospecha por comprobar en M1a: la secuencia de lecturas del modelo de referencia no debe salir de los eventos del motor, o no sería independiente.
+
+## 14. Resultado del primer incremento
+
+**Cambios respecto al diseño**
+- El configurador es un diálogo del botón «Máquina», accesible desde todos los espacios, y no una parte del espacio Memoria: evita tener los controles dos veces y funciona en el móvil.
+- La arquitectura se muestra, pero no se elige ahí: la decide el programa abierto.
+- El evento de fallo dice el conjunto, no la vía: se elige al completar la línea.
+
+**Compatibilidad.** 600 combinaciones (20 ejemplos, 3 procesadores, 5 esperas, con y sin caché) frente al motor anterior: 598 iguales en ciclos, aciertos, fallos, registros y memoria. Las otras 2 son `rv-05-ordenar` con caché y sin espera, un ciclo más rápido por C-1: 229 → 228 en el pipeline y 290 → 289 sin forwarding.
+
+**Velocidad en WebAssembly**, versiones alternadas, mediana de la diferencia frente al motor anterior (negativo: más rápido). Todas dentro del 5 %.
+
+| Procesador | Sin traza | Traza completa |
+|---|---|---|
+| Multiciclo | −1,3 % (−1,8 a −0,5) | −0,9 % (−1,7 a 0,4) |
+| Multiciclo con caché | +3,2 % (2,6 a 3,9) | +4,3 % (3,8 a 4,7) |
+| Pipeline | −3,7 % (−4,3 a −3,5) | −1,9 % (−2,2 a −1,5) |
+| Pipeline con caché | +2,7 % (2,2 a 3,0) | +2,6 % (1,7 a 2,9) |
+
+Entre paréntesis, los cuartiles. Una medición anterior del mismo día dio entre −2,5 y +2,9 %: hay un par de puntos de variación entre sesiones, y el caso peor queda cerca del límite. Datos y guion en `docs/audit/datos/cache-configurable.*`.
+
+**Panel de caché.** Con dos cachés de 1.024 bytes y líneas de 4 (512 líneas), a velocidad máxima y con la CPU del navegador frenada 4 veces, la página bajaba a 6 imágenes por segundo. Ahora, con más de 64 líneas y en marcha rápida, el panel se redibuja cada medio segundo: 20 imágenes por segundo, frente a 25 con las cachés iniciales y 37 sin ellas. Son medidas en un solo ordenador, no en un móvil real.
+
+**Revisión independiente.** Un subagente que no participó en el desarrollo. Motor: sin fallos en 19.958 programas al azar propios. Web: 1 hallazgo alto, 2 medios y 5 bajos, los ocho corregidos.
+- **Alto:** si el simulador fallaba justo al cambiar de arquitectura, el programa nuevo podía guardarse encima del de la otra. Con prueba.
+- **Medios:** un proyecto válido se rechazaba por el tamaño del programa que había antes; el aviso de arquitectura podía ser falso. Con prueba.
+- También vio que ninguna prueba exigía el orden de uso en la huella. Añadida, y comprobado que falla si se quita.
+- Las correcciones no han tenido una segunda revisión independiente.
+
+**Sin probar:** móviles reales, Firefox, Safari y lectores de pantalla.

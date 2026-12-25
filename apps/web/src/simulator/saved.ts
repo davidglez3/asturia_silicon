@@ -1,9 +1,12 @@
-import { CPU_MODELS, TRACE_LEVELS, type MachineConfig, type Speed, type TraceLevel } from '../workers/protocol';
+import { TRACE_LEVELS, type Isa, type Speed, type TraceLevel } from '../workers/protocol';
+import { fromOldSettings, INITIAL, newIdentity, readDocument, toDocument, type Machine, type MachineDocument } from './machine';
 
-/** What is remembered of the machine. What is not valid is as at the start. */
-export type Machine = Omit<MachineConfig, 'isa'> & { speed: Speed; trace: TraceLevel };
-const INITIAL: Machine = { ramSize: 65536, waitStates: 0, cpu: 'multicycle', cache: false, speed: 2, trace: 'full' };
-export const RAM_SIZES = [4096, 65536, 1048576];
+/** What is remembered: the machine and how it is watched. */
+export interface Preferences {
+  machine: MachineDocument;
+  speed: Speed;
+  trace: TraceLevel;
+}
 
 export interface Loose {
   exampleId: string | null;
@@ -23,17 +26,33 @@ function parse(text: string | null): Record<string, unknown> {
 
 const known = <T,>(value: unknown, options: readonly T[], otherwise: T): T => (options.includes(value as T) ? (value as T) : otherwise);
 
-export function readMachine(text: string | null): Machine {
-  const { ramSize, waitStates, cpu, cache, speed, trace } = parse(text);
+/** `isa` is only for what was saved before there were machines. `problem` tells
+ * what could not be used. */
+export function readPreferences(text: string | null, isa: Isa): { machine: Machine; speed: Speed; trace: TraceLevel; problem: string | null } {
+  const { machine: document, speed, trace, ...old } = parse(text);
+  const watching = {
+    speed: speed === 'max' || (typeof speed === 'number' && speed > 0 && speed <= 1e9) ? speed : (2 as Speed),
+    trace: known(trace, TRACE_LEVELS, 'full'),
+  };
+  if (document !== undefined) {
+    try {
+      return { ...watching, machine: readDocument(document), problem: null };
+    } catch (error) {
+      const problem = `La máquina guardada no se puede usar y se ha puesto la inicial. ${(error as Error).message}.`;
+      return { ...watching, machine: { config: { ...INITIAL, isa }, identity: newIdentity() }, problem };
+    }
+  }
+  const { config, replaced } = fromOldSettings(isa, old);
+  const damaged = text !== null && replaced.length > 0;
   return {
-    ramSize: known(ramSize, RAM_SIZES, INITIAL.ramSize),
-    waitStates: Number.isInteger(waitStates) && (waitStates as number) >= 0 && (waitStates as number) <= 255 ? (waitStates as number) : 0,
-    cpu: known(cpu, CPU_MODELS, INITIAL.cpu),
-    cache: cache === true,
-    speed: speed === 'max' || (typeof speed === 'number' && speed > 0 && speed <= 1e9) ? speed : INITIAL.speed,
-    trace: known(trace, TRACE_LEVELS, INITIAL.trace),
+    ...watching,
+    machine: { config, identity: newIdentity() },
+    problem: damaged ? `Parte de la máquina guardada no era válida y tiene su valor inicial: ${replaced.join(', ')}.` : null,
   };
 }
+
+export const writePreferences = (machine: Machine, speed: Speed, trace: TraceLevel): string =>
+  JSON.stringify({ machine: toDocument(machine), speed, trace } satisfies Preferences);
 
 export function readLoose(text: string | null): Loose {
   const { exampleId, breakpointLines, own } = parse(text);

@@ -1,5 +1,6 @@
 import { useSyncExternalStore } from 'react';
 import type { ExecutionPoint, MachineConfig } from '../workers/protocol';
+import { TIMING_VERSION, toValues } from './machine';
 import type { Session, Storage } from './session';
 
 const KEY = 'asturia-silicon:point';
@@ -22,8 +23,8 @@ export interface RecoveryState {
 function identify(source: string, file: string | null, config: MachineConfig): string {
   let hash = 0x811c9dc5;
   for (let i = 0; i < source.length; i++) hash = Math.imul(hash ^ source.charCodeAt(i), 0x01000193) >>> 0;
-  const { isa, cpu, ramSize, waitStates, cache } = config;
-  return JSON.stringify([file, source.length, hash, isa, cpu, ramSize, waitStates, cache]);
+  // In another version, the same cycles would not be the same moment.
+  return JSON.stringify([file, source.length, hash, TIMING_VERSION, ...toValues(config)]);
 }
 
 function read(text: string | null): Saved | null {

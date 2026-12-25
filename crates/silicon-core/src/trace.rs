@@ -125,11 +125,16 @@ pub enum EventKind {
     /// A device register or a pixel was written.
     DeviceWritten { address: u32, value: u32 },
     /// A read was served by the cache.
-    CacheHit { address: u32 },
+    CacheHit { address: u32, set: u32, way: u32 },
     /// A read was not in the cache: its line has to be brought.
-    CacheMissed { address: u32 },
-    /// A whole line was stored in the cache.
-    LineFilled { address: u32 },
+    CacheMissed { address: u32, set: u32 },
+    /// A whole line was stored in the cache, perhaps instead of another one.
+    LineFilled {
+        address: u32,
+        set: u32,
+        way: u32,
+        evicted: Option<u32>,
+    },
     /// A device requested an interrupt.
     InterruptRequested { source: Source },
     /// The processor left the program at `pc` to handle an interrupt.
