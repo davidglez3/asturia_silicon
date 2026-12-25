@@ -15,6 +15,7 @@ export default defineConfig({
   use: {
     baseURL: `http://localhost:${PORT}`,
     channel: 'chrome',
+    screenshot: 'only-on-failure',
     locale: 'es-ES',
     launchOptions: software ? { args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader'] } : {},
   },

@@ -268,6 +268,8 @@ test('the light does not tremble while the machine runs', async ({ page }) => {
     images.push(await page.screenshot({ clip }));
     await page.waitForTimeout(90);
   }
+  for (const [i, body] of images.entries()) await test.info().attach(`light-${i}`, { body, contentType: 'image/png' });
+  await test.info().attach('page', { body: await page.screenshot(), contentType: 'image/png' });
   // One level is the rounding of the image that fades out.
   for (const image of images.slice(1)) expect((await compare(page, images[0]!, image)).largest).toBeLessThanOrEqual(1);
 });

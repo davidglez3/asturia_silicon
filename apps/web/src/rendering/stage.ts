@@ -45,6 +45,7 @@ const SLOW_MS = 45;
 const SOFTWARE = /swiftshader|llvmpipe|softpipe|basic render/i;
 const SOFTWARE_SAMPLES = 3;
 const SOFTWARE_PIXEL_RATIO = 0.5;
+const MAX_REST_MS = 250;
 /** When only the data changes, how much of the average is kept. */
 const HISTORY = 10;
 /** Images until the previous data has disappeared from the average. */
@@ -695,7 +696,8 @@ export class Stage {
       if (context.getSyncParameter(this.fence, context.SYNC_STATUS) !== context.SIGNALED && !context.isContextLost()) return true;
       context.deleteSync(this.fence);
       this.fence = null;
-      this.rest = now + (now - this.previous);
+      // Seen late if nothing was asked for meanwhile: that was not work.
+      this.rest = now + Math.min(now - this.previous, MAX_REST_MS);
     }
     return now < this.rest;
   }
