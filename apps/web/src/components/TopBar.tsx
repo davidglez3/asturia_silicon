@@ -25,6 +25,8 @@ const PANEL_NAMES: Record<Exclude<PanelId, 'program' | 'hardware'>, string> = {
   events: 'Eventos',
   devices: 'Periféricos',
   cache: 'Caché',
+  machines: 'Máquinas',
+  comparison: 'Comparación',
 };
 
 export function TopBar({ session, spaces, onMachine, onHelp }: Props) {

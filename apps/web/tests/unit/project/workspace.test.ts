@@ -448,7 +448,8 @@ describe('Workspace', () => {
 
   it('forgets the oldest steps when the copies are too big', async () => {
     await fresh();
-    const big = (name: string) => ({ name, machine: { config: INITIAL, identity: { id: name, name, description: '' } }, notes: [], directories: [], files: Array.from({ length: 5 }, (_, i) => ({ path: `${name}${i}.bin`, data: new Uint8Array(3.9 * 1024 * 1024) })) });
+    const machine = { config: INITIAL, identity: { id: 'm', name: 'm', description: '' } };
+    const big = (name: string) => ({ name, machine, machines: [machine], experiments: [], notes: [], directories: [], files: Array.from({ length: 5 }, (_, i) => ({ path: `${name}${i}.bin`, data: new Uint8Array(3.9 * 1024 * 1024) })) });
     for (const name of ['a', 'b', 'c', 'd', 'e', 'f']) await workspace.adopt(big(name));
     expect(state().name).toBe('f');
     expect(session.getState().notice).toMatch(/más antiguos/);

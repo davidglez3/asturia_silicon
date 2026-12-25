@@ -1,0 +1,16 @@
+crear+cargar+liberar, RAM 4096 0.010 ms
+crear+cargar+liberar, RAM 65536 0.007 ms
+crear+cargar+liberar, RAM 1048576 0.041 ms
+memoria WASM 2.3125 MiB
+multiciclo traza 0 cap 0 14.3 M ciclos/s  
+multiciclo traza 0 cap 256 13.8 M ciclos/s  
+multiciclo traza 1 cap 256 12.8 M ciclos/s  
+multiciclo traza 2 cap 256 11.5 M ciclos/s state 1.3µs events 9.9µs counts 0.8µs memory 0.9µs pipeline 0.3µs caches 2.0µs devices 0.4µs screen 0.8µs console 0.3µs structuredClone 12µs
+pipeline traza 0 cap 0 4.8 M ciclos/s  
+pipeline traza 0 cap 256 4.8 M ciclos/s  
+pipeline traza 1 cap 256 4.4 M ciclos/s  
+pipeline traza 2 cap 256 4.1 M ciclos/s state 0.9µs events 9.3µs counts 0.6µs memory 0.6µs pipeline 3.0µs caches 1.6µs devices 0.3µs screen 0.6µs console 0.2µs structuredClone 11µs
+pipeline 1024/4/8 traza 0 cap 0 4.3 M ciclos/s  
+pipeline 1024/4/8 traza 0 cap 256 4.3 M ciclos/s  
+pipeline 1024/4/8 traza 1 cap 256 3.9 M ciclos/s  
+pipeline 1024/4/8 traza 2 cap 256 3.6 M ciclos/s state 0.9µs events 9.1µs counts 0.6µs memory 0.5µs pipeline 2.9µs caches 17.2µs devices 0.3µs screen 0.6µs console 0.2µs structuredClone 13µs

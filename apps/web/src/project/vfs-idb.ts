@@ -2,7 +2,7 @@ import { BaseVfs, type Node, type Tx } from './vfs';
 
 const STORE = 'nodes';
 
-const done = <T>(request: IDBRequest<T>): Promise<T> =>
+export const done = <T>(request: IDBRequest<T>): Promise<T> =>
   new Promise((resolve, reject) => {
     request.onsuccess = () => resolve(request.result);
     request.onerror = () => reject(request.error);

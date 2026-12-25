@@ -183,3 +183,23 @@ La propuesta original queda **sustituida** por esta:
 - **Alternativas:** esquema JSON validado en la web, que separa los límites del motor que los cumple; un documento genérico de componentes y conexiones, que permitiría describir máquinas que el motor no sabe ejecutar.
 - **Decisión propuesta:** catálogo y validador únicos en el motor; documento versionado y cerrado; la web muestra la configuración aplicada que devuelve el motor.
 - **Consecuencias:** cada capacidad nueva empieza por el motor. Conexiones y placa libres quedan fuera hasta que el motor las modele. El protocolo pasa a la versión 7 y el proyecto, a la 2.
+
+## ADR-024 — Laboratorio de máquinas
+
+**Propuesta, 2026-12-25. Pendiente del usuario.** Diseño: [[LABORATORIO_MAQUINAS]].
+
+**Autorizada por el usuario el 2026-12-25** como base de L1a y, el mismo día, de las fases siguientes. Al implementar L1a, la biblioteca se guarda en un único documento en vez de tres almacenes: [[LABORATORIO_MAQUINAS]], sección 10.
+
+- **Contexto:** el proyecto guarda una sola máquina, y comparar dos obliga a ejecutarlas a mano y apuntar las cifras.
+- **Alternativas:** usar el worker de la sesión, que reiniciaría el programa abierto; un worker por máquina, que añade memoria y ruido sin necesidad con dos; subir de versión la base de datos actual, que impediría volver a una versión anterior de la aplicación.
+- **Decisión propuesta:** biblioteca de máquinas y experimentos en una base de datos aparte; un worker propio que ejecuta las máquinas de una en una con el mismo motor; proyecto en versión 3, que lee las anteriores y se exporta en la 2 cuando basta.
+- **Consecuencias:** el primer incremento no cambia el motor. Las métricas que este no cuenta quedan fuera, sin estimarlas. La primera divergencia espera a un cambio del motor.
+
+## ADR-025 — Historial de archivos en el navegador
+
+**Propuesta, 2026-12-25. Implementada. Apta en la segunda auditoría; pendiente del usuario.** El usuario la fijó como requisito prioritario.
+
+- **Contexto:** deshacer desaparecía al recargar y un archivo borrado no se podía recuperar.
+- **Alternativas:** guardar el historial en la base de los archivos, que obliga a subir su versión e impide volver a una aplicación anterior; usar Git en el navegador, una dependencia grande para lo que se necesita.
+- **Decisión propuesta:** una base aparte, con un índice y cada contenido una sola vez, identificado por su SHA-256. Lo que se va a perder se guarda antes de cambiar los archivos.
+- **Consecuencias:** cada borrado o sustitución espera a una escritura más. Límites: 500 entradas, 64 MiB y 7 copias diarias. Si falta espacio, el historial cede el suyo a los archivos, incluso lo que acaba de guardar: entonces se puede deshacer hasta recargar, pero no después. Borrar los datos del navegador borra también el historial.

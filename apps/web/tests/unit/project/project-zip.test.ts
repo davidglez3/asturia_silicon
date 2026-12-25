@@ -121,7 +121,7 @@ describe('.astur-silicon', () => {
   });
 
   it('rejects unknown versions, foreign and broken manifests', async () => {
-    await rejects(zip({ 'manifest.json': manifest({ version: 3 }) }), /versión 3 .* más nueva/);
+    await rejects(zip({ 'manifest.json': manifest({ version: 4 }) }), /versión 4 .* más nueva/);
     await rejects(zip({ 'manifest.json': manifest({ version: '1' }) }), /desconocida/);
     await rejects(zip({ 'manifest.json': manifest({ format: 'otro' }) }), /No es un proyecto/);
     await rejects(zip({ 'manifest.json': strToU8('{') }), /JSON/);

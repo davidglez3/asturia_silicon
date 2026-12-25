@@ -101,6 +101,26 @@
 ### Segunda auditoría de la caché
 - `e5b3ccd` publicado y comprobado en la web. El intento anterior, `10d85fa`, no se publicó: una fila del diálogo no cabía con las letras de Linux.
 - Segunda auditoría de la caché: motor sin fallos; en la web, tres pérdidas de trabajo graves, anteriores a este cambio, y nueve hallazgos medios. Corregidos con pruebas: [[CONFIGURADOR_HARDWARE]], sección 15.
+- `6030295` no llegó a publicarse: una prueba de accesibilidad medía un aviso a medio aparecer. Corregida la prueba, `4d31522` se publicó el 2026-12-25 y se comprobó en la web que sustituir ya no vacía el editor. Versión anterior, para volver atrás: `e5b3ccd`.
+
+### Biblioteca de máquinas (L1a)
+- [[LABORATORIO_MAQUINAS]], sección 10. Segunda auditoría: apta, con cinco defectos leves corregidos después.
+
+### Historial de archivos (T0)
+- ADR-025: versiones, borrados, copias diarias, y deshacer y rehacer tras recargar.
+- **Primera auditoría: rechazado**, sin pérdidas de archivos en 126 cierres y fallos provocados ni en 305 secuencias aleatorias. Corregido. **Segunda revisión: apto.**
+  - Renombrar un archivo podía dejar sin restaurar las copias diarias.
+  - Con el navegador lleno, el historial hacía fallar cambios que sin él cabían. Ahora cede todo su espacio.
+  - Comparar 200.000 líneas distintas dejaba la página en blanco.
+  - Abrir la página con cuatro importaciones de 20 MiB deshacibles tardaba 4,6 s; ahora, 1,2.
+  - Leves: avisos repetidos, índice dañado, versión tras una sustitución, recuperar con el sitio ocupado e importación cortada.
+- La prueba en el navegador encontró que recargar justo después de borrar perdía el paso de deshacer. Corregido: el paso se guarda antes de borrar.
+
+### Comparación de máquinas (L1b)
+- [[LABORATORIO_MAQUINAS]], sección 11.
+- **Primera auditoría: rechazada.** Las cifras coinciden con las de la sesión en 320 ejecuciones al azar, pero los experimentos podían impedir exportar el proyecto. **Segunda: apta.** Dos defectos medios corregidos después; una tercera revisión la dio por apta para publicar y pidió otros dos arreglos pequeños, ya hechos.
+- La captura descubrió que la segunda máquina quedaba fuera de la vista, y una prueba nueva, que un proyecto de 1.000 archivos con experimentos no se podía exportar. Corregidos.
+- Una prueba del historial fallaba a veces: el botón «Deshacer» ensanchaba la página en el móvil. Corregido.
 
 ## Pendiente del usuario
 1. ~~Importar el repositorio en Vercel.~~ Sustituido por GitHub Pages: [[INFRAESTRUCTURA]].

@@ -8,12 +8,16 @@ import { HelpDialog } from '../components/HelpDialog';
 import { Hierarchy } from '../components/Hierarchy';
 import { Inspector } from '../components/Inspector';
 import { MachineDialog } from '../components/MachineDialog';
+import { ComparisonPanel } from '../components/ComparisonPanel';
+import { MachinesPanel } from '../components/MachinesPanel';
 import { MemoryPanel } from '../components/MemoryPanel';
 import { ProgramPanel } from '../components/ProgramPanel';
 import { sizesOf, Splitter } from '../components/Splitter';
 import { RegistersPanel } from '../components/RegistersPanel';
 import { TopBar } from '../components/TopBar';
 import { Viewport } from '../components/Viewport';
+import type { Experiments } from '../experiments/experiments';
+import type { Library } from '../project/library';
 import type { Workspace } from '../project/workspace';
 import { useRecovery, type Recovery } from '../simulator/recovery';
 import { hasCache } from '../simulator/machine';
@@ -91,11 +95,13 @@ function LastTime({ recovery }: { recovery: Recovery }) {
 interface Props {
   session: Session;
   workspace: Workspace;
+  library: Library;
+  experiments: Experiments;
   spaces: Spaces;
   recovery: Recovery;
 }
 
-export function App({ session, workspace, spaces, recovery }: Props) {
+export function App({ session, workspace, library, experiments, spaces, recovery }: Props) {
   const active = useSpaces(spaces, (state) => state.active);
   const { scale, panels, sizes } = useSpaces(spaces, (state) => state.spaces[state.active]);
   const moved = useSpaces(spaces, (state) => state.moved);
@@ -111,7 +117,17 @@ export function App({ session, workspace, spaces, recovery }: Props) {
   const notice = useSession(session, (state) => state.notice);
   const cache = useSession(session, (state) => hasCache(state.config));
   const has = (panel: PanelId) => panels.includes(panel);
-  const data = has('registers') || has('memory') || has('events') || has('devices') || (has('cache') && cache);
+  const showLibrary = () => {
+    setMachine(false);
+    spaces.show('machines', true);
+    // Once the dialog is closed, which gives the focus back to its button.
+    setTimeout(() => {
+      const title = document.getElementById('maquinas');
+      title?.scrollIntoView({ block: 'nearest' });
+      title?.focus();
+    });
+  };
+  const data = has('registers') || has('memory') || has('events') || has('devices') || has('machines') || has('comparison') || (has('cache') && cache);
 
   return (
     <div className="app">
@@ -186,6 +202,8 @@ export function App({ session, workspace, spaces, recovery }: Props) {
                   {has('events') && <EventsPanel session={session} />}
                   {has('devices') && <DevicesPanel session={session} />}
                   {has('cache') && cache && <CachePanel session={session} />}
+                  {has('machines') && <MachinesPanel library={library} onEdit={() => setMachine(true)} />}
+                  {has('comparison') && <ComparisonPanel session={session} experiments={experiments} library={library} workspace={workspace} />}
                 </div>
               ) : (
                 !has('scene') && <p className="panel dim">No hay paneles a la vista. Elige alguno en «Paneles».</p>
@@ -201,7 +219,7 @@ export function App({ session, workspace, spaces, recovery }: Props) {
           </main>
         )}
       </div>
-      <MachineDialog session={session} open={machine} onClose={() => setMachine(false)} />
+      <MachineDialog session={session} open={machine} onClose={() => setMachine(false)} onLibrary={showLibrary} />
       <HelpDialog open={help} onClose={() => setHelp(false)} />
     </div>
   );

@@ -63,12 +63,36 @@ describe('MachineDialog', () => {
       this.open = true;
     };
     const { session } = fake({ config: INITIAL, identity: newIdentity() }, { checkMachine: async () => [bad] });
-    render(<MachineDialog session={session} open onClose={() => {}} />);
+    render(<MachineDialog session={session} open onLibrary={() => undefined} onClose={() => {}} />);
     const field = screen.getByLabelText('Espera de la RAM');
     await act(async () => fireEvent.change(field, { target: { value: '300' } }));
     expect((await screen.findByRole('alert')).textContent).toContain('No cabe');
     await act(async () => fireEvent.change(field, { target: { value: '' } }));
     expect(screen.queryByText(/No cabe/)).toBeNull();
+  });
+
+  it('never writes over another machine that was put in use meanwhile', async () => {
+    const [setConfig, setIdentity, onClose] = [vi.fn(async () => true), vi.fn(), vi.fn()];
+    const a = { ...newIdentity('A'), description: 'La primera' };
+    const { session, set } = fake({ config: INITIAL, identity: a }, { checkMachine: async () => [], setConfig, setIdentity });
+    render(<MachineDialog session={session} open onLibrary={() => undefined} onClose={onClose} />);
+    await act(async () => fireEvent.change(screen.getByLabelText('Espera de la RAM'), { target: { value: '3' } }));
+    const apply = () => act(async () => fireEvent.submit(screen.getByText('Aplicar').closest('form')!));
+    set({ identity: newIdentity('B'), config: { ...INITIAL, waitStates: 1 } });
+    await apply();
+    expect(screen.getByRole('alert').textContent).toContain('La máquina en uso, «B», ya no es la que se abrió aquí');
+    expect([setConfig, setIdentity, onClose].map((method) => method.mock.calls.length)).toEqual([0, 0, 0]);
+    // The same identifier is not enough: an import may bring another version.
+    set({ identity: a });
+    await apply();
+    expect(setConfig).not.toHaveBeenCalled();
+    // With its own in use again, the values go with their name, at once.
+    set({ config: { ...INITIAL, isa: 'rv32i' } });
+    await apply();
+    const { isa: _, ...values } = INITIAL;
+    expect(setConfig).toHaveBeenCalledWith({ ...values, waitStates: 3 }, a);
+    expect(setIdentity).not.toHaveBeenCalled();
+    expect(onClose).toHaveBeenCalledOnce();
   });
 
   it('checks the draft again before applying it', async () => {
@@ -81,7 +105,7 @@ describe('MachineDialog', () => {
     };
     const { session } = fake({ config: INITIAL, identity: newIdentity() }, { checkMachine, setConfig, setIdentity: vi.fn() });
     const onClose = vi.fn();
-    render(<MachineDialog session={session} open onClose={onClose} />);
+    render(<MachineDialog session={session} open onLibrary={() => undefined} onClose={onClose} />);
     await act(async () => fireEvent.change(screen.getByLabelText('Espera de la RAM'), { target: { value: '4' } }));
     // What is on the screen said that it was possible.
     answer = [bad];

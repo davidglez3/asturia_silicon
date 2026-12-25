@@ -1,10 +1,15 @@
 import { useSyncExternalStore } from 'react';
 import type { Machine } from '../simulator/machine';
+import type { Experiment } from '../experiments/experiment';
+import type { Experiments } from '../experiments/experiments';
+import type { Before, FileRef, History, HistoryEntry } from './history';
 import type { Session, Storage } from '../simulator/session';
 import type { Diagnostic, Isa } from '../workers/protocol';
 import type { ImportedProject } from './import';
+import type { Library } from './library';
 import { cleanName, keyOf, MAX_SEGMENT, parentOf, pathError } from './paths';
 import { exportProject, LIMITS } from './project-zip';
+import { withRoom } from './vfs-room';
 import { isWithin, VfsError, type Entry, type ProjectContents, type VirtualFileSystem } from './vfs';
 
 export interface Match {
@@ -22,6 +27,8 @@ export interface WorkspaceState {
   /** `readonly`: another window is using the project. */
   phase: 'loading' | 'ready' | 'readonly' | 'unavailable';
   name: string;
+  /** Identifies the project, to know which experiments are its own. */
+  project: string;
   entries: Entry[];
   /** Open files. The loose program is always open and is not one of them. */
   tabs: string[];
@@ -43,10 +50,20 @@ export interface WorkspaceState {
 
 interface Saved {
   name: string;
+  project: string;
   tabs: string[];
   active: string | null;
   imported: boolean;
   breakpoints: Record<string, number[]>;
+}
+
+interface Change {
+  /** List in which the way back is kept. */
+  to?: 'new' | 'undos' | 'redos';
+  done?: Before;
+  /** What is going to be deleted. */
+  removed?: string;
+  machines?: Pick<Before, 'machine' | 'machines'>;
 }
 
 const KEY = 'asturia-silicon:workspace';
@@ -55,6 +72,11 @@ const SAVE_MS = 400;
 const MAX_TEXT = 1024 * 1024;
 const MAX_MATCHES = 500;
 const MAX_UNDO = 100;
+/** A file being written keeps what it was this often. */
+const VERSION_MS = 5 * 60 * 1000;
+const COPY_MS = 24 * 60 * 60 * 1000;
+/** After a copy that failed. */
+const RETRY_MS = 60 * 60 * 1000;
 /** Of all the copies together, except the last one. */
 const MAX_UNDO_BYTES = 64 * 1024 * 1024;
 
@@ -77,11 +99,12 @@ function decode(data: Uint8Array): string | null {
 }
 
 function readSaved(text: string | null): Saved {
-  const empty: Saved = { name: 'Mi proyecto', tabs: [], active: null, imported: false, breakpoints: {} };
+  const empty: Saved = { name: 'Mi proyecto', project: '', tabs: [], active: null, imported: false, breakpoints: {} };
   try {
     const value = JSON.parse(text ?? '') as Partial<Saved>;
     return {
       name: typeof value.name === 'string' && value.name ? value.name.slice(0, MAX_SEGMENT) : empty.name,
+      project: typeof value.project === 'string' && value.project ? value.project : empty.project,
       tabs: Array.isArray(value.tabs) ? value.tabs.filter((path) => typeof path === 'string') : [],
       active: typeof value.active === 'string' ? value.active : null,
       imported: value.imported === true,
@@ -92,22 +115,6 @@ function readSaved(text: string | null): Saved {
   } catch {
     return empty;
   }
-}
-
-/** The project before an action, and the paths that the action changed. */
-interface Before {
-  /** Of the action, for the user. */
-  title: string;
-  /** Only the touched paths. */
-  contents: ProjectContents;
-  name: string;
-  imported: boolean;
-  breakpoints: Record<string, number[]>;
-  touched: Set<string>;
-  /** The touched files as the action left them. */
-  left: Map<string, string>;
-  /** Only if the action changed it. */
-  machine?: Machine;
 }
 
 const sameBytes = (a: Uint8Array, b: Uint8Array) => a.length === b.length && a.every((byte, index) => byte === b[index]);
@@ -151,7 +158,7 @@ function marked(path: string, mark: string, isFolder: boolean): string {
 /** `now` with the touched paths as they were. Nothing written later is lost: a
  * file with later changes stays with another name, and what comes back takes
  * another one if its place is taken. */
-function revert(now: ProjectContents, { contents, touched, left }: Before): ProjectContents & { renamed: string[] } {
+function revert(now: ProjectContents, { contents, touched, left }: Pick<Before, 'contents' | 'touched' | 'left'>): ProjectContents & { renamed: string[] } {
   const files = now.files.filter(({ path }) => !touched.has(path));
   const directories = new Set(now.directories.filter((path) => !touched.has(path)));
   const old = new Map(contents.files.map(({ path, data }) => [path, data]));
@@ -218,16 +225,25 @@ export class Workspace {
   private changes = 0;
   /** While a program is being changed, the session does not describe the file. */
   private opening = false;
+  /** When each file being written was last kept. */
+  private readonly kept = new Map<string, number>();
+  private askedToPersist = false;
+  /** Once is enough: it would come back with each thing written. */
+  private saidHistory = false;
+  private copyTried = -Infinity;
 
   constructor(
     private readonly session: Session,
     private readonly open: () => Promise<{ fs: VirtualFileSystem; writable: boolean }>,
     private readonly storage: Storage | null = null,
+    private readonly library: Library | null = null,
+    readonly history: History | null = null,
+    readonly experiments: Experiments | null = null,
   ) {
-    const { breakpoints, tabs, active, name, imported } = readSaved(this.stored());
+    const { breakpoints, tabs, active, name, project, imported } = readSaved(this.stored());
     this.breakpoints = breakpoints;
     this.state = {
-      phase: 'loading', name, entries: [], tabs, active, unsaved: [], revision: 0, imported, error: null, undoable: null, redoable: null,
+      phase: 'loading', name, project, entries: [], tabs, active, unsaved: [], revision: 0, imported, error: null, undoable: null, redoable: null,
     };
   }
 
@@ -242,15 +258,116 @@ export class Workspace {
     const { active, tabs } = this.state;
     try {
       const { fs, writable } = await this.open();
-      this.fs = fs;
+      const { history } = this;
+      this.fs = history ? withRoom(fs, () => history.makeRoom()) : fs;
+      if (!writable) this.session.leaveMachineToOthers();
+      await this.library?.start(writable);
+      // Before anything can change: what is done from now on goes after it.
+      if (writable) await this.startHistory();
+      await this.experiments?.start(writable);
       const entries = await fs.list();
       const exists = (path: string) => entries.some((entry) => entry.type === 'file' && entry.path === path);
-      this.set({ entries, tabs: tabs.filter(exists), active: null, phase: writable ? 'ready' : 'readonly' });
+      const project = this.state.project || this.experiments?.project || 'default';
+      this.set({ entries, project, tabs: tabs.filter(exists), active: null, phase: writable ? 'ready' : 'readonly' });
       this.session.subscribe(() => this.follow());
+      this.remember();
       if (active !== null && exists(active)) await this.activate(active);
+      if (writable) await this.exclusive(() => this.copyIfDue()).catch((error: unknown) => this.sayHistory(error));
     } catch (error) {
+      if (this.library?.getState().phase === 'loading') this.library.fail('No se puede usar la biblioteca de máquinas, porque el proyecto no se puede abrir. La máquina en uso sí funciona.');
+      if (this.experiments?.getState().phase === 'loading') this.experiments.fail('No se pueden usar los experimentos, porque el proyecto no se puede abrir.');
       this.set({ phase: 'unavailable', tabs: [], active: null, error: `No se pueden guardar archivos en este navegador: ${message(error)}` });
     }
+  }
+
+  /** The files work without it. */
+  private async startHistory(): Promise<void> {
+    if (!this.history) return;
+    try {
+      const { undos, redos } = await this.history.start();
+      this.undos = undos;
+      this.redos = redos;
+      this.showUndo();
+    } catch (error) {
+      this.sayHistory(error);
+    }
+  }
+
+  private sayHistory(error: unknown): void {
+    if (this.saidHistory) return;
+    this.saidHistory = true;
+    this.session.addNotice(`No se puede guardar el historial de los archivos: ${message(error)}. Los archivos sí se guardan, pero no podrás recuperar versiones anteriores después de recargar.`);
+  }
+
+  /** The whole project, once a day. */
+  private async copyIfDue(): Promise<void> {
+    if (!this.history?.isReady || this.state.entries.length === 0) return;
+    const last = this.history.getState().entries.find(({ kind }) => kind === 'copy');
+    if (last && Math.abs(Date.now() - last.date) < COPY_MS) return;
+    // Reading everything again each time would not help.
+    if (Math.abs(Date.now() - this.copyTried) < RETRY_MS) return;
+    this.copyTried = Date.now();
+    await this.history.add('copy', this.state.name, await this.required().contents());
+  }
+
+  /** What a file was, before writing in it. */
+  private async keepVersion(path: string, data: Uint8Array): Promise<void> {
+    if (!this.history?.isReady || Math.abs(Date.now() - (this.kept.get(path) ?? 0)) < VERSION_MS) return;
+    const old = await this.required().read(path).catch(() => null);
+    if (old && sameBytes(old, data)) return;
+    // Also if it fails: it is not tried again with each letter.
+    this.kept.set(path, Date.now());
+    if (old && old.length > 0) await this.history.add('edit', 'la edición', { directories: [], files: [{ path, data: old }] });
+  }
+
+  private async write(path: string, data: Uint8Array): Promise<void> {
+    await this.keepVersion(path, data).catch((error: unknown) => this.sayHistory(error));
+    await this.required().write(path, data);
+  }
+
+  /** Text of a version, or null if it is not text. */
+  async readVersion(file: FileRef): Promise<string | null> {
+    return decode(await this.history!.read(file));
+  }
+
+  /** Text of a file as it is now, or null if there is none. */
+  async currentText(path: string): Promise<string | null> {
+    return this.texts.get(path) ?? this.required().read(path).then(decode, () => null);
+  }
+
+  /** Brings back a version, with another name if a folder or another file has
+   * its place. What there is now can be recovered too. */
+  recoverFile(file: FileRef): Promise<boolean> {
+    return this.replacing(`la recuperación de ${file.path}`, async (log) => {
+      const data = await this.history!.read(file);
+      const contents = await this.required().contents();
+      const directories: string[] = [];
+      for (let parent = parentOf(file.path); parent; parent = parentOf(parent)) directories.push(parent);
+      const now = contents.files.find(({ path }) => path === file.path);
+      const { renamed, ...result } = revert(contents, {
+        contents: { directories, files: [{ path: file.path, data }] },
+        touched: new Set(now && [now.path]),
+        left: new Map(now && [[now.path, fingerprint(now.data)]]),
+      });
+      await this.replaceAll(result, log);
+      this.sayRenamed(renamed);
+    }).then((done) => done !== null);
+  }
+
+  /** The whole project as it was in a copy. */
+  restoreCopy({ title, files, directories }: HistoryEntry): Promise<boolean> {
+    return this.replacing(`la restauración de una copia de «${title}»`, async (log) => {
+      const contents: ProjectContents = { directories, files: [] };
+      for (const file of files) contents.files.push({ path: file.path, data: await this.history!.read(file) });
+      await this.replaceAll(contents, log);
+    }).then((done) => done !== null);
+  }
+
+  private async replaceAll(contents: ProjectContents, log: (after: ProjectContents) => Promise<void>): Promise<void> {
+    const total = contents.files.reduce((sum, { data }) => sum + data.length, 0);
+    if (total > LIMITS.total || contents.files.length + contents.directories.length > LIMITS.entries) throw new Error('El proyecto sería demasiado grande');
+    await log(contents);
+    await this.required().replaceAll(contents);
   }
 
   /** Text of an open file. */
@@ -351,7 +468,7 @@ export class Workspace {
           if (data.length > MAX_TEXT) throw new Error(`${path} supera 1 MiB`);
           this.checkSpace(data.length, 0, path);
           if (this.fresh.has(path)) path = await this.storeFresh(path, data);
-          else await this.required().write(path, data);
+          else await this.write(path, data);
         } catch (error) {
           // The others can still be saved.
           problems.add(message(error));
@@ -361,6 +478,7 @@ export class Workspace {
         if (this.texts.get(path) === text) this.set({ unsaved: this.state.unsaved.filter((item) => item !== path) });
       }
       await this.refresh();
+      await this.copyIfDue().catch((error: unknown) => this.sayHistory(error));
       if (problems.size > 0) throw new Error([...problems].join('. '));
     });
   }
@@ -397,6 +515,9 @@ export class Workspace {
       this.checkSpace(encode(text).length, 1);
       if (this.state.entries.some((entry) => keyOf(entry.path) === keyOf(path))) throw new Error(`Ya existe: ${path}`);
       await this.required().create(path, encode(text));
+      // Otherwise, the browser may delete everything when it runs out of room.
+      if (!this.askedToPersist && typeof navigator !== 'undefined') void navigator.storage?.persist?.().catch(() => undefined);
+      this.askedToPersist = true;
       await this.refresh();
       await this.activate(path);
     });
@@ -419,6 +540,8 @@ export class Workspace {
       this.texts.clear();
       for (const [path, text] of renamed) this.texts.set(path, text);
       this.breakpoints = Object.fromEntries(Object.entries(this.breakpoints).map(([path, lines]) => [moved(path), lines]));
+      for (const path of this.kept.keys()) if (isWithin(path, from)) this.kept.delete(path);
+      if (this.history?.isReady) await this.history.rename(from, to).catch((error: unknown) => this.sayHistory(error));
       const { active, tabs } = this.state;
       const { file } = this.session.getState();
       const next = active === null ? null : moved(active);
@@ -433,9 +556,11 @@ export class Workspace {
   }
 
   remove(path: string): Promise<boolean> {
-    return this.replacing(`el borrado de ${path}`, async () => {
+    return this.replacing(`el borrado de ${path}`, async (log) => {
+      const { files } = await this.required().contents();
+      await log({ directories: [], files: files.filter((file) => !isWithin(file.path, path)) });
       await this.required().remove(path);
-    }, 'new', undefined, path).then((done) => {
+    }, { removed: path }).then((done) => {
       // There may be room now for what could not be stored.
       if (done && this.state.unsaved.length > 0) this.saveSoon();
       return done !== null;
@@ -462,7 +587,7 @@ export class Workspace {
   async replaceEverywhere(query: string, replacement: string, matchCase: boolean): Promise<number> {
     let changed = 0;
     if (query === '') return changed;
-    await this.replacing('la sustitución en todo el proyecto', async () => {
+    await this.replacing('la sustitución en todo el proyecto', async (log) => {
       const pattern = literal(query, matchCase);
       const contents = await this.required().contents();
       const sizes = new Map(contents.files.map(({ path, data }) => [path, data]));
@@ -479,6 +604,7 @@ export class Workspace {
         changed = 0;
         throw new Error('El proyecto sería demasiado grande');
       }
+      await log(contents);
       await this.required().replaceAll(contents);
     });
     return changed;
@@ -499,11 +625,12 @@ export class Workspace {
 
   async exportArchive(): Promise<Uint8Array | null> {
     let archive: Uint8Array | null = null;
+    /** What the file does not have. */
+    const missing: string[] = [];
     await this.save();
     // Not what is written from now on, which will be stored.
     const failed = this.state.error === null ? [] : this.state.unsaved;
     await this.attempt(async () => {
-      const { config, identity } = this.session.getState();
       const contents = await this.required().contents();
       // The copy has everything, also what the browser could not store.
       for (const path of this.state.unsaved) {
@@ -520,9 +647,25 @@ export class Workspace {
         for (let n = 2; taken.has(keyOf(name)); n++) name = marked(path, ` ${n}`, false);
         contents.files.push({ path: name, data });
       }
-      archive = await exportProject(contents, this.state.name, { config, identity });
+      // Both at once: they can change while the files are being read.
+      const { machine, machines } = this.machinesNow();
+      const active = machines.find(({ identity }) => identity.id === machine.identity.id) ?? machines[0]!;
+      const { name, project } = this.state;
+      const experiments = this.experiments?.of(project) ?? [];
+      const pack = (list: Experiment[]) => exportProject(contents, name, active, machines, list);
+      try {
+        archive = await pack(experiments);
+      } catch (error) {
+        // The files matter more. If they are the problem, it is said now.
+        if (experiments.length === 0) throw error;
+        archive = await pack([]);
+        missing.push(`no lleva los experimentos (${message(error)}): puedes descargarlos en «Comparación»`);
+      }
     });
-    if (archive && failed.length > 0) this.set({ error: `El archivo exportado está completo, pero el navegador no ha podido guardar ${failed.join(', ')}` });
+    if (this.library?.getState().phase === 'unavailable') missing.push('solo lleva la máquina en uso: la biblioteca de máquinas no se puede leer');
+    if (this.experiments?.getState().phase === 'unavailable') missing.push('no lleva los experimentos, porque no se pueden leer');
+    if (failed.length > 0) missing.push(`${missing.length > 0 ? 'lleva todos los archivos' : 'está completo'}, pero el navegador no ha podido guardar ${failed.join(', ')}`);
+    if (archive && missing.length > 0) this.set({ error: `El archivo exportado ${missing.join('. Además, ')}` });
     return archive;
   }
 
@@ -531,13 +674,15 @@ export class Workspace {
     return this.serial(() => this.replaceWith(project));
   }
 
-  private async replaceWith({ name, machine, notes, directories, files }: ImportedProject): Promise<boolean> {
+  private async replaceWith({ name, machine, machines, experiments, notes, directories, files }: ImportedProject): Promise<boolean> {
     // Before touching anything: a project with a machine that is not possible
     // must not take the place of this one.
     let error: string | undefined;
     try {
-      const problem = (await this.session.checkMachine(machine.config, 0)).find(({ severity }) => severity === 'error');
-      if (problem) error = `su máquina no es posible. ${problem.message}`;
+      for (const { config, identity } of machines) {
+        const problem = (await this.session.checkMachine(config, 0)).find(({ severity }) => severity === 'error');
+        if (problem) error ??= machines.length === 1 ? `su máquina no es posible. ${problem.message}` : `su máquina «${identity.name}» no es posible. ${problem.message}`;
+      }
     } catch (failure) {
       error = `no se ha podido comprobar su máquina. ${message(failure)}`;
     }
@@ -545,17 +690,19 @@ export class Workspace {
       this.set({ error: `El proyecto no se ha importado, porque ${error}` });
       return false;
     }
-    const { config, identity } = this.session.getState();
-    const before = await this.replacing(`la importación que sustituyó a «${this.state.name}»`, async () => {
+    const old = this.machinesNow();
+    const before = await this.replacing(`la importación que sustituyó a «${this.state.name}»`, async (log) => {
       await this.session.pause();
+      await log({ directories, files });
       await this.required().replaceAll({ directories, files });
-      this.set({ name: name || 'Proyecto importado', imported: true, tabs: [], active: null });
+      this.set({ name: name || 'Proyecto importado', project: crypto.randomUUID(), imported: true, tabs: [], active: null });
       this.breakpoints = {};
-    });
+    }, { machines: old });
     if (!before) return false;
-    before.machine = { config, identity };
     await this.session.closeDocument();
-    await this.session.setMachine(machine);
+    await this.setMachines(machine, machines);
+    this.experiments?.adopt(this.state.project, experiments);
+    await this.keepSteps();
     if (notes.length > 0) this.session.addNotice(notes.join(' '));
     const program = files.find(({ path }) => isaOf(path) === machine.config.isa) ?? files[0];
     if (program) await this.activate(program.path);
@@ -573,6 +720,10 @@ export class Workspace {
     return this.serial(() => this.goTo('redos', 'undos'));
   }
 
+  private sayRenamed(renamed: string[]): void {
+    if (renamed.length > 0) this.session.addNotice(`Para no perder nada, hay archivos con otro nombre: ${renamed.slice(0, 3).join(', ')}${renamed.length > 3 ? '…' : ''}.`);
+  }
+
   private serial<T>(action: () => Promise<T>): Promise<T> {
     const next = this.big.then(() => this.session.together(action));
     this.big = next.catch(() => undefined);
@@ -582,19 +733,32 @@ export class Workspace {
   private async goTo(from: 'undos' | 'redos', to: 'undos' | 'redos'): Promise<void> {
     const before = this[from].at(-1);
     if (!before) return;
-    const { config, identity } = this.session.getState();
-    const now = await this.replacing(before.title, async () => {
+    const old = this.machinesNow();
+    const now = await this.replacing(before.title, async (log) => {
       const { renamed, ...contents } = revert(await this.required().contents(), before);
+      await log(contents);
       await this.required().replaceAll(contents);
-      if (renamed.length > 0) this.session.addNotice(`Para no perder nada, hay archivos con otro nombre: ${renamed.slice(0, 3).join(', ')}${renamed.length > 3 ? '…' : ''}.`);
-      const { name, imported, breakpoints, touched } = before;
+      this.sayRenamed(renamed);
+      // Those stored before projects had an identifier have none.
+      const { name, project = 'default', imported, breakpoints, touched } = before;
       const lines = (from: Record<string, number[]>, old: boolean) => Object.entries(from).filter(([path]) => touched.has(path) === old);
       this.breakpoints = Object.fromEntries([...lines(this.breakpoints, false), ...lines(breakpoints, true)]);
-      this.set({ name, imported });
-    }, to, before);
+      this.set({ name, project, imported });
+    }, { to, done: before, ...(before.machine && { machines: old }) });
     if (!now || !before.machine) return;
-    now.machine = { config, identity };
-    await this.session.setMachine(before.machine);
+    await this.setMachines(before.machine, before.machines ?? [before.machine]);
+    await this.keepSteps();
+  }
+
+  private machinesNow(): Required<Pick<Before, 'machine' | 'machines'>> {
+    const { config, identity } = this.session.getState();
+    const machine = { config, identity };
+    return { machine, machines: this.library?.exported() ?? [machine] };
+  }
+
+  private async setMachines(machine: Machine, machines: Machine[]): Promise<void> {
+    const apply = () => this.session.setMachine(machine);
+    await (this.library ? this.library.replace(machines, apply) : apply());
   }
 
   setName(name: string): void {
@@ -607,8 +771,9 @@ export class Workspace {
   }
 
   /** Keeps a copy of what changes, does it and shows the result. Returns the
-   * copy, or null if nothing has been done. `done` leaves the other list. */
-  private async replacing(title: string, action: () => Promise<void>, to: 'new' | 'undos' | 'redos' = 'new', done?: Before, removed?: string): Promise<Before | null> {
+   * copy, or null if nothing has been done. `done` leaves the other list, and
+   * `machines` are those that will also change. */
+  private async replacing(title: string, action: (log: (after: ProjectContents) => Promise<void>) => Promise<void>, { to = 'new', done, removed, machines }: Change = {}): Promise<Before | null> {
     let before: Before | null = null;
     const change = async () => {
       try {
@@ -617,21 +782,32 @@ export class Workspace {
         // Deleting another file may be what makes room.
         if (removed === undefined || this.state.unsaved.some((path) => isWithin(path, removed))) throw error;
       }
-      const { name: project, imported } = this.state;
+      const { name, project, imported } = this.state;
       const breakpoints = { ...this.breakpoints };
       const contents = await this.required().contents();
-      await action();
+      // What it is going to delete or replace is kept before doing it.
+      await action(async (after) => {
+        const next = new Map(after.files.map(({ path, data }) => [path, data]));
+        const files = contents.files.filter(({ path, data }) => !next.has(path) || !sameBytes(next.get(path)!, data));
+        if (files.length === 0 || !this.history?.isReady) return;
+        const word = { new: '', undos: 'rehacer ', redos: 'deshacer ' }[to];
+        await this.history.add('action', word + title, { directories: contents.directories.filter((path) => !after.directories.includes(path)), files }).catch((error: unknown) => this.sayHistory(error));
+      });
       // Already done: whatever fails from here on, it can be undone.
       const read = await this.required().contents().catch(() => null);
       const after = read ?? { directories: [], files: [] };
       const touched = changedPaths(contents, after);
       const old = { directories: contents.directories.filter((path) => touched.has(path)), files: contents.files.filter(({ path }) => touched.has(path)) };
-      before = { title, contents: old, name: project, imported, breakpoints, touched, left: new Map(after.files.filter(({ path }) => touched.has(path)).map(({ path, data }) => [path, fingerprint(data)])) };
+      before = { title, contents: old, name, project, imported, breakpoints, touched, left: new Map(after.files.filter(({ path }) => touched.has(path)).map(({ path, data }) => [path, fingerprint(data)])), ...machines };
+      // What it leaves is worth keeping, however little ago there was a version.
+      for (const path of touched) this.kept.delete(path);
       if (to === 'new') this.redos = [];
       this.undos = this.undos.filter((item) => item !== done);
       this.redos = this.redos.filter((item) => item !== done);
       this.keep(to === 'redos' ? 'redos' : 'undos', before);
-      await this.reload(before, read, to === 'redos');
+      // Now, as the page may close, and later with what was being written.
+      await this.keepSteps();
+      await this.reload(before, read, to === 'redos').finally(() => this.keepSteps());
     };
     await this.session.together(() => this.changing(change));
     return before;
@@ -681,6 +857,11 @@ export class Workspace {
     if (kept.length < all.length) this.session.addNotice('Los pasos más antiguos ya no se pueden deshacer.');
     this[list] = kept;
     this.showUndo();
+  }
+
+  /** To be able to go back after closing the page. */
+  private async keepSteps(): Promise<void> {
+    if (this.history?.isReady) await this.history.setSteps(this.undos, this.redos).catch((error: unknown) => this.sayHistory(error));
   }
 
   private showUndo(): void {
@@ -804,9 +985,9 @@ export class Workspace {
 
   private remember(): void {
     if (this.state.phase !== 'ready') return;
-    const { name, tabs, active, imported } = this.state;
+    const { name, project, tabs, active, imported } = this.state;
     try {
-      this.storage?.setItem(KEY, JSON.stringify({ name, tabs, active, imported, breakpoints: this.breakpoints } satisfies Saved));
+      this.storage?.setItem(KEY, JSON.stringify({ name, project, tabs, active, imported, breakpoints: this.breakpoints } satisfies Saved));
     } catch {
       // Which files were open is not essential.
     }
@@ -814,6 +995,11 @@ export class Workspace {
 
   private set(change: Partial<WorkspaceState>): void {
     this.state = { ...this.state, ...change };
+    if (change.project !== undefined) {
+      // At once: if the page closes now, the files are already of this one.
+      this.remember();
+      this.experiments?.follow(change.project);
+    }
     for (const listener of this.listeners) listener();
   }
 }

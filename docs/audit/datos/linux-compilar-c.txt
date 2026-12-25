@@ -1,0 +1,44 @@
+Compilar C dentro del Linux de poc/v86. 2026-12-25. Chrome 159, 256 MiB, una sola ejecución: cifras orientativas.
+Copia temporal de la imagen; poc/v86 no se ha modificado. Paquetes oficiales de Alpine 3.25 x86 añadidos al initramfs:
+e5890a452daec890238cd8880ffbb24cf48127577c18c898d9d9f96026529472 *musl-dev-1.2.6-r7.apk
+a6b0b9439a39ba8c61003115d1dd6d9c48de7cb58f0f3471c2927ef717e9de39 *tcc-0.9.27_git20260714-r1.apk
+0a7a1f2fb9d619b3afcd9bf43aa4b751bbf643b74cfb044594b02005b2ca571a *tcc-libs-0.9.27_git20260714-r1.apk
+Se extraen, se añaden al cpio antes de TRAILER!!! y se comprime de nuevo: 3.664.047 -> 6.956.031 bytes.
+Dos enlaces hechos a mano: libc.so, que se pierde al extraer en Windows, y la carpeta donde tcc busca crt1.o.
+p.c cuenta los primos menores de 20.000 (2262). mal.c usa una variable sin declarar.
+
+arranque ms 6429 Chrome 159.0.8154.113
+# ls -l /usr/bin/tcc; tcc -v  [179 ms]
+-rwxr-xr-x    1 root     root         21776 Jan  1  1970 /usr/bin/tcc
+tcc version 0.9.28rc (i386 Linux)
+# ln -s /lib/ld-musl-i386.so.1 /usr/lib/libc.so; ln -s /usr/lib /usr/lib/i386-linux-gnu; time tcc p.c -o p  [550 ms]
+real	0m 0.27s
+user	0m 0.16s
+sys	0m 0.06s
+# time ./p  [167 ms]
+[    5.286866] process '/root/p' started with executable stack
+primos=2262
+real	0m 0.03s
+user	0m 0.01s
+sys	0m 0.00s
+# time ./p  [151 ms]
+primos=2262
+real	0m 0.02s
+user	0m 0.01s
+sys	0m 0.01s
+# time tcc -c p.c -o p.o  [252 ms]
+real	0m 0.12s
+user	0m 0.06s
+sys	0m 0.03s
+# tcc mal.c -o mal; echo rc=$?  [198 ms]
+mal.c:2: error: 'x' undeclared
+rc=1
+# head -c 20 p | hexdump -C  [270 ms]
+00000000  7f 45 4c 46 01 01 01 00  00 00 00 00 00 00 00 00  |.ELF............|
+00000010  02 00 03 00                                       |....|
+00000014
+# df -h / | tail -1; free | head -2  [302 ms]
+df: /: can't find mount point
+Filesystem                Size      Used Available Use% Mounted on
+              total        used        free      shared  buff/cache   available
+Mem:         222752       15568      191440       15312       15744      188128

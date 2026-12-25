@@ -7,7 +7,7 @@ import type { Session, Storage } from '../simulator/session';
 export type Scale = Detail | 'logic' | 'cmos';
 export const isLab = (scale: Scale): scale is 'logic' | 'cmos' => scale === 'logic' || scale === 'cmos';
 
-export const PANELS = ['program', 'scene', 'registers', 'memory', 'events', 'devices', 'cache', 'hardware'] as const;
+export const PANELS = ['program', 'scene', 'registers', 'memory', 'events', 'devices', 'cache', 'machines', 'comparison', 'hardware'] as const;
 export type PanelId = (typeof PANELS)[number];
 
 export interface Sizes {
@@ -59,7 +59,7 @@ export const SPACES = {
   computer: { name: 'Ordenador', initial: define('system', '3d', ['program', 'scene', 'registers', 'memory', 'events', 'devices', 'cache']) },
   electronics: { name: 'Electrónica', initial: define('logic', '3d', []) },
   processor: { name: 'Procesador', initial: define('cpu', '3d', ['scene', 'registers', 'events', 'hardware'], { scene: 62 }) },
-  memory: { name: 'Memoria', initial: define('system', '2d', ['scene', 'registers', 'memory', 'cache'], { scene: 60 }) },
+  memory: { name: 'Memoria', initial: define('system', '2d', ['scene', 'registers', 'memory', 'cache', 'machines', 'comparison'], { scene: 60 }) },
   programming: { name: 'Programación', initial: define('system', '2d', ['program', 'registers', 'devices'], { program: 760 }) },
   debugging: { name: 'Depuración', initial: define('system', '2d', ['program', 'scene', 'registers', 'memory', 'events'], { program: 420, scene: 60 }) },
 } satisfies Record<string, { name: string; initial: SpaceState }>;

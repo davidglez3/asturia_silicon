@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { size } from '../simulator/format';
-import { INITIAL, INITIAL_CACHE, parameter, sameMachine, type Identity, type Notice, type ParameterId } from '../simulator/machine';
+import { cleanName } from '../project/paths';
+import { contentOf, INITIAL, INITIAL_CACHE, parameter, sameMachine, type Identity, type Notice, type ParameterId } from '../simulator/machine';
 import { useSession, type Session } from '../simulator/session';
 import type { CacheShape, CpuModel, MachineConfig } from '../workers/protocol';
 
@@ -133,6 +134,8 @@ function CacheFields({ id, title, cache, notices, onChange }: { id: CacheId; tit
 function MachineForm({ session, onClose, children }: { session: Session; onClose(): void; children: ReactNode }) {
   const config = useSession(session, (state) => state.config);
   const identity = useSession(session, (state) => state.identity);
+  /** The one that was opened. Another could be put in use in the meantime. */
+  const [opened] = useState({ config, identity });
   const [draft, setDraft] = useState(config);
   const [names, setNames] = useState<Pick<Identity, 'name' | 'description'>>(identity);
   const [found, setNotices] = useState<Notice[]>([]);
@@ -182,11 +185,18 @@ function MachineForm({ session, onClose, children }: { session: Session; onClose
       setFailure(error instanceof Error ? error.message : String(error));
       return;
     }
-    if (changed && !(await session.setConfig(rest))) {
+    const current = session.getState();
+    if (current.identity.id !== opened.identity.id || contentOf(current) !== contentOf(opened)) {
+      setFailure(`La máquina en uso, «${current.identity.name}», ya no es la que se abrió aquí. No se ha cambiado nada: cierra y vuelve a abrir la que quieras.`);
+      return;
+    }
+    const named = { id: opened.identity.id, name: cleanName(name) || opened.identity.name, description: cleanName(description) };
+    // Together: if another is being put in use, its values must not get this name.
+    if (sameMachine(draft, current.config)) session.setIdentity(named);
+    else if (!(await session.setConfig(rest, named))) {
       setFailure(session.getState().error ?? 'El simulador no ha aceptado la máquina');
       return;
     }
-    session.setIdentity({ name: name.trim() || identity.name, description: description.trim() });
     onClose();
   };
 
@@ -245,7 +255,8 @@ function MachineForm({ session, onClose, children }: { session: Session; onClose
         </p>
       )}
       <footer>
-        <p className="dim">{changed ? 'Al aplicar, el programa vuelve al principio.' : 'Sin cambios en la máquina.'}</p>
+        <p className="dim">{changed ? 'Al aplicar, el programa vuelve al principio.' : 'Sin cambios en la máquina.'}
+          {session.isGuest && ' Otra ventana está usando el proyecto: aquí los cambios se pierden al cerrar.'}</p>
         <button type="button" onClick={() => setDraft({ ...INITIAL, isa: draft.isa })}>
           Valores iniciales
         </button>
@@ -258,7 +269,7 @@ function MachineForm({ session, onClose, children }: { session: Session; onClose
 }
 
 /** Where the machine is chosen. Nothing changes until it is applied. */
-export function MachineDialog({ session, open, onClose }: { session: Session; open: boolean; onClose(): void }) {
+export function MachineDialog({ session, open, onClose, onLibrary }: { session: Session; open: boolean; onClose(): void; onLibrary(): void }) {
   const dialog = useRef<HTMLDialogElement>(null);
   useEffect(() => {
     if (open) dialog.current?.showModal();
@@ -270,6 +281,9 @@ export function MachineDialog({ session, open, onClose }: { session: Session; op
         <MachineForm session={session} onClose={onClose}>
           <header>
             <h2 id="maquina">Máquina</h2>
+            <button type="button" onClick={onLibrary}>
+              Mis máquinas
+            </button>
             <button type="button" onClick={onClose}>
               Cancelar
             </button>

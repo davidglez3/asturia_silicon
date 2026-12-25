@@ -46,7 +46,7 @@ export interface Machine {
 
 const FORMAT = 'asturia-silicon-machine';
 const VERSION = 1;
-const MAX_NAME = 80;
+export const MAX_NAME = 80;
 const MAX_DESCRIPTION = 500;
 
 export const INITIAL: MachineConfig = {
@@ -102,10 +102,15 @@ export function toDocument({ config, identity }: Machine): MachineDocument {
   };
 }
 
-const isObject = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value);
+/** All but the identifier, and the architecture, which the program decides. */
+export function contentOf({ config, identity }: Machine): string {
+  return JSON.stringify(toDocument({ config: { ...config, isa: 'v1' }, identity: { id: '', name: identity.name, description: identity.description } }));
+}
+
+export const isObject = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value);
 
 /** Exactly these fields: what is not known is rejected, and nothing is missing. */
-function fields(value: unknown, names: string[], where: string): Record<string, unknown> {
+export function fields(value: unknown, names: string[], where: string): Record<string, unknown> {
   if (!isObject(value)) throw new Error(`${where}: formato no válido`);
   const extra = Object.keys(value).find((key) => !names.includes(key));
   if (extra !== undefined) throw new Error(`${where}: campo desconocido «${extra.slice(0, 40)}»`);
@@ -127,7 +132,7 @@ function one<T extends string>(value: unknown, options: readonly T[], name: stri
 
 /** Whether the simulator accepts a value is not decided here, only that it is
  * a number that can reach it unchanged. */
-function whole(value: unknown, name: string): number {
+export function whole(value: unknown, name: string): number {
   if (!Number.isInteger(value) || (value as number) < 0 || (value as number) > 0xffffffff) throw new Error(`La máquina: «${name}» no es un número válido`);
   return value as number;
 }

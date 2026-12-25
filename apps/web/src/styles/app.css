@@ -1782,10 +1782,12 @@ dialog.machine {
   }
 }
 
-/* Devices and caches */
+/* Devices, caches and machines */
 
 .panel.devices,
-.panel.cache {
+.panel.cache,
+.panel.machines,
+.panel.experiments {
   grid-column: 1 / -1;
 }
 
@@ -2271,4 +2273,126 @@ dialog.machine {
   margin: 0;
   font-size: 0.75rem;
   white-space: nowrap;
+}
+
+.machine-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr));
+  gap: 12px 24px;
+  margin: 10px 0;
+  padding: 0;
+  list-style: none;
+}
+
+.machine-list li {
+  min-width: 0;
+  padding-left: 10px;
+  border-left: 3px solid var(--line);
+}
+
+.machine-list li[aria-current] {
+  border-color: var(--copper);
+}
+
+.machine-list h3 {
+  margin: 0;
+  font-size: 15px;
+  overflow-wrap: anywhere;
+}
+
+.machine-list p {
+  margin: 4px 0;
+  overflow-wrap: anywhere;
+}
+
+/* History of the files */
+
+.comparison pre {
+  flex: 1 1 100%;
+  max-height: 260px;
+  margin: 0;
+  overflow: auto;
+  border-block: 1px solid var(--line);
+}
+
+.comparison [data-kind='old'] {
+  color: var(--copper);
+}
+
+.comparison [data-kind='new'] {
+  text-decoration: line-through;
+}
+
+/* Comparison of machines */
+
+.experiments fieldset {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 18px;
+  margin: 0 0 8px;
+  padding: 0;
+  border: 0;
+}
+
+.experiments legend {
+  margin-bottom: 4px;
+  padding: 0;
+  color: var(--dim);
+}
+
+.experiment-list {
+  margin-top: 12px;
+  list-style: none;
+}
+
+.experiment-list > li {
+  padding-block: 6px;
+  border-top: 1px solid var(--line);
+}
+
+.results {
+  margin-block: 8px;
+  overflow-x: auto;
+}
+
+.results th small,
+.results td small {
+  display: block;
+  color: var(--dim);
+}
+
+.results tbody th,
+.results td {
+  max-width: 280px;
+  vertical-align: top;
+  white-space: normal;
+}
+
+.results tbody tr {
+  border-top: 1px solid var(--line);
+}
+
+.remarks {
+  margin: 0 0 10px;
+  padding-left: 18px;
+  color: var(--dim);
+}
+
+.experiments .check {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.experiments .check input {
+  margin: 0;
+}
+
+/* They carry names of files and machines, which can be long. */
+.project button,
+.machines button,
+.experiments button {
+  max-width: 100%;
+  overflow-wrap: anywhere;
+  white-space: normal;
 }

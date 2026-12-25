@@ -116,6 +116,19 @@ Respuesta a la tarea obligatoria (§32) de [[PROMPT_MAESTRO_DEFINITIVO]]. Fija e
 | 10 | Núcleos y frecuencia no pueden ser etiquetas | No se ofrecen hasta que el motor los modele |
 | 11 | `CONTRATO_EVENTOS.md` repetiría [[EVENTS]] | No crearlo. Los demás documentos de §29, cuando empiece su fase |
 
+## Objetivo prioritario: entorno de desarrollo y sistemas operativos
+
+Pedido por el usuario el 2026-12-25. Auditoría, diseño y fases T0 a T8: [[ENTORNO_DESARROLLO]]. **Sin implementar.** No empieza mientras haya riesgos de pérdida de datos; antes van los pendientes prioritarios:
+
+1. Historial persistente de archivos, y deshacer y rehacer tras recargar.
+2. Papelera y recuperación.
+3. Copias de seguridad automáticas.
+4. Importación transaccional y protección contra sobrescrituras.
+5. Recuperación ante fallos.
+6. Optimización de la traza completa. **Pendiente** (L4).
+
+Del 1 al 5 hay una implementación (T0), apta en la segunda auditoría y sin aceptar: [[DECISIONS]], ADR-025.
+
 ## 4. Fases
 
 Complejidad relativa, sin plazos.

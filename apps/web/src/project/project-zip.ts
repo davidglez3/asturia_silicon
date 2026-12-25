@@ -1,13 +1,17 @@
 // The `.astur-silicon` format: a ZIP with a versioned manifest and `files/`.
 // An imported archive is untrusted: everything is checked before it is used.
 import { Unzip, UnzipInflate, zipSync, type Zippable } from 'fflate';
+import { sha256 } from './hash';
 import { cleanName, keyOf, MAX_SEGMENT, parentOf, pathError } from './paths';
 import { fromOldSettings, INITIAL, newIdentity, readDocument, toDocument, type Machine, type OldSettings } from '../simulator/machine';
 import { ISAS } from '../workers/protocol';
+import { readExperiment, type Experiment } from '../experiments/experiment';
 import type { ProjectContents } from './vfs';
 
 export const FORMAT = 'astur-silicon';
-export const VERSION = 2;
+/** The one with several machines, or with experiments. Otherwise, version 2 is written, which an
+ * earlier application can also read. */
+export const VERSION = 3;
 
 export const LIMITS = {
   /** More than `total`: what does not compress must be exportable too. */
@@ -21,14 +25,22 @@ export const LIMITS = {
   /** Highest accepted expansion, applied above `ratioFloor` bytes. */
   ratio: 100,
   ratioFloor: 1024 * 1024,
+  machines: 64,
+  experiments: 50,
+  /** Enough for all of them with the longest programs. */
+  experimentBytes: 32 * 1024 * 1024,
 };
 
 export interface Manifest {
   format: typeof FORMAT;
-  version: typeof VERSION;
+  version: 2 | typeof VERSION;
   name: string;
-  /** Checked with `readDocument`. */
-  machine: unknown;
+  /** Checked with `readDocument`. In version 2. */
+  machine?: unknown;
+  /** The same, in version 3. */
+  machines?: unknown[];
+  /** Identifier of one of them. */
+  activeMachine?: string;
   /** Always empty so far. */
   dependencies: string[];
   resources: string[];
@@ -41,7 +53,10 @@ export interface Manifest {
  * simulator says. */
 export type ImportedProject = ProjectContents & {
   name: string;
+  /** The one in use, which is one of `machines`. */
   machine: Machine;
+  machines: Machine[];
+  experiments: Experiment[];
   /** What the user has to know about how it was read. */
   notes: string[];
 };
@@ -54,23 +69,24 @@ export class ImportError extends Error {
 }
 
 const MANIFEST = 'manifest.json';
+const EXPERIMENTS = 'experiments.json';
 const PREFIX = 'files/';
-
-async function sha256(data: Uint8Array): Promise<string> {
-  const digest = await crypto.subtle.digest('SHA-256', data.slice());
-  return [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, '0')).join('');
-}
+/** What is not a file of the project has its own limit. */
+const OWN = new Map([[MANIFEST, LIMITS.manifest], [EXPERIMENTS, LIMITS.experimentBytes]]);
 
 export async function exportProject(
   { directories, files }: ProjectContents,
   name: string,
   machine: Machine = { config: INITIAL, identity: newIdentity() },
+  machines: Machine[] = [machine],
+  experiments: Experiment[] = [],
 ): Promise<Uint8Array> {
   const manifest: Manifest = {
     format: FORMAT,
-    version: VERSION,
+    ...(machines.length === 1 && experiments.length === 0
+      ? { version: 2, machine: toDocument(machine) }
+      : { version: VERSION, machines: machines.map(toDocument), activeMachine: machine.identity.id }),
     name,
-    machine: toDocument(machine),
     dependencies: [],
     resources: [],
     metadata: { created: new Date().toISOString() },
@@ -83,9 +99,10 @@ export async function exportProject(
     zip[PREFIX + path] = data;
   }
   zip[MANIFEST] = new TextEncoder().encode(JSON.stringify(manifest, null, 2));
+  if (experiments.length > 0) zip[EXPERIMENTS] = new TextEncoder().encode(JSON.stringify(experiments));
   let archive = zipSync(zip, { level: 6 });
   // Very repetitive content would trip our own ratio check: store it as is.
-  const total = manifest.files.reduce((sum, f) => sum + f.size, 0);
+  const total = manifest.files.reduce((sum, f) => sum + f.size, 0) + ((zip[EXPERIMENTS] as Uint8Array | undefined)?.length ?? 0);
   if (total > LIMITS.ratioFloor && total > archive.length * LIMITS.ratio) {
     archive = zipSync(zip, { level: 0 });
   }
@@ -108,8 +125,8 @@ function extract(archive: Uint8Array): Map<string, Uint8Array> {
   };
   const unzip = new Unzip((file) => {
     const { name } = file;
-    // Folders too; one more, for the manifest.
-    if (keys.size > LIMITS.entries) reject('Demasiadas entradas');
+    // Folders too; one more, for the manifest. The experiments do not take a place.
+    if (name !== EXPERIMENTS && keys.size - (keys.has(EXPERIMENTS) ? 1 : 0) > LIMITS.entries) reject('Demasiadas entradas');
     const isDirectory = name.endsWith('/');
     const error = pathError(isDirectory ? name.slice(0, -1) : name);
     if (error) reject(`Ruta rechazada «${name}»: ${error}`);
@@ -122,12 +139,13 @@ function extract(archive: Uint8Array): Map<string, Uint8Array> {
     file.ondata = (failure, chunk, final) => {
       if (failure) reject(`Entrada dañada: ${name}`);
       size += chunk.length;
-      // The manifest has its own limit.
-      if (name !== MANIFEST) total += chunk.length;
-      if (name === MANIFEST && size > LIMITS.manifest) reject('Manifiesto demasiado grande');
-      if (size > LIMITS.file) reject(`Archivo demasiado grande: ${name}`);
+      const own = OWN.get(name);
+      if (own === undefined) total += chunk.length;
+      else if (size > own) reject(name === MANIFEST ? 'Manifiesto demasiado grande' : 'Experimentos demasiado grandes');
+      if (own === undefined && size > LIMITS.file) reject(`Archivo demasiado grande: ${name}`);
       if (total > LIMITS.total) reject('El proyecto descomprimido es demasiado grande');
-      if (total > LIMITS.ratioFloor && total > archive.length * LIMITS.ratio) {
+      const largest = name === EXPERIMENTS ? total + size : total;
+      if (largest > LIMITS.ratioFloor && largest > archive.length * LIMITS.ratio) {
         reject('Compresión sospechosa (posible bomba ZIP)');
       }
       chunks.push(chunk.slice());
@@ -179,8 +197,28 @@ function readOldMachine({ architecture, configuration }: Record<string, unknown>
   return { machine: { config, identity: newIdentity(`Máquina de ${String(name)}`.slice(0, 80)) }, notes };
 }
 
+function readMachines(m: Record<string, unknown>): { machine: Machine; machines: Machine[] } {
+  const documents = m.version === 2 ? [m.machine] : m.machines;
+  if (!Array.isArray(documents) || documents.length === 0 || documents.length > LIMITS.machines) throw new ImportError('Lista de máquinas no válida');
+  let machines: Machine[];
+  try {
+    machines = documents.map((document) => {
+      const { config, identity } = readDocument(document);
+      return { config, identity: { ...identity, name: cleanName(identity.name) || 'Máquina', description: cleanName(identity.description) } };
+    });
+  } catch (error) {
+    throw new ImportError((error as Error).message);
+  }
+  if (new Set(machines.map(({ identity }) => identity.id)).size < machines.length) throw new ImportError('Dos máquinas tienen el mismo identificador');
+  const machine = m.version === 2 ? machines[0] : machines.find(({ identity }) => identity.id === m.activeMachine);
+  if (!machine) throw new ImportError('La máquina en uso no está en el proyecto');
+  return { machine, machines };
+}
+
+const MACHINE_FIELDS = { 1: ['architecture', 'configuration'], 2: ['machine'], 3: ['machines', 'activeMachine'] };
+
 /** The schema is closed: what is not known is rejected, not ignored. */
-function parseManifest(data: Uint8Array): { manifest: Manifest; machine: Machine; notes: string[] } {
+function parseManifest(data: Uint8Array): { manifest: Manifest; machine: Machine; machines: Machine[]; notes: string[] } {
   let m: unknown;
   try {
     m = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(data));
@@ -188,8 +226,8 @@ function parseManifest(data: Uint8Array): { manifest: Manifest; machine: Machine
     throw new ImportError('El manifiesto no es JSON válido');
   }
   if (!isObject(m) || m.format !== FORMAT) throw new ImportError('No es un proyecto AsturIA Silicon');
-  const isOld = m.version === 1;
-  if (m.version !== VERSION && !isOld) {
+  const { version } = m;
+  if (version !== 1 && version !== 2 && version !== VERSION) {
     throw new ImportError(
       isWhole(m.version, VERSION + 1, Number.MAX_SAFE_INTEGER)
         ? `El proyecto usa la versión ${String(m.version)} del formato: hace falta una aplicación más nueva`
@@ -198,7 +236,7 @@ function parseManifest(data: Uint8Array): { manifest: Manifest; machine: Machine
   }
   const { files } = m;
   if (
-    !hasOnly(m, ['format', 'version', 'name', ...(isOld ? ['architecture', 'configuration'] : ['machine']), 'dependencies', 'resources', 'metadata', 'directories', 'files']) ||
+    !hasOnly(m, ['format', 'version', 'name', ...MACHINE_FIELDS[version], 'dependencies', 'resources', 'metadata', 'directories', 'files']) ||
     typeof m.name !== 'string' ||
     m.name.length > MAX_SEGMENT ||
     !isStrings(m.dependencies) ||
@@ -222,18 +260,22 @@ function parseManifest(data: Uint8Array): { manifest: Manifest; machine: Machine
   if (m.dependencies.length > 0) throw new ImportError('Esta versión no admite dependencias');
   const declared = new Set(files.map((f) => f.path));
   if (!m.resources.every((path) => declared.has(path))) throw new ImportError('El manifiesto cita recursos que no existen');
-  let machine: Machine;
-  let notes: string[] = [];
-  if (isOld) {
-    ({ machine, notes } = readOldMachine(m, m.name));
-  } else {
-    try {
-      machine = readDocument(m.machine);
-    } catch (error) {
-      throw new ImportError((error as Error).message);
-    }
+  const manifest = m as unknown as Manifest;
+  if (version !== 1) return { manifest, ...readMachines(m), notes: [] };
+  const old = readOldMachine(m, m.name);
+  return { manifest, ...old, machines: [old.machine] };
+}
+
+function parseExperiments(data: Uint8Array): Experiment[] {
+  try {
+    const list: unknown = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(data));
+    if (!Array.isArray(list) || list.length === 0 || list.length > LIMITS.experiments) throw new Error('Lista de experimentos no válida');
+    const experiments = list.map(readExperiment);
+    if (new Set(experiments.map(({ id }) => id)).size < experiments.length) throw new Error('Dos experimentos tienen el mismo identificador');
+    return experiments;
+  } catch (error) {
+    throw new ImportError(error instanceof SyntaxError || error instanceof TypeError ? 'Los experimentos no son JSON válido' : (error as Error).message);
   }
-  return { manifest: m as unknown as Manifest, machine, notes };
 }
 
 export async function readProject(
@@ -243,7 +285,7 @@ export async function readProject(
   const entries = extract(archive);
   const raw = entries.get(MANIFEST);
   if (!raw) throw new ImportError('Falta el manifiesto (o el archivo no es un ZIP)');
-  const { manifest, machine, notes } = parseManifest(raw);
+  const { manifest, machine, machines, notes } = parseManifest(raw);
   if (manifest.files.length + manifest.directories.length > LIMITS.entries) {
     throw new ImportError('Demasiadas entradas');
   }
@@ -268,6 +310,7 @@ export async function readProject(
     }
     files.push({ path, data });
   }
-  if (entries.size !== files.length + 1) throw new ImportError('El ZIP contiene archivos no declarados');
-  return { name: cleanName(manifest.name), machine, notes, directories: manifest.directories, files };
+  const lab = manifest.version === VERSION ? entries.get(EXPERIMENTS) : undefined;
+  if (entries.size !== files.length + 1 + (lab ? 1 : 0)) throw new ImportError('El ZIP contiene archivos no declarados');
+  return { name: cleanName(manifest.name), machine, machines, experiments: lab ? parseExperiments(lab) : [], notes, directories: manifest.directories, files };
 }

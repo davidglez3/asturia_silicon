@@ -1,7 +1,10 @@
-import { useRef, useState, type FormEvent } from 'react';
+import { useRef, useState } from 'react';
+import { download } from './download';
 import { reveal } from '../editor/reveal';
 import { readProjectFile, type ImportedProject } from '../project/import';
 import { isaOf, useWorkspace, type Match, type Problem, type Workspace } from '../project/workspace';
+import { HistoryPanel } from './HistoryPanel';
+import { Confirm, NameForm } from './Tasks';
 
 type Task =
   | { kind: 'file' | 'folder' }
@@ -11,37 +14,6 @@ type Task =
   | { kind: 'name' };
 
 const depth = (path: string) => path.split('/').length - 1;
-
-function NameForm({ label, initial, onDone }: { label: string; initial: string; onDone(name: string | null): void }) {
-  const submit = (event: FormEvent<HTMLFormElement>) => {
-    event.preventDefault();
-    onDone(String(new FormData(event.currentTarget).get('name')).trim());
-  };
-  return (
-    <form className="task" onSubmit={submit} onKeyDown={(event) => event.key === 'Escape' && onDone(null)}>
-      <label>
-        {label}
-        <input name="name" defaultValue={initial} autoFocus required autoComplete="off" spellCheck={false} />
-      </label>
-      <button type="submit">Aceptar</button>
-      <button type="button" onClick={() => onDone(null)}>
-        Cancelar
-      </button>
-    </form>
-  );
-}
-
-function Confirm({ text, action, onDone }: { text: string; action: string; onDone(accepted: boolean): void }) {
-  return (
-    <div className="task" role="group" aria-label={action}>
-      <p>{text}</p>
-      <button autoFocus onClick={() => onDone(true)}>
-        {action}
-      </button>
-      <button onClick={() => onDone(false)}>Cancelar</button>
-    </div>
-  );
-}
 
 /** Files of the project, and what is done with all of them. */
 export function ProjectPanel({ workspace }: { workspace: Workspace }) {
@@ -68,15 +40,10 @@ export function ProjectPanel({ workspace }: { workspace: Workspace }) {
     }
   };
 
-  const download = async () => {
+  const exportProject = async () => {
     const archive = await workspace.exportArchive();
     if (!archive) return;
-    const url = URL.createObjectURL(new Blob([archive.slice()], { type: 'application/zip' }));
-    const link = document.createElement('a');
-    link.href = url;
-    link.download = `${name.replace(/[^\p{L}\p{N} _-]/gu, '_')}.astur-silicon`;
-    link.click();
-    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    download(name, 'astur-silicon', archive.slice(), 'application/zip');
   };
 
   if (phase === 'loading') return <p className="dim">Abriendo el proyecto…</p>;
@@ -157,7 +124,7 @@ export function ProjectPanel({ workspace }: { workspace: Workspace }) {
       )}
       {task?.kind === 'remove' && (
         <Confirm
-          text={`¿Borrar ${task.path}? Podrás deshacerlo hasta que cierres o recargues la página.`}
+          text={`¿Borrar ${task.path}? Podrás deshacerlo o recuperarlo del historial.`}
           action="Borrar"
           onDone={(accepted) => {
             setTask(null);
@@ -173,7 +140,7 @@ export function ProjectPanel({ workspace }: { workspace: Workspace }) {
       )}
       {task?.kind === 'import' && (
         <Confirm
-          text={`«${task.project.name}» tiene ${task.project.files.length} archivos y sustituirá al proyecto actual. No se ejecutará nada. Podrás deshacerlo hasta que cierres o recargues la página; para conservar el actual, expórtalo antes.`}
+          text={`«${task.project.name}» tiene ${task.project.files.length} archivos ${task.project.machines.length > 1 ? ` y ${task.project.machines.length} máquinas` : ''} y sustituirá al proyecto actual. No se ejecutará nada. Podrás deshacerlo; para conservar el actual en un lugar seguro, expórtalo antes. Tus máquinas quedarán en «Recuperar».`}
           action="Importar"
           onDone={(accepted) => {
             setTask(null);
@@ -200,10 +167,11 @@ export function ProjectPanel({ workspace }: { workspace: Workspace }) {
           {redoable && <button onClick={() => void workspace.redo()}>Rehacer {redoable}</button>}
         </div>
       )}
+      {workspace.history && writable && <HistoryPanel workspace={workspace} history={workspace.history} selected={selected} />}
       <Search workspace={workspace} />
       <Problems workspace={workspace} />
       <div className="buttons">
-        <button disabled={entries.length === 0} onClick={() => void download()}>
+        <button onClick={() => void exportProject()}>
           Exportar
         </button>
         <button disabled={!writable} onClick={() => fileInput.current?.click()}>

@@ -125,6 +125,12 @@ export class Session {
   private state: SessionState;
   private client: SimulatorClient | null = null;
   private readonly listeners = new Set<() => void>();
+  /** There was a machine when the page was opened. */
+  readonly remembersMachine: boolean;
+  /** What was stored about the machine, until something else has to be. */
+  private loaded: string | null;
+  /** Another window is using the project: the machine it remembers is its own. */
+  isGuest = false;
   /** Identifies the latest load, so that older ones are discarded. */
   private loads = 0;
   /** Size of the program in the machine. */
@@ -135,6 +141,9 @@ export class Session {
   private openings = 0;
   /** The machine asked for last, while the simulator answers. */
   private wanted: MachineConfig;
+  /** What the machines asked for are called, until they are in use: the values of
+   * one never appear with the name of another. */
+  private readonly names = new WeakMap<MachineConfig, Identity>();
   private isaNotice = '';
   /** What could not be stored, so that it lasts at least as long as the page. */
   private readonly unstored = new Map<string, string>();
@@ -164,6 +173,8 @@ export class Session {
     const { config, identity } = machine;
     this.wanted = config;
     this.keepsMachine = problem !== null;
+    this.loaded = this.stored(MACHINE_KEY);
+    this.remembersMachine = this.loaded !== null;
     this.state = {
       phase: 'loading',
       error: null,
@@ -350,9 +361,10 @@ export class Session {
 
   /** Changes something of the machine, which starts the program again. If the
    * simulator does not accept it, everything stays as it was and it is said. */
-  async setConfig(change: Partial<MachineConfig>): Promise<boolean> {
+  async setConfig(change: Partial<MachineConfig>, identity = this.names.get(this.wanted)): Promise<boolean> {
     // Over what was asked for last, so that quick changes add up.
     const wanted = { ...this.wanted, ...change };
+    if (identity) this.names.set(wanted, identity);
     this.wanted = wanted;
     const { client, loads } = this;
     const { dirty, source, phase, config } = this.state;
@@ -369,7 +381,7 @@ export class Session {
     try {
       const applied = await client.initialize(wanted);
       if (isChosen) this.keepsMachine = false;
-      this.show(applied);
+      this.show(applied, wanted);
     } catch (error) {
       // Nobody has refused it, and the program may already be of its
       // architecture: it will be checked when the simulator starts again.
@@ -415,18 +427,24 @@ export class Session {
     }
     const isa = this.state.file === null ? config.isa : this.wanted.isa;
     if (isa !== this.wanted.isa) this.openLoose(isa);
-    const done = await this.setConfig({ ...config, isa });
-    if (done) {
-      this.set({ identity });
-      this.storeMachine();
-    }
-    return done;
+    return this.setConfig({ ...config, isa }, identity);
   }
 
   setIdentity(change: Partial<Omit<Identity, 'id'>>): void {
-    this.set({ identity: { ...this.state.identity, ...change } });
     this.keepsMachine = false;
+    this.set({ identity: { ...this.state.identity, ...change } });
     this.storeMachine();
+  }
+
+  /** The one that was saved cannot be used, and this one takes its place until
+   * the user chooses. */
+  get isMachineProvisional(): boolean {
+    return this.keepsMachine;
+  }
+
+  /** From here on, this window does not store its machine. */
+  leaveMachineToOthers(): void {
+    this.isGuest = true;
   }
 
   private isCrashed(): boolean {
@@ -451,7 +469,7 @@ export class Session {
   private async initialize(client: SimulatorClient): Promise<void> {
     const { wanted } = this;
     try {
-      this.show(await client.initialize(wanted));
+      this.show(await client.initialize(wanted), wanted);
     } catch (error) {
       if (this.client !== client || this.state.phase === 'crashed') throw error;
       // The architecture may have changed in the meantime, and the program with it.
@@ -463,12 +481,15 @@ export class Session {
   }
 
   /** Shows and remembers the machine that there is now. */
-  private show(config: MachineConfig): void {
+  private show(config: MachineConfig, wanted = config): void {
     const { selected } = this.state;
+    const identity = this.names.get(wanted) ?? this.state.identity;
+    this.names.delete(wanted);
     // The same object while nothing changes, for those who compare it.
     const same = sameMachine(config, this.state.config);
     this.set({
       config: same ? this.state.config : config,
+      identity,
       selected: isInstalled(selected, config.isa, hasCache(config)) ? selected : 'cpu',
     });
     this.storeMachine();
@@ -834,9 +855,13 @@ export class Session {
   }
 
   private storeMachine(): void {
-    if (this.keepsMachine) return;
+    if (this.keepsMachine || this.isGuest) return;
     const { config, identity, speed, trace } = this.state;
-    this.store(MACHINE_KEY, writePreferences({ config, identity }, speed, trace));
+    const text = writePreferences({ config, identity }, speed, trace);
+    // Another window may have written since it was read.
+    if (text === this.loaded) return;
+    this.loaded = null;
+    this.store(MACHINE_KEY, text);
   }
 
   private stored(key: string): string | null {

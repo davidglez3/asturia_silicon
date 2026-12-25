@@ -1,0 +1,2 @@
+repiten huella 84 de 84 | iguales a la base en memoria, salida y fin: 63 de 63
+[]
